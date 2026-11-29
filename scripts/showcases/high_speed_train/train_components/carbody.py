@@ -341,11 +341,14 @@ class TrailerLayout:
     upper_floor: float
     upper_floor_depth: float
     vestibule_floor: float
+    door_threshold: float
     sill_top: float
     door_width: float
     door_height: float
     door_offset: float
     door_corner_radius: float
+    door_head_depth: float
+    casing_wall: float
     window_width: float
     window_pitch: float
     lower_window: tuple[float, float]
@@ -429,6 +432,11 @@ class TrailerCarbody(SystemDesign, SubAssembly):
         self.layout = layout
         self.gauge = gauge
         self.gauge_reduction = gauge_reduction
+        # Information given by the staircase to the upper floor at the door end, in its local frame: the stairwell,
+        # opening over the flight up to the side wall, and the casing over the landing at the door threshold level, as
+        # its outline and the lowest height of its bottom
+        self.stairwell = None
+        self.landing_casing = None
 
     @property
     def length(self) -> float:
@@ -529,6 +537,7 @@ class TrailerCarbody(SystemDesign, SubAssembly):
         floors += [
             ("Upper platform", front_start + self.end_wall_thickness, front_end, layout.upper_floor),
             ("Upper platform", rear_start, rear_end - self.end_wall_thickness, layout.upper_floor),
+            ("Upper floor over the vestibule", vestibule_start, vestibule_end, layout.upper_floor),
         ]
         for name, start, end, height in floors:
             parts.append(
@@ -559,7 +568,7 @@ class TrailerCarbody(SystemDesign, SubAssembly):
         lower_floor = self.floor_panel("Lower floor", duplex_end - duplex_start, floor_half_width, layout.lower_floor)
         parts.append((lower_floor, frame(duplex_start)))
         vestibule_floor = self.floor_panel(
-            "Vestibule floor", vestibule_end - vestibule_start, half_width - thickness, layout.vestibule_floor
+            "Vestibule floor", vestibule_end - vestibule_start, floor_half_width, layout.vestibule_floor
         )
         parts.append((vestibule_floor, frame(vestibule_start)))
 
@@ -577,12 +586,19 @@ class TrailerCarbody(SystemDesign, SubAssembly):
         platform_half_width = half_width - thickness
         # The upper platforms stop at the end walls
         end_wall = self.end_wall_thickness
-        for name, start, end in (
-            ("Front upper platform", front_start + end_wall, front_end),
-            ("Rear upper platform", rear_start, rear_end - end_wall),
-        ):
-            platform = self.floor_panel(name, end - start, platform_half_width, layout.upper_floor)
-            parts.append((platform, frame(start)))
+        door_end_frame = d3d.OXYZ if layout.door_end == "front" else reversed_frame(layout.pivot_distance)
+        if layout.door_end == "front":
+            platform = self.floor_panel(
+                "Rear upper platform", rear_end - end_wall - rear_start, platform_half_width, layout.upper_floor
+            )
+            parts.append((platform, frame(rear_start)))
+        else:
+            platform = self.floor_panel(
+                "Front upper platform", front_end - front_start - end_wall, platform_half_width, layout.upper_floor
+            )
+            parts.append((platform, frame(front_start + end_wall)))
+        # At the door end, the upper floor goes on over the vestibule, around the stairwell and the door heads
+        parts += [(part, compose(door_end_frame, placement)) for part, placement in self.door_end_upper_floor()]
         rear_end_frame = reversed_frame(layout.pivot_distance)
         parts += self.end_underframe("Front end underframe", front_start)
         parts += [
@@ -635,6 +651,108 @@ class TrailerCarbody(SystemDesign, SubAssembly):
             for opening in wall.openings
         )
         return self.length * perimeter + 2 * contour.area(), roof_area, 2 * glazing
+
+    # Door end, in its local frame: X from the pivot of the door end towards the middle of the car
+
+    # Thickness of the floor plate over the vestibule, under the floor covering
+    upper_floor_plate = 0.07
+
+    @property
+    def upper_floor_bottom(self) -> float:
+        """Height of the bottom of the floor plate over the vestibule."""
+        return self.layout.upper_floor - 0.02 - self.upper_floor_plate
+
+    def door_end_local(self) -> dict[str, float]:
+        """Positions of the door end in its local frame, the same for a door at the front or at the rear."""
+        layout = self.layout
+        body_end = layout.body_front if layout.door_end == "front" else layout.pivot_distance - layout.body_rear
+        door_start = layout.end_zone_length + layout.door_offset
+        return {
+            "end wall": body_end + self.end_wall_thickness,
+            "vestibule end": layout.end_zone_length + layout.vestibule_length,
+            "door start": door_start,
+            "door end": door_start + layout.door_width,
+        }
+
+    def underframe_top_line(self) -> list[tuple[float, float]]:
+        """
+        (x, z) points of the top of the end underframe at the door end, in its local frame: the information given
+        to the staircase, whose first flight passes over the swan neck.
+        """
+        layout = self.layout
+        top = layout.support_height + layout.end_underframe_depth
+        knee = layout.end_zone_length - self.swan_neck_length
+        return [
+            (self.door_end_local()["end wall"], top),
+            (knee - 0.15, top),
+            (layout.end_zone_length, layout.sill_top + 0.15),
+        ]
+
+    def door_end_upper_floor(self) -> list[tuple[Part, d3d.Frame3D]]:
+        """
+        Upper floor of the door end, in its local frame, from the end wall to the upper deck, over the bogie and the
+        vestibule: plate drawn in top view, with notches along the side walls over the door heads, over the flight of
+        the staircase (the stairwell) and over its landing at the door threshold level. The notches over the door
+        heads and over the landing are closed by casings on the upper deck, high enough for the headroom under them: a
+        lid, and walls inside the notches from the underside of the floor, but where the casing over the landing opens
+        on the stairwell.
+        """
+        layout = self.layout
+        local = self.door_end_local()
+        half_width = layout.section.half_width - self.wall_thickness
+        notch_y = half_width - layout.door_head_depth
+        start, end = local["end wall"], local["vestibule end"]
+        door_start, door_end = local["door start"] - 0.05, local["door end"] + 0.05
+        door_top = layout.door_threshold + layout.door_height + 0.03
+        casing_top = max(door_top + 0.05, layout.upper_floor + 0.3)
+        # Casings by side (1 on the left-hand side): (x1, x2, inner y, bottom), and notches: (x1, x2, inner y)
+        casings = {}
+        wall, floor_bottom = layout.casing_wall, self.upper_floor_bottom
+        if door_top > floor_bottom:
+            casings = {side: (door_start, door_end, notch_y, door_top) for side in (-1, 1)}
+        notches = {side: [(door_start, door_end, notch_y)] for side in (-1, 1)}
+        if self.landing_casing:
+            outline, bottom = self.landing_casing
+            side = 1 if sum(y for _, y in outline) > 0 else -1
+            xs, ys = [x for x, _ in outline], [abs(y) for _, y in outline]
+            casings[side] = (min(xs), max(xs), min(ys), max(bottom, door_top))
+            notches[side].append((min(xs), max(xs), min(ys)))
+        # X of the end of the stairwell and its inner edge, where the casing over the landing opens on it
+        stairwell_end = None
+        if self.stairwell:
+            side = 1 if sum(y for _, y in self.stairwell) > 0 else -1
+            xs, ys = [x for x, _ in self.stairwell], [abs(y) for _, y in self.stairwell]
+            notches[side].append((min(xs), max(xs), min(ys)))
+            stairwell_end = (side, max(xs), min(ys))
+        right = [(x, -y) for x, y in side_outline(start, end, half_width, notches[-1])]
+        left = [(x, y) for x, y in side_outline(start, end, half_width, notches[1])]
+        plate = FloorPlate(
+            right + left[::-1], layout.upper_floor - 0.02, self.upper_floor_plate, name="Upper floor over the vestibule"
+        )
+        plate.color = ALUMINIUM
+        parts = [(plate, d3d.OXYZ)]
+        for side, (x1, x2, inner, bottom) in casings.items():
+            name = "Door head casing" if (x1, x2) == (door_start, door_end) else "Stair landing casing"
+            # Lid, then walls inside the notch: along the upper deck, and at both ends
+            blocks = [(name, x1, x2, inner, half_width, bottom, max(casing_top, bottom + 0.1))]
+            blocks.append((f"{name} wall", x1, x2, inner, inner + wall, floor_bottom, bottom))
+            start_outer = half_width
+            if stairwell_end and stairwell_end[0] == side and abs(stairwell_end[1] - x1) < 1e-6:
+                start_outer = stairwell_end[2]
+            for x_a, x_b, outer in ((x1, x1 + wall, start_outer), (x2 - wall, x2, half_width)):
+                if outer - inner - wall > 1e-6:
+                    blocks.append((f"{name} wall", x_a, x_b, inner + wall, outer, floor_bottom, bottom))
+            for block_name, x_a, x_b, y_a, y_b, z_a, z_b in blocks:
+                casing = WeldedBlock(
+                    (x_a, min(side * y_a, side * y_b), z_a),
+                    (x_b, max(side * y_a, side * y_b), z_b),
+                    self.welded_fill_ratio,
+                    density=ALUMINIUM_DENSITY,
+                    name=block_name,
+                )
+                casing.color = ALUMINIUM
+                parts.append((casing, d3d.OXYZ))
+        return parts
 
     def sole_bar(self, length: float) -> SectionExtrusion:
         """Chamfered lower corner of the body, on the left-hand side, closed hollow extrusion."""
@@ -866,9 +984,9 @@ class TrailerCarbody(SystemDesign, SubAssembly):
         door_x = layout.door_center - start
         door = rounded_rectangle(
             door_x - 0.5 * layout.door_width,
-            layout.vestibule_floor,
+            layout.door_threshold,
             door_x + 0.5 * layout.door_width,
-            layout.vestibule_floor + layout.door_height,
+            layout.door_threshold + layout.door_height,
             layout.door_corner_radius,
         )
         walls.append(
@@ -1171,6 +1289,28 @@ class RoofRamp(Part):
         return Loft(sections, frames, name=self.name)
 
 
+def side_outline(
+    start: float, end: float, half_width: float, notches: list[tuple[float, float, float]]
+) -> list[tuple[float, float]]:
+    """
+    (x, distance to the axis) points of the side of a floor plate from start to end along X, set back by notches given
+    as (x1, x2, distance to the axis of their inner edge): where notches overlap, the deepest one is kept.
+    """
+    xs = sorted({start, end, *(x for x1, x2, _ in notches for x in (x1, x2) if start < x < end)})
+    segments = []
+    for a, b in zip(xs, xs[1:]):
+        middle = 0.5 * (a + b)
+        inner = min([y for x1, x2, y in notches if x1 <= middle <= x2], default=half_width)
+        if segments and abs(segments[-1][2] - inner) < 1e-9:
+            segments[-1] = (segments[-1][0], b, inner)
+        else:
+            segments.append((a, b, inner))
+    points = []
+    for a, b, inner in segments:
+        points += [(a, inner), (b, inner)]
+    return points
+
+
 class FloorPlate(Part):
     """Floor plate drawn in top view, its top at the floor height."""
 
@@ -1181,6 +1321,9 @@ class FloorPlate(Part):
         self.points = points
         self.height = height
         self.thickness = thickness
+
+    def mass(self) -> float:
+        return ALUMINIUM_DENSITY * TrailerCarbody.panel_fill_ratio * abs(polygon_area(self.points)) * self.thickness
 
     def geometry(self):
         sketch_frame = d3d.Frame3D(d3d.Point3D(0, 0, self.height - self.thickness), d3d.X3D, d3d.Y3D, d3d.Z3D)

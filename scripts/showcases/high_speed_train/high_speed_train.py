@@ -22,6 +22,12 @@ the motors, converters, transformer and auxiliary converter, and technology rati
 The power cars are designed to accommodate them: the transformer sized this way is the one asking for a longer space
 between the bogies.
 
+At the door end of each trailer, an L-shaped staircase (train_components/stairs.py) goes from the steps of a door, by
+its threshold landing, to a flight housed in the rise of the body over the bogie: the steps of the doors are designed
+first, then the steps of the flight, its structure on them, and it gives the upper floor the stairwell to leave and
+the casing over the landing. The vestibule, a step under the door threshold, is under the upper floor, which goes on
+from the end of the car to the upper deck. The staircase sets the position of the doors.
+
 The air conditioning of each trailer, at its end without door, is sized by the heat balance of the trailer
 (train_components/comfort.py), which gives the volume of the unit to house.
 
@@ -91,6 +97,7 @@ from train_components.equipment import (
     TransformerParameters,
 )
 from train_components.gauge import LoadingGauge
+from train_components.stairs import Staircase, StairLayout, StairParameters
 from train_components.track import Catenary, CatenaryParameters, Platform, Rail, rail_axis_position
 from train_components.traction import Equipment, TractionChain, TractionChainDesign, TractionNeeds, TractionTechnology
 
@@ -152,12 +159,22 @@ class TrailerParameters:
     vestibule_length: float = 2.1
     # Door threshold, above the 550 mm platforms of the French high-speed lines
     door_threshold: float = 0.617
+    # Floor of the vestibule, a step under the door threshold, under the upper floor
+    vestibule_floor: float = 0.38
     # Length of the greffon technical space given to the traction battery, the air conditioning behind it
     battery_space: float = 2.1
     door_width: float = 1.1
     door_height: float = 1.95
     door_offset: float = 0.3
     door_corner_radius: float = 0.08
+    # Depth from the side walls of the notches of the upper floor over the door heads: the headroom kept inside in
+    # front of the doors, for the passengers stepping in with their luggage
+    door_head_depth: float = 0.82
+    # Thickness of the walls of the casings over the door heads and the stair landing, inside the notches of the upper
+    # floor
+    casing_wall: float = 0.02
+    # Length kept in the vestibule between the doors and the lower deck
+    vestibule_margin: float = 0.3
     window_width: float = 1.2
     window_pitch: float = 1.75
     lower_window: tuple[float, float] = (0.62, 1.32)
@@ -216,6 +233,9 @@ class PackageParameters:
     head_height: float = 1.7
     min_gangway_height: float = 1.7
     platform_height: float = 0.55
+    min_vestibule_headroom: float = 1.8
+    # Width of the passage left on the upper floor between the casings of the door heads
+    min_upper_passage_width: float = 0.8
     # Smallest curve radius, in depots, where the bogies pivot the most under the bodies
     min_curve_radius: float = 150.0
     max_step: float = 0.1
@@ -275,6 +295,7 @@ class TrainParameters:
     )
     hvac_specification: HvacSpecification = field(default_factory=HvacSpecification)
     hvac_technology: HvacTechnology = field(default_factory=HvacTechnology)
+    stairs: StairParameters = field(default_factory=StairParameters)
     transformer: TransformerParameters = field(default_factory=lambda: TransformerParameters(specific_volume=2.0))
     traction_equipment: TractionEquipmentParameters = field(default_factory=TractionEquipmentParameters)
     pantograph: PantographParameters = field(default_factory=PantographParameters)
@@ -390,12 +411,15 @@ class Architecture:
             lower_floor=trailer.lower_floor,
             upper_floor=trailer.upper_floor,
             upper_floor_depth=trailer.upper_floor_depth,
-            vestibule_floor=trailer.door_threshold,
+            vestibule_floor=trailer.vestibule_floor,
+            door_threshold=trailer.door_threshold,
             sill_top=trailer.sill_top,
             door_width=trailer.door_width,
             door_height=trailer.door_height,
             door_offset=trailer.door_offset,
             door_corner_radius=trailer.door_corner_radius,
+            door_head_depth=trailer.door_head_depth,
+            casing_wall=trailer.casing_wall,
             window_width=trailer.window_width,
             window_pitch=trailer.window_pitch,
             lower_window=tuple(trailer.lower_floor + height for height in trailer.lower_window),
@@ -457,7 +481,6 @@ class Architecture:
 
     def passenger_spaces(self, layout: TrailerLayout):
         """Passenger spaces of a trailer: (name, cross section, x start, x end)."""
-        trailer = self.parameters.trailer
         section = layout.section
         roof_ceiling = section.roof_height
         duplex_start, duplex_end = layout.duplex_zone
@@ -473,14 +496,17 @@ class Architecture:
             ("Upper deck", upper, duplex_start, duplex_end),
             (
                 "Vestibule",
-                self.interior_section(section, layout.vestibule_floor, trailer.side_top),
+                self.interior_section(section, layout.vestibule_floor, layout.lower_deck_ceiling),
                 vestibule_start,
                 vestibule_end,
             ),
         ]
-        if layout.front_end == "jacobs":
-            spaces.append(("Front upper platform", upper, layout.body_front, layout.front_zone_end))
-        spaces.append(("Rear upper platform", upper, layout.rear_zone_start, layout.body_rear))
+        # At the door end, the upper platform goes on over the vestibule up to the upper deck
+        if layout.door_end == "front":
+            spaces.append(("Front upper platform", upper, layout.body_front, duplex_start))
+            spaces.append(("Rear upper platform", upper, layout.rear_zone_start, layout.body_rear))
+        else:
+            spaces.append(("Rear upper platform", upper, duplex_end, layout.body_rear))
         return spaces
 
     def allocate(self) -> Allocation:
@@ -570,6 +596,16 @@ class Architecture:
             placement=frame(0.5 * (split + stop), 0, bottom),
         )
 
+        # Staircase at the door end, in its local frame: from the end wall to the upper deck, between the floors
+        stair_half_width = section.half_width - trailer.wall_depth
+        systems["Staircase"] = SystemAllocation(
+            Envelope(
+                "Door end",
+                (intermediate.body_front, -stair_half_width, trailer.vestibule_floor - 0.01),
+                (intermediate.duplex_zone[0], stair_half_width, trailer.upper_floor + 0.01),
+            ),
+        )
+
         # Doors: the open leaf slides outside the body side, in the gauge reduced at the door position
         for name, layout, reduction_name in (
             ("Intermediate trailer door", intermediate, "intermediate trailer"),
@@ -582,7 +618,7 @@ class Architecture:
             )
             allowed_half_width = gauge.outline[2][0] - reduction
             leaf_width = trailer.door_width + 0.1
-            threshold = layout.vestibule_floor
+            threshold = layout.door_threshold
             opening = Interface(
                 "Door opening",
                 ("Carbody", "Door"),
@@ -708,7 +744,9 @@ class Architecture:
           the rear overhang still holds the bogie;
         - the gangway is too high for the space under the roof: its passage is lowered, down to its minimum height;
         - the lowered pantograph hits the lateral fairings of the power car roof: the recess widens, as long as the
-          fairings keep a width on the body sides.
+          fairings keep a width on the body sides;
+        - the staircase sets the position of the doors, just beyond the foot of its flight: the doors move there, and
+          the vestibule follows them.
         """
         parameters = self.parameters
         trailer = parameters.trailer
@@ -759,6 +797,19 @@ class Architecture:
                 changes.append(f"gangway passage height {trailer.gangway_height * 1000:.0f} -> {height * 1000:.0f} mm")
                 trailer.gangway_height = height
 
+        door_issues = [issue for issue in by_system.get("Staircase", []) if issue.quantity == "door start"]
+        if door_issues:
+            # The doors move where the staircase asks, towards the middle or the end of the car, to the next
+            # centimetre, and the vestibule follows them
+            shift = max(issue.required - issue.allocated for issue in door_issues)
+            offset = round_up(trailer.door_offset + shift, 0.01)
+            vestibule = offset + trailer.door_width + trailer.vestibule_margin
+            changes.append(
+                f"door offset {trailer.door_offset * 1000:.0f} -> {offset * 1000:.0f} mm, vestibule"
+                f" {trailer.vestibule_length * 1000:.0f} -> {vestibule * 1000:.0f} mm"
+            )
+            trailer.door_offset, trailer.vestibule_length = offset, vestibule
+
         pantograph_issues = [issue for issue in by_system.get("Pantograph", []) if issue.quantity[0] == "y"]
         if pantograph_issues:
             half_width = round_up(max(abs(issue.required) for issue in pantograph_issues) + 0.03)
@@ -793,7 +844,7 @@ class Architecture:
             Constraint("Upper deck width at head height", upper_width, package.min_upper_width_at_head),
             Constraint(
                 "Step from the platform to the door",
-                layout.vestibule_floor - package.platform_height,
+                layout.door_threshold - package.platform_height,
                 0.0,
                 package.max_step,
             ),
@@ -810,6 +861,28 @@ class Architecture:
                 gauge.max_pivot_distance(sampled, wheelbase, parameters.composition.end_trailer_overhang),
             ),
         ]
+        constraints.append(
+            Constraint(
+                "Vestibule headroom, under the upper floor",
+                layout.lower_deck_ceiling - layout.vestibule_floor,
+                package.min_vestibule_headroom,
+            )
+        )
+        inner_half_width = layout.section.half_width - parameters.trailer.wall_depth
+        constraints.append(
+            Constraint(
+                "Upper floor passage between the door head casings",
+                2 * (inner_half_width - layout.door_head_depth),
+                package.min_upper_passage_width,
+            )
+        )
+        constraints.append(
+            Constraint(
+                "Headroom in front of the doors, under the door head casings",
+                layout.door_threshold + layout.door_height - layout.vestibule_floor,
+                package.min_vestibule_headroom,
+            )
+        )
         bottom, top = layout.technical_space
         constraints.append(Constraint("Space over the bogies", top - bottom, parameters.hvac_technology.height))
         return constraints
@@ -842,6 +915,21 @@ def nose_lower_edge(layout: PowerCarLayout):
         return shape.station(ratio)[1] if 0.0 <= ratio <= 1.0 else math.inf
 
     return height
+
+
+def roof_inner_profile(section: BodySection, trailer: TrailerParameters) -> list[tuple[float, float]]:
+    """(y, z) points of the inner face of the roof, from the axis to the side wall: the section offset inwards."""
+    outer = [
+        (section.half_width, section.side_top - 1.0),
+        (section.half_width, section.side_top),
+        (section.roof_half_width, section.roof_height),
+        (-section.roof_half_width, section.roof_height),
+    ]
+    inner = offset_polygon(
+        outer + [(-section.half_width, section.side_top), (-section.half_width, section.side_top - 1.0)],
+        [trailer.wall_depth, trailer.wall_depth, trailer.roof_depth, trailer.wall_depth, trailer.wall_depth, 0.0],
+    )
+    return sorted((abs(y), z) for y, z in inner[1:3])
 
 
 def cabinet_rows(cabinets: list[Equipment]) -> list[list[tuple[str, float]]]:
@@ -955,6 +1043,35 @@ def design_systems(allocation: Allocation, parameters: TrainParameters) -> dict:
         ),
         "Pantograph": Pantograph(parameters.pantograph, systems["Pantograph"], levels.equipment),
     }
+    # Staircase at the door end of the trailers, designed on the end underframe of the intermediate trailer (the same
+    # at the door end of the end trailers): it gives the stairwell to the upper floor of both carbodies
+    intermediate = allocation.intermediate_trailer
+    intermediate_carbody = designs["Intermediate trailer carbody"]
+    local = intermediate_carbody.door_end_local()
+    section = intermediate.section
+    stair_layout = StairLayout(
+        vestibule_floor=intermediate.vestibule_floor,
+        upper_floor=intermediate.upper_floor,
+        upper_floor_underside=intermediate.lower_deck_ceiling,
+        upper_floor_bottom=intermediate_carbody.upper_floor_bottom,
+        end_wall=local["end wall"],
+        vestibule_end=local["vestibule end"],
+        underframe_top=intermediate_carbody.underframe_top_line(),
+        lower_floor=intermediate.lower_floor,
+        door_threshold=intermediate.door_threshold,
+        door_range=(local["door start"], local["door end"]),
+        side_half_width=section.half_width - parameters.trailer.wall_depth,
+        bench_inner_y=section.bottom_half_width - 0.1,
+        door_head_depth=intermediate.door_head_depth,
+        casing_wall=intermediate.casing_wall,
+        roof_inner=roof_inner_profile(section, parameters.trailer),
+    )
+    staircase = Staircase(parameters.stairs, stair_layout, systems["Staircase"], levels.equipment)
+    designs["Staircase"] = staircase
+    for name in ("Intermediate trailer carbody", "End trailer carbody"):
+        designs[name].stairwell = staircase.stairwell()
+        designs[name].landing_casing = staircase.landing_casing()
+
     # Air conditioning of each kind of trailer, sized by its heat balance on its carbody, at its end without door
     for name, carbody_name in (
         ("HVAC unit", "Intermediate trailer carbody"),
@@ -1004,10 +1121,13 @@ class Trailer(SubAssembly):
         door = self.designs["End trailer door" if self.end else "Intermediate trailer door"]
         door_placement = door.allocation.placement
         door_x, door_y, door_z = door_placement.origin
+        # The staircase is designed for a door end at the front: it is placed with a half turn for a door at the rear
+        door_end_frame = d3d.OXYZ if layout.door_end == "front" else reversed_frame(layout.pivot_distance)
         children = [
             (self.carbody, d3d.OXYZ),
             (door, door_placement),
             (door, reversed_frame(door_x, -door_y, door_z)),
+            (self.designs["Staircase"], door_end_frame),
         ]
         # Air conditioning at the end without door: placed with a half turn at the rear of an intermediate trailer,
         # in the greffon of an end trailer, behind the battery
@@ -1352,6 +1472,9 @@ check_constraints(constraints)
 print("Checks against the reference trainset:")
 for check in trainset.reference_checks(ReferenceTrain()):
     print(f"  {check}")
+print("Staircase:")
+for line in designs["Staircase"].report():
+    print(f"  {line}")
 print("Air conditioning of an intermediate trailer:")
 for line in designs["HVAC unit"].load.report():
     print(f"  {line}")
