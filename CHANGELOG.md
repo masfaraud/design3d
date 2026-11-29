@@ -32,6 +32,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   angle by default, as for a molded part, or their own angles, for instance to keep the thickness of stamped walls.
   A symmetric extrusion spans half its length on each side of the sketch plane, which is the neutral plane of the
   draft
+- High-speed train showcase (scripts/showcases/high_speed_train): a double-deck trainset inspired by the TGV M,
+  designed in two steps. The architecture allocates envelopes, interfaces and mass budgets to the systems (carbodies,
+  Jacobs and motor bogies, transformer, machine room, pantograph, air conditioning, doors, gangways, battery), then
+  the systems are designed in their envelopes at nested detail levels (functional, coarse, detailed) and report their
+  issues, which the architecture resolves before designing again. The trailer carbodies are built from their
+  manufacturing parts (aluminium extrusions with truss cores, machined side walls, welded end underframes). The power
+  cars share the profile of the trailers, with roof fairings around the pantograph well, a three-pane windscreen in
+  openings cut in the skin of the nose (a trimmed B-spline face), a faired coupling to the end trailers, and a
+  pantograph parametrized by its working height, raised to the contact wire of the catenary on one power car. The
+  bogies have faired wheels with the GV 1/40 profile on 60E1 rails, along a platform, and the gauge, curve
+  negotiation, headrooms, axle loads and reference figures are checked
 
 ### Fixed
 

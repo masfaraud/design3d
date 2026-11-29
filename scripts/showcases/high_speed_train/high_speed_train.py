@@ -1,0 +1,1213 @@
+"""
+High-speed train showcase: architecture of a double-deck trainset inspired by the Alstom TGV M (Avelia Horizon).
+
+The design goes in two steps, as in a system architecture:
+
+1. Architecture: from the parameters of the trainset (composition, gauge, decks...), the architecture allocates to
+   each system an envelope, interfaces with the other systems, and a mass budget (see Architecture.allocate).
+2. System design: each system is designed in its envelope, at its own detail level (functional sizing, coarse 3D,
+   detailed 3D), and reports design issues when it cannot respect its envelope or its interfaces. The architecture
+   resolves the issues by changing its parameters (see Architecture.resolve), allocates again, and the systems are
+   designed again, up to a maximum number of iterations.
+
+The initial values of some architecture parameters are deliberately tight, to show the iterations: the trailer
+bogies need a higher carbody support, which leaves less space over the bogies for the air conditioning units, so the
+upper floor goes up, which pushes the gangway against the roof, so the gangway passage is lowered. In the power car,
+the transformer needs a longer space between the bogies, which move apart, and the pan head of the lowered pantograph
+is wider than the recess of the roof, which widens.
+
+The model keeps the point of view of the integrator: the interior of the systems is not detailed when it does not
+matter for the assembly, and the passenger spaces are only volumes. The trailer carbodies are modeled from their
+manufacturing process (aluminium extrusions, see train_components/carbody.py).
+
+Reference data of the TGV M (SNCF trainset with 9 trailers): length 202 m, 2 power cars of 18 m, intermediate
+trailers of 17.7 m between pivots, end trailers of about 20.9 m with their own bogie (the "greffon" module, holding
+the batteries) on the power car side, body width 2904 mm, height 4320 mm, lower deck floor at about 300 mm, door
+threshold at 617 mm, mass in service 413.5 t, axle load 17 t, 7.8 MW under 25 kV, 8 traction motors on the bogies,
+about 600 seats. Sources: fr.wikipedia.org/wiki/TGV_M, en.wikipedia.org/wiki/Avelia_Horizon,
+railvolution.net/news/structural-innovations-of-a-tgv-m, railwaygazette.com, jonworth.eu (accessibility of the TGV
+M), Alstom and SNCF press kit of March 2025. The values not published (upper floor height, wheel diameter, bogie
+wheelbase...) are those of the TGV Duplex or estimates.
+
+The trainset runs on 60E1 rails, along a platform, under the overhead contact line of a high-speed line, which
+gives the working height of the raised pantograph.
+
+Coordinates: X along the train, from the nose of the leading power car towards the tail, Y to the left, Z upwards
+from the top of the rails, in meters.
+"""
+
+import copy
+import math
+from dataclasses import dataclass, field, replace
+
+from train_components.architecture import (
+    DesignIssue,
+    DetailLevel,
+    Envelope,
+    Interface,
+    SystemAllocation,
+    iterate_design,
+)
+from train_components.base import SubAssembly, frame, reversed_frame
+from train_components.bogie import Bogie, BogieParameters
+from train_components.carbody import (
+    BodySection,
+    PowerCarCarbody,
+    PowerCarLayout,
+    SectionExtrusion,
+    TrailerCarbody,
+    TrailerLayout,
+    VentilationGrille,
+    offset_polygon,
+    polygon,
+)
+from train_components.checks import Constraint, ReferenceCheck, check_constraints
+from train_components.equipment import (
+    AccessDoor,
+    BatteryParameters,
+    DoorParameters,
+    Gangway,
+    GangwayParameters,
+    HvacParameters,
+    HvacUnit,
+    MainTransformer,
+    Pantograph,
+    PantographParameters,
+    PowerCarCoupling,
+    PowerCarCouplingParameters,
+    TractionBattery,
+    TractionEquipment,
+    TractionEquipmentParameters,
+    TransformerParameters,
+)
+from train_components.gauge import LoadingGauge
+from train_components.track import Catenary, CatenaryParameters, Platform, Rail, rail_axis_position
+
+import design3d as d3d
+from design3d.core import Assembly, VolumeModel
+
+# ======================================================================================================================
+# Parameters
+# ======================================================================================================================
+
+
+@dataclass
+class CompositionParameters:
+    """
+    Composition of the trainset: power car, end trailer, intermediate trailers on Jacobs bogies, end trailer, power
+    car.
+
+    :param end_trailer_overhang: distance from the coupling face of an end trailer to the pivot of its own bogie
+        (the greffon module).
+    :param articulation_gap: gap between two trailer bodies, centered on their shared pivot.
+    """
+
+    number_intermediate_trailers: int = 7
+    trailer_pivot_distance: float = 17.7
+    end_trailer_pivot_distance: float = 18.9
+    end_trailer_overhang: float = 2.0
+    articulation_gap: float = 0.6
+    coupling_gap: float = 0.3
+
+
+@dataclass
+class TrailerParameters:
+    """
+    Cross section and decks of the double-deck trailers.
+
+    :param end_zone_length: distance from a pivot to the end of the zone over the bogie, where the body goes down.
+    :param support_height: height of the carbody support on the bogies (top of the air springs). Initial value
+        deliberately too low: the bogie design asks for more.
+    :param upper_floor: height of the upper floor, initial value deliberately at the limit of the space needed over
+        the bogies by the air conditioning units.
+    """
+
+    width: float = 2.904
+    roof_height: float = 4.32
+    side_top: float = 3.45
+    roof_half_width: float = 0.75
+    bottom: float = 0.18
+    bottom_half_width: float = 1.1
+    chamfer_top: float = 0.55
+    sill_top: float = 0.6
+    end_zone_length: float = 2.4
+    support_height: float = 1.06
+    end_underframe_depth: float = 0.32
+    lower_floor: float = 0.3
+    upper_floor: float = 2.32
+    upper_floor_depth: float = 0.15
+    roof_depth: float = 0.1
+    wall_depth: float = 0.06
+    vestibule_length: float = 2.1
+    # Door threshold, above the 550 mm platforms of the French high-speed lines
+    door_threshold: float = 0.617
+    door_width: float = 1.1
+    door_height: float = 1.95
+    door_offset: float = 0.3
+    door_corner_radius: float = 0.08
+    window_width: float = 1.2
+    window_pitch: float = 1.75
+    lower_window: tuple[float, float] = (0.62, 1.32)
+    upper_window: tuple[float, float] = (0.5, 1.03)
+    gangway_width: float = 1.0
+    gangway_height: float = 1.78
+    secondary_suspension_span: float = 2.0
+    seats: int = 66
+
+
+@dataclass
+class PowerCarParameters:
+    """
+    Power car: nose with the cab, machine room with a central corridor, transformer under the body.
+
+    Its cross section is the one of the trailers, for the aerodynamic continuity of the trainset, except on the roof:
+    between two lateral fairings following the profile, a recessed flat roof carries the pantograph and the roof
+    equipment, which stay under the profile.
+
+    :param pivot_distance: distance between the bogie pivots, initial value deliberately too short for the
+        transformer between the bogies.
+    """
+
+    length: float = 17.85
+    nose_length: float = 5.2
+    cab_length: float = 4.6
+    cab_partition_thickness: float = 0.05
+    front_pivot: float = 4.4
+    pivot_distance: float = 9.8
+    roof_recess_half_width: float = 0.62
+    flat_roof_height: float = 3.94
+    support_height: float = 1.2
+    underframe_depth: float = 0.3
+    corridor_width: float = 0.6
+    power: float = 3.9
+    pantograph_position: float = 12.0
+    # Length of the opening of the roof fairings around the pantograph, which is its envelope along X
+    pantograph_opening_length: float = 3.0
+
+
+@dataclass
+class InfrastructureParameters:
+    """Platform along the track: lateral distance of its edge from the track axis, and its width."""
+
+    platform_edge: float = 1.69
+    platform_width: float = 6.0
+
+
+@dataclass
+class PackageParameters:
+    """Requirements on the passenger spaces and on the boarding."""
+
+    min_lower_headroom: float = 1.85
+    min_upper_headroom: float = 1.85
+    # Width of the upper deck at the head of a standing passenger, under the sloping roof sides
+    min_upper_width_at_head: float = 1.75
+    head_height: float = 1.7
+    min_gangway_height: float = 1.7
+    platform_height: float = 0.55
+    max_step: float = 0.1
+    # Clearance between a bogie and the carbody or the equipment around it
+    bogie_clearance: float = 0.2
+
+
+@dataclass
+class MassParameters:
+    """Masses not given by a system design, in kg, and the mass budgets."""
+
+    max_axle_load: float = 17000.0
+    passenger_mass: float = 80.0
+    # Interior fittings, toilets, electrical equipment of a trailer
+    trailer_fittings: float = 10000.0
+    # Cab, auxiliary equipment and fittings of a power car
+    power_car_fittings: float = 6000.0
+    trailer_carbody_budget: float = 11000.0
+    end_trailer_carbody_budget: float = 12500.0
+    power_car_carbody_budget: float = 21000.0
+
+
+@dataclass
+class DesignLevels:
+    """Detail level of each system design, the full trainset stays light enough with these levels."""
+
+    trailer_carbody: DetailLevel = DetailLevel.DETAILED
+    power_car_carbody: DetailLevel = DetailLevel.COARSE
+    bogies: DetailLevel = DetailLevel.COARSE
+    equipment: DetailLevel = DetailLevel.COARSE
+
+
+@dataclass
+class ReferenceTrain:
+    """Published figures of the reference trainset (TGV M, 9 trailers), to check the model."""
+
+    length: float = 202.0
+    width: float = 2.904
+    height: float = 4.32
+    power_car_length: float = 18.0
+    mass_in_service: float = 413500.0
+
+
+@dataclass
+class TrainParameters:
+    composition: CompositionParameters = field(default_factory=CompositionParameters)
+    trailer: TrailerParameters = field(default_factory=TrailerParameters)
+    power_car: PowerCarParameters = field(default_factory=PowerCarParameters)
+    package: PackageParameters = field(default_factory=PackageParameters)
+    masses: MassParameters = field(default_factory=MassParameters)
+    gauge: LoadingGauge = field(default_factory=LoadingGauge)
+    trailer_bogie: BogieParameters = field(
+        default_factory=lambda: BogieParameters(frame_mass=2400.0, equipment_mass=1500.0)
+    )
+    motor_bogie: BogieParameters = field(
+        default_factory=lambda: BogieParameters(motorized=True, brake_discs_per_axle=0, wheelset_mass=1800.0)
+    )
+    hvac: HvacParameters = field(default_factory=lambda: HvacParameters(height=0.77))
+    transformer: TransformerParameters = field(default_factory=lambda: TransformerParameters(specific_volume=2.0))
+    traction_equipment: TractionEquipmentParameters = field(default_factory=TractionEquipmentParameters)
+    pantograph: PantographParameters = field(default_factory=PantographParameters)
+    battery: BatteryParameters = field(default_factory=BatteryParameters)
+    door: DoorParameters = field(default_factory=lambda: DoorParameters(plug_stroke=0.05))
+    gangway: GangwayParameters = field(default_factory=GangwayParameters)
+    coupling: PowerCarCouplingParameters = field(default_factory=PowerCarCouplingParameters)
+    catenary: CatenaryParameters = field(default_factory=CatenaryParameters)
+    levels: DesignLevels = field(default_factory=DesignLevels)
+    max_iterations: int = 5
+
+
+def round_up(value: float, step: float = 0.005) -> float:
+    """Value rounded up to a step, as an architect does when moving a parameter."""
+    return math.ceil(value / step - 1e-9) * step
+
+
+# ======================================================================================================================
+# Step 1: architecture, allocation of the envelopes, interfaces and mass budgets
+# ======================================================================================================================
+
+
+@dataclass
+class Allocation:
+    """Result of the architecture step: layouts of the cars, allocations of the systems, passenger spaces."""
+
+    intermediate_trailer: TrailerLayout
+    end_trailer: TrailerLayout
+    power_car: PowerCarLayout
+    reductions: dict[str, float]
+    systems: dict[str, SystemAllocation]
+    passenger_spaces: dict[str, list[tuple[str, list, float, float]]]
+
+
+class Architecture:
+    """
+    Architecture of the trainset. It allocates the envelopes, interfaces and mass budgets from its parameters, and
+    resolves the design issues reported by the systems by changing its parameters.
+    """
+
+    def __init__(self, parameters: TrainParameters):
+        # The architecture works on its own copy of the parameters, which it changes along the iterations
+        self.parameters = copy.deepcopy(parameters)
+
+    # 2D architecture: cross sections and gauge
+
+    def trailer_section(self) -> BodySection:
+        trailer = self.parameters.trailer
+        return BodySection(
+            0.5 * trailer.width,
+            trailer.bottom,
+            trailer.bottom_half_width,
+            trailer.chamfer_top,
+            trailer.side_top,
+            trailer.roof_half_width,
+            trailer.roof_height,
+        )
+
+    def power_car_section(self) -> BodySection:
+        """
+        Section of the trailers, with a recessed flat roof. The power car body rests on its bogies: its bottom is
+        above the chamfer of the trailers.
+        """
+        power_car = self.parameters.power_car
+        section = self.trailer_section()
+        section.bottom = power_car.support_height
+        section.bottom_half_width = section.half_width
+        section.chamfer_top = power_car.support_height
+        section.recess_half_width = power_car.roof_recess_half_width
+        section.recess_height = power_car.flat_roof_height
+        return section
+
+    def reductions(self) -> dict[str, float]:
+        """Reductions of the gauge half width for the carbodies, from their pivot distances and overhangs."""
+        parameters = self.parameters
+        composition = parameters.composition
+        gauge = parameters.gauge
+        wheelbase = parameters.trailer_bogie.wheelbase
+        power_car = parameters.power_car
+        power_car_overhang = max(
+            power_car.front_pivot, power_car.length - power_car.front_pivot - power_car.pivot_distance
+        )
+        return {
+            "intermediate trailer": gauge.reduction(composition.trailer_pivot_distance, wheelbase),
+            "end trailer": gauge.reduction(
+                composition.end_trailer_pivot_distance, wheelbase, composition.end_trailer_overhang
+            ),
+            "power car": gauge.reduction(
+                power_car.pivot_distance, parameters.motor_bogie.wheelbase, power_car_overhang
+            ),
+        }
+
+    def trailer_layout(self, end: bool) -> TrailerLayout:
+        parameters = self.parameters
+        composition = parameters.composition
+        trailer = parameters.trailer
+        half_gap = 0.5 * composition.articulation_gap
+        pivot_distance = composition.end_trailer_pivot_distance if end else composition.trailer_pivot_distance
+        return TrailerLayout(
+            pivot_distance=pivot_distance,
+            front_end="bogie" if end else "jacobs",
+            body_front=-composition.end_trailer_overhang if end else half_gap,
+            body_rear=pivot_distance - half_gap,
+            end_zone_length=trailer.end_zone_length,
+            vestibule_length=trailer.vestibule_length,
+            # The end trailers have their door next to the Jacobs bogie, away from the power car
+            door_end="rear" if end else "front",
+            section=self.trailer_section(),
+            support_height=trailer.support_height,
+            end_underframe_depth=trailer.end_underframe_depth,
+            lower_floor=trailer.lower_floor,
+            upper_floor=trailer.upper_floor,
+            upper_floor_depth=trailer.upper_floor_depth,
+            vestibule_floor=trailer.door_threshold,
+            sill_top=trailer.sill_top,
+            door_width=trailer.door_width,
+            door_height=trailer.door_height,
+            door_offset=trailer.door_offset,
+            door_corner_radius=trailer.door_corner_radius,
+            window_width=trailer.window_width,
+            window_pitch=trailer.window_pitch,
+            lower_window=tuple(trailer.lower_floor + height for height in trailer.lower_window),
+            upper_window=tuple(trailer.upper_floor + height for height in trailer.upper_window),
+            gangway_width=trailer.gangway_width,
+            gangway_height=trailer.gangway_height,
+            gangway_front=not end,
+            gangway_rear=True,
+        )
+
+    def power_car_layout(self) -> PowerCarLayout:
+        power_car = self.parameters.power_car
+        return PowerCarLayout(
+            length=power_car.length,
+            nose_length=power_car.nose_length,
+            cab_length=power_car.cab_length,
+            cab_partition_thickness=power_car.cab_partition_thickness,
+            front_pivot=power_car.front_pivot,
+            pivot_distance=power_car.pivot_distance,
+            section=self.power_car_section(),
+            support_height=power_car.support_height,
+            floor_height=power_car.support_height + power_car.underframe_depth,
+            corridor_width=power_car.corridor_width,
+            pantograph_opening=(
+                power_car.pantograph_position - 0.5 * power_car.pantograph_opening_length,
+                power_car.pantograph_position + 0.5 * power_car.pantograph_opening_length,
+            ),
+        )
+
+    def interior_section(self, section: BodySection, floor: float, ceiling: float, chamfer=False) -> list:
+        """Cross section of a passenger space: the body section offset inwards, between a floor and a ceiling."""
+        trailer = self.parameters.trailer
+        wall = trailer.wall_depth
+        if ceiling <= section.side_top:
+            half_width = section.half_width - wall
+            if chamfer:
+                # The lower deck floor is in the chamfered lower corners of the body
+                ratio = (floor - section.bottom) / (section.chamfer_top - section.bottom)
+                floor_half_width = section.bottom_half_width + ratio * (section.half_width - section.bottom_half_width)
+                return [
+                    (floor_half_width - wall, floor),
+                    (half_width, section.chamfer_top + 0.05),
+                    (half_width, ceiling),
+                    (-half_width, ceiling),
+                    (-half_width, section.chamfer_top + 0.05),
+                    (-floor_half_width + wall, floor),
+                ]
+            return [(half_width, floor), (half_width, ceiling), (-half_width, ceiling), (-half_width, floor)]
+        # Under the roof: the roof sides slope, the roof is thicker than the walls (ceiling, ducts)
+        outer = [
+            (section.half_width, floor),
+            (section.half_width, section.side_top),
+            (section.roof_half_width, section.roof_height),
+            (-section.roof_half_width, section.roof_height),
+            (-section.half_width, section.side_top),
+            (-section.half_width, floor),
+        ]
+        return offset_polygon(outer, [wall, wall, trailer.roof_depth, wall, wall, 0.0])
+
+    def passenger_spaces(self, layout: TrailerLayout):
+        """Passenger spaces of a trailer: (name, cross section, x start, x end)."""
+        trailer = self.parameters.trailer
+        section = layout.section
+        roof_ceiling = section.roof_height
+        duplex_start, duplex_end = layout.duplex_zone
+        vestibule_start, vestibule_end = layout.vestibule
+        upper = self.interior_section(section, layout.upper_floor, roof_ceiling)
+        spaces = [
+            (
+                "Lower deck",
+                self.interior_section(section, layout.lower_floor, layout.lower_deck_ceiling, chamfer=True),
+                duplex_start,
+                duplex_end,
+            ),
+            ("Upper deck", upper, duplex_start, duplex_end),
+            (
+                "Vestibule",
+                self.interior_section(section, layout.vestibule_floor, trailer.side_top),
+                vestibule_start,
+                vestibule_end,
+            ),
+        ]
+        if layout.front_end == "jacobs":
+            spaces.append(("Front upper platform", upper, layout.body_front, layout.front_zone_end))
+        spaces.append(("Rear upper platform", upper, layout.rear_zone_start, layout.body_rear))
+        return spaces
+
+    def allocate(self) -> Allocation:
+        parameters = self.parameters
+        trailer = parameters.trailer
+        power_car = parameters.power_car
+        package = parameters.package
+        masses = parameters.masses
+        gauge = parameters.gauge
+        reductions = self.reductions()
+        intermediate = self.trailer_layout(end=False)
+        end = self.trailer_layout(end=True)
+        power_car_layout = self.power_car_layout()
+        section = intermediate.section
+        systems = {}
+
+        # Carbodies: in the gauge reduced for their length
+        for name, layout, budget in (
+            ("Intermediate trailer carbody", intermediate, masses.trailer_carbody_budget),
+            ("End trailer carbody", end, masses.end_trailer_carbody_budget),
+        ):
+            half_width = gauge.outline[2][0] - reductions[name.rsplit(" ", 1)[0].lower()]
+            support = Interface(
+                "Carbody support",
+                ("Carbody", "Bogie"),
+                (0, 0, trailer.support_height),
+                {"height": trailer.support_height, "span": trailer.secondary_suspension_span},
+            )
+            systems[name] = SystemAllocation(
+                Envelope(
+                    name,
+                    (layout.body_front, -half_width, gauge.outline[0][1]),
+                    (layout.body_rear, half_width, gauge.height),
+                ),
+                {"Front support": support},
+                budget,
+            )
+        power_car_half_width = gauge.outline[2][0] - reductions["power car"]
+        systems["Power car carbody"] = SystemAllocation(
+            Envelope(
+                "Power car carbody",
+                (0.0, -power_car_half_width, gauge.outline[0][1]),
+                (power_car.length, power_car_half_width, gauge.height),
+            ),
+            {},
+            masses.power_car_carbody_budget,
+        )
+
+        # Bogies: under the end zones, up to the carbody support
+        for name, bogie, support_height, frame_placement in (
+            ("Trailer bogie", parameters.trailer_bogie, trailer.support_height, d3d.OXYZ),
+            ("Motor bogie", parameters.motor_bogie, power_car.support_height, frame(power_car.front_pivot)),
+        ):
+            half_length = 0.5 * (bogie.wheelbase + bogie.wheel_diameter) + 0.1
+            x = frame_placement.origin.x
+            systems[name] = SystemAllocation(
+                Envelope(name, (x - half_length, -1.5, 0.0), (x + half_length, 1.5, support_height)),
+                {
+                    "Carbody support": Interface(
+                        "Carbody support",
+                        ("Carbody", name),
+                        (x, 0, support_height),
+                        {"height": support_height, "span": trailer.secondary_suspension_span},
+                    )
+                },
+                placement=frame_placement,
+            )
+
+        # Technical spaces over the bogies, under the upper platforms: air conditioning, and battery in the greffon
+        bottom, top = intermediate.technical_space
+        half_width = section.half_width - trailer.wall_depth - 0.05
+        start = intermediate.body_front + 0.1
+        stop = intermediate.end_zone_length - 0.2
+        systems["HVAC unit"] = SystemAllocation(
+            Envelope("Technical space", (start, -half_width, bottom), (stop, half_width, top)),
+            placement=frame(0.5 * (start + stop), 0, bottom),
+        )
+        start = end.body_front + 0.1
+        systems["Traction battery"] = SystemAllocation(
+            Envelope("Greffon technical space", (start, -half_width, bottom), (stop, half_width, top)),
+            placement=frame(0.5 * (start + stop), 0, bottom),
+        )
+
+        # Doors: the open leaf slides outside the body side, in the gauge reduced at the door position
+        for name, layout, reduction_name in (
+            ("Intermediate trailer door", intermediate, "intermediate trailer"),
+            ("End trailer door", end, "end trailer"),
+        ):
+            door_x = layout.door_center
+            distance_to_pivot = min(door_x, layout.pivot_distance - door_x)
+            reduction = gauge.inner_reduction(
+                layout.pivot_distance, parameters.trailer_bogie.wheelbase, distance_to_pivot
+            )
+            allowed_half_width = gauge.outline[2][0] - reduction
+            leaf_width = trailer.door_width + 0.1
+            threshold = layout.vestibule_floor
+            opening = Interface(
+                "Door opening",
+                ("Carbody", "Door"),
+                (door_x, section.half_width, threshold),
+                {
+                    "width": trailer.door_width,
+                    "height": trailer.door_height,
+                    "corner radius": trailer.door_corner_radius,
+                },
+            )
+            systems[name] = SystemAllocation(
+                Envelope(
+                    name,
+                    (door_x - 0.5 * leaf_width, section.half_width - 0.1, threshold - 0.05),
+                    (door_x + 1.5 * leaf_width + 0.1, allowed_half_width, threshold + trailer.door_height + 0.1),
+                ),
+                {"Door opening": opening},
+                placement=frame(door_x, section.half_width, threshold),
+            )
+
+        # Gangway between two trailers, at the upper deck level
+        gap = parameters.composition.articulation_gap
+        passage = Interface(
+            "Gangway passage",
+            ("Carbody", "Gangway"),
+            (0, 0, trailer.upper_floor),
+            {"width": trailer.gangway_width, "height": trailer.gangway_height, "length": gap},
+        )
+        systems["Gangway"] = SystemAllocation(
+            Envelope(
+                "Gangway",
+                (-0.5 * gap, -0.8, trailer.upper_floor - 0.05),
+                (0.5 * gap, 0.8, trailer.roof_height - trailer.roof_depth),
+            ),
+            {"Gangway passage": passage},
+            placement=frame(0, 0, trailer.upper_floor),
+        )
+
+        # Power car: transformer under the body between the bogies, cabinets in the machine room, pantograph
+        bogie = parameters.motor_bogie
+        bogie_half_length = 0.5 * (bogie.wheelbase + bogie.wheel_diameter) + package.bogie_clearance
+        start = power_car.front_pivot + bogie_half_length
+        stop = power_car.front_pivot + power_car.pivot_distance - bogie_half_length
+        under_frame = power_car.support_height - 0.05
+        systems["Main transformer"] = SystemAllocation(
+            Envelope("Under the body", (start, -1.15, gauge.outline[0][1] + 0.1), (stop, 1.15, under_frame)),
+            placement=frame(0.5 * (start + stop), 0, under_frame - parameters.transformer.height),
+        )
+        floor = power_car_layout.floor_height
+        # The electrical equipment starts behind the cab partition
+        machine_room_start = power_car.cab_length + power_car.cab_partition_thickness + 0.1
+        power_car_section = power_car_layout.section
+        machine_room_half_width = power_car_section.half_width - trailer.wall_depth
+        systems["Traction equipment"] = SystemAllocation(
+            Envelope(
+                "Machine room",
+                (machine_room_start, -machine_room_half_width, floor),
+                (power_car.length - 0.3, machine_room_half_width, power_car_section.side_top),
+            ),
+            placement=frame(machine_room_start, 0, floor),
+        )
+        # The lowered pantograph stays under the profile of the trainset, on the recessed flat roof, between the
+        # lateral fairings (and in the gauge)
+        roof, profile_top = power_car.flat_roof_height, power_car_section.roof_height
+        pantograph_half_width = min(
+            power_car.roof_recess_half_width, gauge.half_width(profile_top) - reductions["power car"]
+        )
+        systems["Pantograph"] = SystemAllocation(
+            Envelope(
+                "Recessed roof",
+                (power_car_layout.pantograph_opening[0], -pantograph_half_width, roof),
+                (power_car_layout.pantograph_opening[1], pantograph_half_width, profile_top),
+            ),
+            # Raised, the pan head touches the contact wire of the catenary
+            {
+                "Contact wire": Interface(
+                    "Contact wire",
+                    ("Pantograph", "Catenary"),
+                    (power_car.pantograph_position, 0, parameters.catenary.contact_wire_height),
+                    {"height above the roof": parameters.catenary.contact_wire_height - roof},
+                )
+            },
+            placement=frame(power_car.pantograph_position, 0, roof),
+        )
+
+        # Link to the end trailer, behind the power car: drawbar and buffers under the floor, fairing of the gap
+        gap = parameters.composition.coupling_gap
+        coupling = Interface(
+            "Coupling",
+            ("Power car", "End trailer"),
+            (power_car.length, 0, power_car.support_height + 0.16),
+            {"gap": gap, "height": power_car.support_height + 0.16, "fairing bottom": trailer.support_height},
+        )
+        half_width = power_car_section.half_width
+        systems["Power car coupling"] = SystemAllocation(
+            Envelope(
+                "Gap to the end trailer",
+                (power_car.length, -half_width, trailer.support_height - 0.05),
+                (power_car.length + gap, half_width, power_car_section.roof_height),
+            ),
+            {"Coupling": coupling},
+            placement=frame(power_car.length),
+        )
+
+        spaces = {
+            "intermediate trailer": self.passenger_spaces(intermediate),
+            "end trailer": self.passenger_spaces(end),
+        }
+        return Allocation(intermediate, end, power_car_layout, reductions, systems, spaces)
+
+    # Resolution of the design issues
+
+    def resolve(self, issues: list[DesignIssue]) -> list[str]:
+        """
+        Changes the architecture parameters to resolve the design issues, returns the changes made.
+
+        Rules of the architect:
+
+        - the bogies need a higher carbody support: the support (and the end underframes) go up;
+        - the space over the bogies is too low for the air conditioning: the upper floor goes up, if the upper deck
+          keeps its headroom under the roof;
+        - the transformer is too long for the space between the bogies of the power car: the bogies move apart, if
+          the rear overhang still holds the bogie;
+        - the gangway is too high for the space under the roof: its passage is lowered, down to its minimum height;
+        - the lowered pantograph hits the lateral fairings of the power car roof: the recess widens, as long as the
+          fairings keep a width on the body sides.
+        """
+        parameters = self.parameters
+        trailer = parameters.trailer
+        power_car = parameters.power_car
+        changes = []
+        by_system = {}
+        for issue in issues:
+            by_system.setdefault(issue.system, []).append(issue)
+
+        bogie_issues = [issue for issue in by_system.get("Trailer bogie", []) if issue.quantity == "height"]
+        if bogie_issues:
+            height = round_up(max(issue.required for issue in bogie_issues))
+            changes.append(f"trailer support height {trailer.support_height * 1000:.0f} -> {height * 1000:.0f} mm")
+            trailer.support_height = height
+
+        hvac_issues = [issue for issue in by_system.get("HVAC unit", []) if issue.quantity == "zmax"]
+        if hvac_issues:
+            rise = round_up(max(issue.required - issue.allocated for issue in hvac_issues))
+            upper_headroom = trailer.roof_height - trailer.roof_depth - (trailer.upper_floor + rise)
+            if upper_headroom >= parameters.package.min_upper_headroom:
+                changes.append(
+                    f"upper floor {trailer.upper_floor * 1000:.0f} -> {(trailer.upper_floor + rise) * 1000:.0f} mm"
+                )
+                trailer.upper_floor += rise
+
+        transformer_issues = [issue for issue in by_system.get("Main transformer", []) if issue.quantity[0] == "x"]
+        if transformer_issues:
+            extension = round_up(2 * max(abs(issue.required - issue.allocated) for issue in transformer_issues), 0.05)
+            pivot_distance = power_car.pivot_distance + extension
+            bogie = parameters.motor_bogie
+            rear_overhang = power_car.length - power_car.front_pivot - pivot_distance
+            if rear_overhang >= 0.5 * (bogie.wheelbase + bogie.wheel_diameter) + parameters.package.bogie_clearance:
+                changes.append(
+                    f"power car pivot distance {power_car.pivot_distance * 1000:.0f} -> {pivot_distance * 1000:.0f} mm"
+                )
+                power_car.pivot_distance = pivot_distance
+        gangway_issues = [issue for issue in by_system.get("Gangway", []) if issue.quantity == "zmax"]
+        if gangway_issues:
+            height = trailer.gangway_height - round_up(
+                max(issue.required - issue.allocated for issue in gangway_issues)
+            )
+            if height >= parameters.package.min_gangway_height:
+                changes.append(f"gangway passage height {trailer.gangway_height * 1000:.0f} -> {height * 1000:.0f} mm")
+                trailer.gangway_height = height
+
+        pantograph_issues = [issue for issue in by_system.get("Pantograph", []) if issue.quantity[0] == "y"]
+        if pantograph_issues:
+            half_width = round_up(max(abs(issue.required) for issue in pantograph_issues) + 0.03)
+            # The lateral fairings must keep a width on each side of the body
+            if half_width <= self.trailer_section().half_width - 0.3:
+                changes.append(
+                    f"roof recess half width {power_car.roof_recess_half_width * 1000:.0f} -> {half_width * 1000:.0f} mm"
+                )
+                power_car.roof_recess_half_width = half_width
+        return changes
+
+    # Constraints of the architecture
+
+    def constraints(self, allocation: Allocation) -> list[Constraint]:
+        parameters = self.parameters
+        trailer = parameters.trailer
+        package = parameters.package
+        layout = allocation.intermediate_trailer
+        section = layout.section
+        gauge = parameters.gauge
+        wheelbase = parameters.trailer_bogie.wheelbase
+        sampled = section.sampled_points()
+        upper_space = self.interior_section(section, layout.upper_floor, section.roof_height)
+        head_z = layout.upper_floor + package.head_height
+        upper_width = 2 * interpolate_half_width(upper_space, head_z)
+        upper_ceiling = section.roof_height - trailer.roof_depth
+        constraints = [
+            Constraint(
+                "Lower deck headroom", layout.lower_deck_ceiling - layout.lower_floor, package.min_lower_headroom
+            ),
+            Constraint("Upper deck headroom", upper_ceiling - layout.upper_floor, package.min_upper_headroom),
+            Constraint("Upper deck width at head height", upper_width, package.min_upper_width_at_head),
+            Constraint(
+                "Step from the platform to the door",
+                layout.vestibule_floor - package.platform_height,
+                0.0,
+                package.max_step,
+            ),
+            Constraint(
+                "Intermediate trailer pivot distance (curves)",
+                layout.pivot_distance,
+                0.0,
+                gauge.max_pivot_distance(sampled, wheelbase),
+            ),
+            Constraint(
+                "End trailer pivot distance (curves)",
+                allocation.end_trailer.pivot_distance,
+                0.0,
+                gauge.max_pivot_distance(sampled, wheelbase, parameters.composition.end_trailer_overhang),
+            ),
+        ]
+        bottom, top = layout.technical_space
+        constraints.append(Constraint("Space over the bogies", top - bottom, parameters.hvac.height))
+        return constraints
+
+
+def interpolate_half_width(points: list[tuple[float, float]], height: float) -> float:
+    """Half width of a polygon given by (y, z) points at a height, on its right-hand side."""
+    right = [(y, z) for y, z in points if y > 0]
+    right.sort(key=lambda point: point[1])
+    for (y1, z1), (y2, z2) in zip(right, right[1:]):
+        if z1 <= height <= z2 and z2 > z1:
+            return y1 + (y2 - y1) * (height - z1) / (z2 - z1)
+    return right[-1][0]
+
+
+# ======================================================================================================================
+# Step 2: design of the systems in their allocations
+# ======================================================================================================================
+
+
+def design_systems(allocation: Allocation, parameters: TrainParameters) -> dict:
+    """Designs each system in its envelope, at its detail level."""
+    levels = parameters.levels
+    systems = allocation.systems
+    gauge = parameters.gauge
+    reductions = allocation.reductions
+    power_car_layout = allocation.power_car
+    machine_room_half_width = power_car_layout.section.half_width - parameters.trailer.wall_depth
+    cabinet_width = machine_room_half_width - 0.5 * power_car_layout.corridor_width - 0.05
+    designs = {
+        "Intermediate trailer carbody": TrailerCarbody(
+            allocation.intermediate_trailer,
+            gauge,
+            reductions["intermediate trailer"],
+            systems["Intermediate trailer carbody"],
+            levels.trailer_carbody,
+            name="Intermediate trailer carbody",
+        ),
+        "End trailer carbody": TrailerCarbody(
+            allocation.end_trailer,
+            gauge,
+            reductions["end trailer"],
+            systems["End trailer carbody"],
+            levels.trailer_carbody,
+            name="End trailer carbody",
+        ),
+        "Power car carbody": PowerCarCarbody(
+            power_car_layout, gauge, reductions["power car"], systems["Power car carbody"], levels.power_car_carbody
+        ),
+        "Trailer bogie": Bogie(
+            parameters.trailer_bogie, systems["Trailer bogie"], levels.bogies, "Carbody support", name="Trailer bogie"
+        ),
+        "Motor bogie": Bogie(
+            parameters.motor_bogie, systems["Motor bogie"], levels.bogies, "Carbody support", name="Motor bogie"
+        ),
+        "HVAC unit": HvacUnit(parameters.hvac, systems["HVAC unit"], levels.equipment),
+        "Traction battery": TractionBattery(parameters.battery, systems["Traction battery"], levels.equipment),
+        "Intermediate trailer door": AccessDoor(
+            parameters.door, systems["Intermediate trailer door"], levels.equipment, name="Intermediate trailer door"
+        ),
+        "End trailer door": AccessDoor(
+            parameters.door, systems["End trailer door"], levels.equipment, name="End trailer door"
+        ),
+        "Gangway": Gangway(parameters.gangway, systems["Gangway"], levels.equipment),
+        "Power car coupling": PowerCarCoupling(
+            parameters.coupling,
+            allocation.intermediate_trailer.section,
+            systems["Power car coupling"],
+            levels.equipment,
+        ),
+        "Main transformer": MainTransformer(parameters.transformer, systems["Main transformer"], levels.equipment),
+        "Traction equipment": TractionEquipment(
+            parameters.traction_equipment,
+            cabinet_width,
+            power_car_layout.corridor_width,
+            systems["Traction equipment"],
+            levels.equipment,
+        ),
+        "Pantograph": Pantograph(parameters.pantograph, systems["Pantograph"], levels.equipment),
+    }
+    # The same pantograph raised to the contact wire: its reach is checked
+    contact_wire = systems["Pantograph"].interfaces["Contact wire"].values["height above the roof"]
+    designs["Raised pantograph"] = designs["Pantograph"].deployed(contact_wire)
+    return designs
+
+
+# ======================================================================================================================
+# Integration: cars and trainset
+# ======================================================================================================================
+
+
+class PassengerSpace(SectionExtrusion):
+    """Passenger space, shown as a transparent volume: the interior is not designed at this stage."""
+
+    def __init__(self, name: str, section: list, start: float, end: float):
+        super().__init__(polygon(section), [], end - start, color=(0.95, 0.75, 0.3), name=name)
+        self.alpha = 0.12
+
+
+class Trailer(SubAssembly):
+    """Trailer: carbody, air conditioning, doors, passenger spaces, and for an end trailer its bogie and battery."""
+
+    def __init__(self, layout: TrailerLayout, carbody, designs: dict, allocation: Allocation, end: bool, name: str):
+        super().__init__(name)
+        self.layout = layout
+        self.carbody = carbody
+        self.end = end
+        self.designs = designs
+        self.allocation = allocation
+        spaces = allocation.passenger_spaces["end trailer" if end else "intermediate trailer"]
+        self.spaces = [
+            (PassengerSpace(space_name, section, start, stop), start) for space_name, section, start, stop in spaces
+        ]
+
+    def children(self):
+        layout = self.layout
+        hvac = self.designs["HVAC unit"]
+        door = self.designs["End trailer door" if self.end else "Intermediate trailer door"]
+        door_placement = door.allocation.placement
+        door_x, door_y, door_z = door_placement.origin
+        # The rear HVAC unit is placed with a half turn, symmetric of the front one with respect to the mid-car
+        hvac_x = hvac.allocation.placement.origin.x
+        hvac_z = hvac.allocation.placement.origin.z
+        children = [
+            (self.carbody, d3d.OXYZ),
+            (hvac, reversed_frame(layout.pivot_distance - hvac_x, 0, hvac_z)),
+            (door, door_placement),
+            (door, reversed_frame(door_x, -door_y, door_z)),
+        ]
+        # Ventilation grilles on both body sides, facing the equipment behind them, over the bogies. They are set in
+        # the body side, standing out of it by 4 mm
+        half_width = layout.section.half_width - 0.002
+        hvac_length, _, hvac_height = hvac.sizes
+        hvac_grille = VentilationGrille(min(1.2, hvac_length - 0.2), hvac_height - 0.25, name="HVAC grille")
+        grille_z = hvac_z + 0.5 * hvac_height
+        grilles = [(hvac_grille, layout.pivot_distance - hvac_x, grille_z)]
+        if self.end:
+            battery = self.designs["Traction battery"]
+            children.append((self.designs["Trailer bogie"], d3d.OXYZ))
+            children.append((battery, battery.allocation.placement))
+            battery_grille = VentilationGrille(battery.sizes[0] - 0.2, battery.sizes[2] - 0.15, name="Battery grille")
+            battery_x, _, battery_z = battery.allocation.placement.origin
+            grilles.append((battery_grille, battery_x, battery_z + 0.5 * battery.sizes[2]))
+        else:
+            children.append((hvac, hvac.allocation.placement))
+            grilles.append((hvac_grille, hvac_x, grille_z))
+        for grille, x, z in grilles:
+            children.extend((grille, frame(x, side * half_width, z)) for side in (-1, 1))
+        children.extend((space, frame(start)) for space, start in self.spaces)
+        return children
+
+
+class PowerCar(SubAssembly):
+    """
+    Power car: carbody, motor bogies, transformer, machine room cabinets, coupling and pantograph, lowered or raised.
+    """
+
+    def __init__(self, layout: PowerCarLayout, designs: dict, pantograph_raised: bool, name: str = "Power car"):
+        super().__init__(name)
+        self.layout = layout
+        self.designs = designs
+        self.pantograph = designs["Raised pantograph" if pantograph_raised else "Pantograph"]
+
+    def children(self):
+        designs = self.designs
+        bogie = designs["Motor bogie"]
+        children = [
+            (designs["Power car carbody"], d3d.OXYZ),
+            (bogie, frame(self.layout.front_pivot)),
+            (bogie, frame(self.layout.rear_pivot)),
+            *[
+                (designs[name], designs[name].allocation.placement)
+                for name in ("Main transformer", "Traction equipment", "Power car coupling")
+            ],
+            (self.pantograph, designs["Pantograph"].allocation.placement),
+        ]
+        # Ventilation grilles on the body sides, facing the cooling units of the machine room
+        equipment = designs["Traction equipment"]
+        machine_room = equipment.allocation.placement.origin
+        cabinet_height = equipment.parameters.cabinet_height
+        half_width = self.layout.section.half_width - 0.002
+        for name, side, x, length in equipment.cabinets():
+            if name == "Cooling unit":
+                grille = VentilationGrille(length - 0.2, 0.6 * cabinet_height, name="Cooling grille")
+                position = frame(
+                    machine_room.x + x + 0.5 * length, side * half_width, machine_room.z + 0.55 * cabinet_height
+                )
+                children.append((grille, position))
+        return children
+
+
+class Trainset(SubAssembly):
+    """
+    Trainset: power car, end trailer, intermediate trailers, end trailer, power car. The Jacobs bogies and the
+    gangways are shared by two trailers: they belong to the trainset, placed on the pivots.
+    """
+
+    def __init__(self, parameters: TrainParameters, allocation: Allocation, designs: dict, name: str = "Trainset"):
+        super().__init__(name)
+        self.parameters = parameters
+        self.allocation = allocation
+        self.designs = designs
+        # In 25 kV, the trainset runs with the pantograph of one power car raised, the trailing one here
+        self.leading_power_car = PowerCar(allocation.power_car, designs, False, name="Leading power car")
+        self.trailing_power_car = PowerCar(allocation.power_car, designs, True, name="Trailing power car")
+        self.end_trailer = Trailer(
+            allocation.end_trailer, designs["End trailer carbody"], designs, allocation, end=True, name="End trailer"
+        )
+        self.intermediate_trailer = Trailer(
+            allocation.intermediate_trailer,
+            designs["Intermediate trailer carbody"],
+            designs,
+            allocation,
+            end=False,
+            name="Intermediate trailer",
+        )
+
+    @property
+    def pivots(self) -> dict[str, list[float]]:
+        """X of the pivots: own bogies of the end trailers, and Jacobs bogies."""
+        composition = self.parameters.composition
+        power_car_length = self.allocation.power_car.length
+        first = power_car_length + composition.coupling_gap + composition.end_trailer_overhang
+        jacobs = [first + composition.end_trailer_pivot_distance]
+        for _ in range(composition.number_intermediate_trailers):
+            jacobs.append(jacobs[-1] + composition.trailer_pivot_distance)
+        last = jacobs[-1] + composition.end_trailer_pivot_distance
+        return {"end": [first, last], "jacobs": jacobs}
+
+    @property
+    def length(self) -> float:
+        composition = self.parameters.composition
+        return (
+            self.pivots["end"][1]
+            + composition.end_trailer_overhang
+            + composition.coupling_gap
+            + self.allocation.power_car.length
+        )
+
+    def children(self):
+        pivots = self.pivots
+        first, last = pivots["end"]
+        jacobs = pivots["jacobs"]
+        children = [
+            (self.leading_power_car, d3d.OXYZ),
+            (self.end_trailer, frame(first)),
+            (self.end_trailer, reversed_frame(last)),
+            (self.trailing_power_car, reversed_frame(self.length)),
+        ]
+        children.extend((self.intermediate_trailer, frame(x)) for x in jacobs[:-1])
+        gangway = self.designs["Gangway"]
+        gangway_z = gangway.allocation.placement.origin.z
+        for x in jacobs:
+            children.append((self.designs["Trailer bogie"], frame(x)))
+            children.append((gangway, frame(x, 0, gangway_z)))
+        return children
+
+    # Masses and axle loads
+
+    def trailer_masses(self, end: bool) -> list[tuple[float, float]]:
+        """(mass, x) of the trailer components carried by its two pivots, payload included, in the trailer frame."""
+        parameters = self.parameters
+        masses = parameters.masses
+        layout = self.allocation.end_trailer if end else self.allocation.intermediate_trailer
+        designs = self.designs
+        carbody = designs["End trailer carbody" if end else "Intermediate trailer carbody"]
+        body_center = 0.5 * (layout.body_front + layout.body_rear)
+        hvac = designs["HVAC unit"]
+        hvac_x = hvac.allocation.placement.origin.x
+        door = designs["End trailer door" if end else "Intermediate trailer door"]
+        items = [
+            (carbody.mass(), body_center),
+            (masses.trailer_fittings, body_center),
+            (parameters.trailer.seats * masses.passenger_mass, sum(layout.duplex_zone) / 2),
+            (hvac.mass(), layout.pivot_distance - hvac_x),
+            (2 * door.mass(), layout.door_center),
+        ]
+        if end:
+            battery = designs["Traction battery"]
+            items.append((battery.mass(), battery.allocation.placement.origin.x))
+        else:
+            items.append((hvac.mass(), hvac_x))
+        return items
+
+    @staticmethod
+    def pivot_loads(items, pivot_distance: float) -> tuple[float, float]:
+        """Loads on the front and rear pivots of a car, from the balance of its masses."""
+        total = sum(mass for mass, _ in items)
+        rear = sum(mass * x for mass, x in items) / pivot_distance
+        return total - rear, rear
+
+    def axle_loads(self) -> dict[str, float]:
+        """Largest axle load of each kind of bogie, loaded trainset, in kg."""
+        composition = self.parameters.composition
+        designs = self.designs
+        trailer_bogie = designs["Trailer bogie"].mass()
+        gangway = designs["Gangway"].mass()
+        end_front, end_rear = self.pivot_loads(self.trailer_masses(True), composition.end_trailer_pivot_distance)
+        front, rear = self.pivot_loads(self.trailer_masses(False), composition.trailer_pivot_distance)
+        return {
+            "Power car bogies": 0.25 * self.power_car_mass(),
+            "End trailer bogie": 0.5 * (end_front + trailer_bogie),
+            "Jacobs bogie next to an end trailer": 0.5 * (end_rear + front + trailer_bogie + gangway),
+            "Jacobs bogie between intermediate trailers": 0.5 * (rear + front + trailer_bogie + gangway),
+        }
+
+    def power_car_mass(self) -> float:
+        designs = self.designs
+        return (
+            designs["Power car carbody"].mass()
+            + 2 * designs["Motor bogie"].mass()
+            + sum(designs[name].mass() for name in ("Main transformer", "Traction equipment", "Pantograph"))
+            + self.parameters.masses.power_car_fittings
+        )
+
+    def mass_in_service(self) -> float:
+        """Mass of the trainset without the passengers."""
+        composition = self.parameters.composition
+        payload = self.parameters.trailer.seats * self.parameters.masses.passenger_mass
+        trailers = sum(mass for mass, _ in self.trailer_masses(False)) - payload
+        end_trailers = sum(mass for mass, _ in self.trailer_masses(True)) - payload
+        number_jacobs = composition.number_intermediate_trailers + 1
+        return (
+            2 * self.power_car_mass()
+            + composition.number_intermediate_trailers * trailers
+            + 2 * end_trailers
+            + (number_jacobs + 2) * self.designs["Trailer bogie"].mass()
+            + number_jacobs * self.designs["Gangway"].mass()
+            + 2 * self.designs["Power car coupling"].mass()
+        )
+
+    def mass_constraints(self) -> list[Constraint]:
+        max_axle_load = self.parameters.masses.max_axle_load
+        return [
+            Constraint(f"Axle load, {name}", load, maximum=max_axle_load, unit="t", scale=1e-3, decimals=1)
+            for name, load in self.axle_loads().items()
+        ]
+
+    def reference_checks(self, reference: ReferenceTrain) -> list:
+        bounding_box = self.to_design3d().bounding_box
+        return [
+            ReferenceCheck("Trainset length", bounding_box.xmax - bounding_box.xmin, reference.length),
+            ReferenceCheck("Width", bounding_box.ymax - bounding_box.ymin, reference.width),
+            ReferenceCheck(
+                "Height above the rails, pantograph lowered",
+                max(car.to_design3d().bounding_box.zmax for car in (self.leading_power_car, self.intermediate_trailer)),
+                reference.height,
+                tolerance=0.03,
+            ),
+            ReferenceCheck(
+                "Power car length, with half the coupling gap",
+                self.allocation.power_car.length + 0.5 * self.parameters.composition.coupling_gap,
+                reference.power_car_length,
+            ),
+            ReferenceCheck(
+                "Mass in service",
+                self.mass_in_service(),
+                reference.mass_in_service,
+                tolerance=0.05,
+                unit="t",
+                scale=1e-3,
+                decimals=1,
+            ),
+        ]
+
+
+# ======================================================================================================================
+# Run: iterations of the architecture and of the system designs
+# ======================================================================================================================
+
+parameters = TrainParameters()
+architecture = Architecture(parameters)
+allocation, designs, records = iterate_design(
+    architecture,
+    lambda allocation: design_systems(allocation, architecture.parameters),
+    parameters.max_iterations,
+)
+print("Design iterations:")
+for record in records:
+    print(record)
+
+trainset = Trainset(architecture.parameters, allocation, designs)
+constraints = architecture.constraints(allocation) + trainset.mass_constraints()
+print("Architecture constraints:")
+for constraint in constraints:
+    print(f"  {constraint}")
+check_constraints(constraints)
+print("Checks against the reference trainset:")
+for check in trainset.reference_checks(ReferenceTrain()):
+    print(f"  {check}")
+print(trainset.tree())
+
+# Architecture view of an intermediate trailer, with its front Jacobs bogie and gangway: envelopes of the systems over
+# their designs, and passenger spaces
+gangway = designs["Gangway"]
+trailer_view = Assembly(
+    [trainset.intermediate_trailer.to_design3d(), designs["Trailer bogie"].to_design3d(), gangway.to_design3d()],
+    [d3d.OXYZ, d3d.OXYZ, gangway.allocation.placement],
+    name="Intermediate trailer",
+)
+envelope_names = ["Intermediate trailer carbody", "Trailer bogie", "HVAC unit", "Intermediate trailer door", "Gangway"]
+envelopes = [allocation.systems[name].envelope.part().to_design3d() for name in envelope_names]
+architecture_view = VolumeModel([trailer_view, *envelopes], name="Trailer architecture")
+architecture_view.babylonjs()
+
+# 60E1 rails, inclined at 1/20
+rail_y = rail_axis_position()
+rails = [
+    Rail(-5.0, trainset.length + 10.0, side * rail_y, name=f"{name} rail").to_design3d()
+    for side, name in ((1, "Left"), (-1, "Right"))
+]
+# Platform on the left-hand side, overhead contact line on the right-hand side
+infrastructure = InfrastructureParameters()
+platform = Platform(
+    -10.0,
+    trainset.length + 20.0,
+    infrastructure.platform_edge,
+    parameters.package.platform_height,
+    infrastructure.platform_width,
+).to_design3d()
+# Spans as long as the nominal span, along the platform
+number_spans = round((trainset.length + 20.0) / parameters.catenary.span)
+catenary_parameters = replace(parameters.catenary, span=(trainset.length + 20.0) / number_spans)
+catenary = Catenary(catenary_parameters, -10.0, number_spans).to_design3d()
+scene = VolumeModel([*rails, platform, catenary, trainset.to_design3d()], name="High-speed train")
+scene.babylonjs()
+# The STEP file of the whole trainset with its detailed carbodies would weigh about 150 MB: only an intermediate trailer
+# is exported
+VolumeModel([trailer_view], name="Intermediate trailer").to_step("high_speed_train_trailer")
