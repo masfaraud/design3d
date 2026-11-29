@@ -6,9 +6,6 @@ Cloud of points classes.
 import math
 import random
 
-import matplotlib.pyplot as plt
-from trimesh.proximity import closest_point
-
 import design3d as d3d
 import design3d.faces as d3df
 import design3d.primitives3d as p3d
@@ -19,6 +16,10 @@ import design3d.stl as d3dstl
 import design3d.wires as d3dw
 from design3d import shells as d3dshells
 from design3d import surfaces
+from design3d.utils.lazy_import import lazy_import
+
+plt = lazy_import("matplotlib.pyplot")
+trimesh_proximity = lazy_import("trimesh.proximity")
 
 
 class PointCloud3D:
@@ -294,7 +295,7 @@ class PointCloud3D:
         :rtype: Tuple[numpy.ndarray(float), numpy.ndarray(float), numpy.ndarray(int)]
         """
         shells_trimesh = shells.to_trimesh()
-        return closest_point(shells_trimesh, self.to_coord_matrix())
+        return trimesh_proximity.closest_point(shells_trimesh, self.to_coord_matrix())
 
     def to_coord_matrix(self) -> list[list[float]]:
         """Generate an n_points x 3 matrix of coordinates."""

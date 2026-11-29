@@ -1,6 +1,7 @@
 import math
 import os
 import unittest
+from unittest import mock
 
 import design3d
 from design3d import curves, edges, wires
@@ -229,6 +230,23 @@ class TestContour2D(unittest.TestCase):
             os.path.join(folder, "test_contour_point_belongs.json")
         ).primitives
         self.assertTrue(contour.point_inside(point, False))
+
+    def test_point_inside_does_not_compute_center_of_mass_when_polygon_contains_point(self):
+        contour = wires.Contour2D.from_points(
+            [design3d.Point2D(0, 0), design3d.Point2D(2, 0), design3d.Point2D(2, 1), design3d.Point2D(0, 1)]
+        )
+        with mock.patch.object(contour, "center_of_mass", side_effect=AssertionError("not needed")):
+            self.assertTrue(contour.point_inside(design3d.Point2D(0.5, 0.5)))
+            self.assertFalse(contour.point_inside(design3d.Point2D(3, 0.5)))
+        self.assertTrue(contour.point_inside(design3d.Point2D(1, 0.5)))
+
+    def test_center_of_mass_is_cached(self):
+        contour = wires.Contour2D.from_points(
+            [design3d.Point2D(0, 0), design3d.Point2D(2, 0), design3d.Point2D(2, 1), design3d.Point2D(0, 1)]
+        )
+        center_of_mass = contour.center_of_mass()
+        self.assertTrue(center_of_mass.is_close(design3d.Point2D(1, 0.5)))
+        self.assertIs(contour.center_of_mass(), center_of_mass)
 
     def test_is_ordered(self):
         # self.assertTrue(self.ordered_contour.is_ordered())
