@@ -119,6 +119,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and it is cached
 - BSplineSurface3D.point_inversion solves its 2x2 Newton systems directly instead of calling LAPACK, and iterates
   in a loop instead of recursing
+- Importing design3d is about 2 s faster: matplotlib, trimesh, networkx, scikit-learn, `scipy.stats` and
+  `scipy.integrate` are imported at their first use. `Arrow3D` moved from `design3d.core_compiled` to
+  `design3d.utils.arrow3d`
 
 ### Removed
 

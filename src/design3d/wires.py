@@ -11,7 +11,6 @@ from collections import deque
 from functools import cached_property
 from statistics import mean
 
-import matplotlib.pyplot as plt
 import numpy as np
 from scipy.spatial.qhull import ConvexHull, Delaunay
 from triangle import triangulate
@@ -24,6 +23,9 @@ from design3d import PATH_ROOT, curves, edges
 from design3d.base import DataEqualityObject
 from design3d.core import EdgeStyle
 from design3d.core_compiled import points_in_polygon, polygon_point_belongs
+from design3d.utils.lazy_import import lazy_import
+
+plt = lazy_import("matplotlib.pyplot")
 
 
 def argmax(list_of_numbers):

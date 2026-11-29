@@ -6,7 +6,6 @@ Module containing mesh and relative objects.
 import math
 from itertools import combinations
 
-import matplotlib.pyplot as plt
 import numpy as np
 
 import design3d as d3d
@@ -14,6 +13,9 @@ import design3d.edges as d3de
 import design3d.gmsh_vm
 import design3d.wires as d3dw
 from design3d.core import EdgeStyle
+from design3d.utils.lazy_import import lazy_import
+
+plt = lazy_import("matplotlib.pyplot")
 
 
 class FlatElementError(Exception):

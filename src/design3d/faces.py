@@ -7,7 +7,6 @@ import math
 import warnings
 from itertools import chain, product
 
-import matplotlib.pyplot as plt
 import numpy as np
 import triangle as triangle_lib
 
@@ -21,7 +20,10 @@ import design3d.grid
 import design3d.wires
 from design3d import surfaces
 from design3d.core import EdgeStyle
+from design3d.utils.lazy_import import lazy_import
 from design3d.utils.parametric import update_face_grid_points_with_inner_polygons
+
+plt = lazy_import("matplotlib.pyplot")
 
 warnings.simplefilter("once")
 

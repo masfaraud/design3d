@@ -8,9 +8,6 @@ import time
 from collections import deque
 from dataclasses import dataclass, field
 
-import matplotlib.pyplot as plt
-import networkx as nx
-
 import design3d
 import design3d.core
 import design3d.curves
@@ -19,11 +16,15 @@ import design3d.faces
 import design3d.primitives3d
 import design3d.wires
 from design3d.utils import step_reader
+from design3d.utils.lazy_import import lazy_import
 from design3d.utils.step_reader import (
     STEP_REPRESENTATION_ENTITIES,
     WIREFRAME_STEP_REPRESENTATION_ENTITIES,
     STEP_TO_design3d,
 )
+
+plt = lazy_import("matplotlib.pyplot")
+nx = lazy_import("networkx")
 
 
 class StepFunction:

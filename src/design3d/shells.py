@@ -7,12 +7,9 @@ from collections.abc import Iterable
 from itertools import chain, product
 from typing import Union
 
-import matplotlib.pyplot as plt
-import networkx as nx
 import numpy as np
 import pyfqmr
 from numpy.typing import NDArray
-from trimesh import Trimesh
 
 import design3d.core
 import design3d.core_compiled
@@ -20,7 +17,12 @@ import design3d.faces
 import design3d.geometry
 from design3d import curves, display, edges, surfaces, wires
 from design3d.core import edge_in_list, get_edge_index_in_list, get_point_index_in_list, point_in_list
+from design3d.utils.lazy_import import lazy_import
 from design3d.utils.step_writer import geometric_context_writer, product_writer, step_ids_to_str
+
+plt = lazy_import("matplotlib.pyplot")
+nx = lazy_import("networkx")
+trimesh = lazy_import("trimesh")
 
 
 def union_list_of_shells(list_shells, abs_tol: float = 1e-6):
@@ -2111,7 +2113,7 @@ class OpenTriangleShell3D(OpenShell3D):
 
     def to_trimesh(self):
         """Creates a Trimesh from a TriangleShell3D."""
-        return Trimesh(*self.to_mesh_data(round_vertices=True))
+        return trimesh.Trimesh(*self.to_mesh_data(round_vertices=True))
 
     @classmethod
     def from_trimesh(cls, trimesh, name: str = ""):

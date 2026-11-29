@@ -7,7 +7,6 @@ from collections import deque
 from functools import cached_property
 from itertools import chain
 
-import matplotlib.pyplot as plt
 import numpy as np
 import triangle as triangle_lib
 from geomdl import NURBS, BSpline
@@ -34,6 +33,7 @@ from design3d.nurbs.operations import (
     split_surface_u,
     split_surface_v,
 )
+from design3d.utils.lazy_import import lazy_import
 from design3d.utils.parametric import (
     angle_discontinuity,
     array_range_search,
@@ -44,6 +44,8 @@ from design3d.utils.parametric import (
     verify_repeated_parametric_points,
 )
 from design3d.utils.step_writer import step_values_to_str
+
+plt = lazy_import("matplotlib.pyplot")
 
 
 def knots_vector_inv(knots_vector):
