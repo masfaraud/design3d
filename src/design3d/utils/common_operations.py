@@ -6,15 +6,16 @@ Concatenate common operation for two or more objects.
 import math
 import random
 
-import matplotlib
-import matplotlib.pyplot as plt
 import numpy as np
-import scipy.integrate as scipy_integrate
 from scipy.optimize import least_squares
-from sklearn.cluster import DBSCAN
 
 import design3d.core
 from design3d.core import EdgeStyle
+from design3d.utils.lazy_import import lazy_import
+
+mpl_patches = lazy_import("matplotlib.patches")
+plt = lazy_import("matplotlib.pyplot")
+scipy_integrate = lazy_import("scipy.integrate")
 
 
 def plot_circle(circle, ax=None, edge_style: EdgeStyle = EdgeStyle()):
@@ -34,7 +35,7 @@ def plot_circle(circle, ax=None, edge_style: EdgeStyle = EdgeStyle()):
         ax.set_ylim(y_min, y_max)
     if circle.radius > 0:
         ax.add_patch(
-            matplotlib.patches.Arc(
+            mpl_patches.Arc(
                 (circle.center.x, circle.center.y),
                 2 * circle.radius,
                 2 * circle.radius,
@@ -423,6 +424,8 @@ def separate_points_by_closeness(points):
     distances = sorted(np.linalg.norm(points_[1:] - points_[0], axis=1))
     eps = max(min(np.mean(distances[: max(int(len(points) * 0.1), 30)]) / 2, 0.35), 0.02)
     # eps = np.mean(distances[:max(int(len(points)*0.1), 30)]) / 2
+
+    from sklearn.cluster import DBSCAN  # Imported here as scikit-learn takes seconds to import
 
     dbscan = DBSCAN(eps=eps, min_samples=1)
     labels = dbscan.fit_predict(points_)

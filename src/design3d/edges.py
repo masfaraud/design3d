@@ -9,10 +9,7 @@ import warnings
 from functools import cached_property
 from itertools import product
 
-import matplotlib.patches
-import matplotlib.pyplot as plt
 import numpy as np
-import scipy.integrate as scipy_integrate
 from geomdl import NURBS, BSpline
 from numpy.typing import NDArray
 from scipy.optimize import least_squares, minimize
@@ -30,7 +27,13 @@ from design3d.core import EdgeStyle
 from design3d.nurbs import fitting
 from design3d.nurbs.core import derivatives_curve, evaluate_curve
 from design3d.nurbs.operations import decompose_curve, link_curves, split_curve
+from design3d.utils.blas_threads import single_threaded_blas
+from design3d.utils.lazy_import import lazy_import
 from design3d.utils.step_writer import step_values_to_str
+
+mpl_patches = lazy_import("matplotlib.patches")
+plt = lazy_import("matplotlib.pyplot")
+scipy_integrate = lazy_import("scipy.integrate")
 
 
 class Edge(DataEqualityObject):
@@ -1699,6 +1702,7 @@ class BSplineCurve(Edge):
         return tangent
 
     @classmethod
+    @single_threaded_blas()
     def from_points_interpolation(
         cls,
         points: list[design3d.Point2D] | list[design3d.Point3D],
@@ -3584,7 +3588,7 @@ class Arc2D(ArcMixin, Edge):
             theta1, theta2 = theta2, theta1
 
         ax.add_patch(
-            matplotlib.patches.Arc(
+            mpl_patches.Arc(
                 (self.circle.center.x, self.circle.center.y),
                 2 * self.circle.radius,
                 2 * self.circle.radius,

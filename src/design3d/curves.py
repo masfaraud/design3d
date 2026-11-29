@@ -6,10 +6,7 @@ design3d curves.
 import math
 import sys
 
-import matplotlib.pyplot as plt
 import numpy as np
-import scipy.integrate as scipy_integrate
-from matplotlib import __version__ as _mpl_version
 from packaging import version
 
 import design3d
@@ -19,6 +16,11 @@ from design3d import core, geometry, get_minimum_distance_points_lines
 from design3d.base import DataEqualityObject
 from design3d.core import EdgeStyle
 from design3d.nurbs.helpers import generate_knot_vector
+from design3d.utils.lazy_import import lazy_import
+
+matplotlib = lazy_import("matplotlib")
+plt = lazy_import("matplotlib.pyplot")
+scipy_integrate = lazy_import("scipy.integrate")
 
 
 def hyperbola_parabola_control_point_and_weight(start, start_tangent, end, end_tangent, point):
@@ -515,7 +517,7 @@ class Line2D(Line):
         if ax is None:
             _, ax = plt.subplots()
 
-        if version.parse(_mpl_version) >= version.parse("3.3.2"):
+        if version.parse(matplotlib.__version__) >= version.parse("3.3.2"):
             if edge_style.dashed:
                 ax.axline(
                     (self.point1.x, self.point1.y),

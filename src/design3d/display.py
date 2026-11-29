@@ -9,14 +9,15 @@ from typing import TypeVar, Union
 
 import numpy as np
 import pyfqmr
-import trimesh
 from numpy.typing import NDArray
 from scipy.spatial import cKDTree
-from trimesh import Trimesh
 
 import design3d.edges
 from design3d.core import Primitive3D
 from design3d.geometry import numpy_cross2d
+from design3d.utils.lazy_import import lazy_import
+
+trimesh = lazy_import("trimesh")
 
 logger = logging.getLogger(__name__)
 
@@ -637,7 +638,7 @@ class Mesh3D(MeshMixin, Primitive3D):
 
     # IMPORT
     @classmethod
-    def from_trimesh(cls, trimesh_: Trimesh) -> "Mesh3D":
+    def from_trimesh(cls, trimesh_: "trimesh.Trimesh") -> "Mesh3D":
         """
         Create a 3D mesh from a Trimesh object.
 
@@ -650,7 +651,7 @@ class Mesh3D(MeshMixin, Primitive3D):
         return cls(trimesh_.vertices, trimesh_.faces)
 
     @classmethod
-    def from_trimesh_scene(cls, trimesh_scene: trimesh.Scene, scale_factor: float = 0.001) -> "Mesh3D":
+    def from_trimesh_scene(cls, trimesh_scene: "trimesh.Scene", scale_factor: float = 0.001) -> "Mesh3D":
         """
         Create a 3D mesh from a Trimesh Scene.
 
@@ -665,7 +666,7 @@ class Mesh3D(MeshMixin, Primitive3D):
         return cls.from_meshes(cls.trimesh_scene_to_meshes(trimesh_scene, scale_factor))
 
     @classmethod
-    def trimesh_scene_to_meshes(cls, trimesh_scene: trimesh.Scene, scale_factor: float = 0.001) -> list["Mesh3D"]:
+    def trimesh_scene_to_meshes(cls, trimesh_scene: "trimesh.Scene", scale_factor: float = 0.001) -> list["Mesh3D"]:
         """
         Create a 3D mesh from a Trimesh Scene.
 
@@ -926,7 +927,7 @@ class Mesh3D(MeshMixin, Primitive3D):
         :return: A Trimesh object representing the 3D mesh.
         :rtype: Trimesh
         """
-        return Trimesh(self.vertices, self.triangles)
+        return trimesh.Trimesh(self.vertices, self.triangles)
 
     # SAVING
     def save_to_stl_file(self, filepath: str, scale_factor: float = 1000.0):

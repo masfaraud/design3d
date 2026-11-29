@@ -11,7 +11,6 @@ from collections import deque
 from functools import cached_property
 from statistics import mean
 
-import matplotlib.pyplot as plt
 import numpy as np
 from scipy.spatial.qhull import ConvexHull, Delaunay
 from triangle import triangulate
@@ -24,6 +23,9 @@ from design3d import PATH_ROOT, curves, edges
 from design3d.base import DataEqualityObject
 from design3d.core import EdgeStyle
 from design3d.core_compiled import points_in_polygon, polygon_point_belongs
+from design3d.utils.lazy_import import lazy_import
+
+plt = lazy_import("matplotlib.pyplot")
 
 
 def argmax(list_of_numbers):
@@ -2096,6 +2098,7 @@ class Contour2D(ContourMixin, Wire2D):
         self._edge_polygon = None
         self._polygon_100_points = None
         self._area = None
+        self._center_of_mass = None
 
     def copy(self, deep=True, memo=None):
         """
@@ -2185,11 +2188,10 @@ class Contour2D(ContourMixin, Wire2D):
                     return True
         if not self._polygon_100_points:
             self._polygon_100_points = self.to_polygon(100)
-        if point.is_close(self.center_of_mass()) and self._polygon_100_points.is_convex():
-            return True
         if self._polygon_100_points.point_inside(point):
             return True
-        return False
+        # The center of mass of a convex contour is inside it, even when the polygon test misses it
+        return point.is_close(self.center_of_mass()) and self._polygon_100_points.is_convex()
 
     def bounding_points(self):
         """Bounding points (x_min, y_min) (x_max, y_max), the corners of the bounding rectangle."""
@@ -2217,19 +2219,18 @@ class Contour2D(ContourMixin, Wire2D):
 
         :return: Contour's center of mass.
         """
-        signed_area = self.edge_polygon.area()
-        center = signed_area * self.edge_polygon.center_of_mass()
-        if self.edge_polygon.is_trigo:
-            trigo = 1
-        else:
-            trigo = -1
-        for edge in self.primitives:
-            edge_area = trigo * edge.straight_line_area()
-            signed_area += edge_area
-            center += edge_area * edge.straight_line_center_of_mass()
+        if self._center_of_mass is None:
+            signed_area = self.edge_polygon.area()
+            center = signed_area * self.edge_polygon.center_of_mass()
+            trigo = 1 if self.edge_polygon.is_trigo else -1
+            for edge in self.primitives:
+                edge_area = trigo * edge.straight_line_area()
+                signed_area += edge_area
+                center += edge_area * edge.straight_line_center_of_mass()
 
-        # Dividing by the signed area keeps the sign consistent with the moments above
-        return center / signed_area
+            # Dividing by the signed area keeps the sign consistent with the moments above
+            self._center_of_mass = center / signed_area
+        return self._center_of_mass
 
     def second_moment_area(self, point):
         """Returns the second moment of are of the contour."""
@@ -2997,18 +2998,15 @@ class ClosedPolygon2D(ClosedPolygonMixin, Contour2D):
         if lngth_points == 2:
             return 0.5 * (self.points[0] + self.points[1])
 
-        x = [point.x for point in self.points]
-        y = [point.y for point in self.points]
+        x, y = np.array([(point.x, point.y) for point in self.points]).T
+        x1 = np.roll(x, -1)
+        y1 = np.roll(y, -1)
+        cross = x * y1 - x1 * y
 
-        xi_xi1 = x + np.roll(x, -1)
-        yi_yi1 = y + np.roll(y, -1)
-        xi_yi1 = np.multiply(x, np.roll(y, -1))
-        xi1_yi = np.multiply(np.roll(x, -1), y)
-
-        signed_area = 0.5 * np.sum(xi_yi1 - xi1_yi)  # signed area!
+        signed_area = 0.5 * float(cross.sum())  # signed area!
         if not math.isclose(signed_area, 0, abs_tol=1e-12):
-            center_x = np.sum(np.multiply(xi_xi1, (xi_yi1 - xi1_yi))) / 6.0 / signed_area
-            center_y = np.sum(np.multiply(yi_yi1, (xi_yi1 - xi1_yi))) / 6.0 / signed_area
+            center_x = float(((x + x1) * cross).sum()) / 6.0 / signed_area
+            center_y = float(((y + y1) * cross).sum()) / 6.0 / signed_area
             return design3d.Point2D(center_x, center_y)
 
         self.plot()

@@ -123,6 +123,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - design3d requires Python 3.12 or later
 - Library messages go through `warnings` or `logging` instead of `print`, and warnings point to the calling code
 - FlatElementError gives the element area in its message instead of printing it and plotting the element
+- Contour2D.point_inside is faster: the center of mass of the contour is only computed when the polygon test fails,
+  and it is cached
+- BSplineSurface3D.point_inversion solves its 2x2 Newton systems directly instead of calling LAPACK, and iterates
+  in a loop instead of recursing
+- Importing design3d is about 2 s faster: matplotlib, trimesh, networkx, scikit-learn, `scipy.stats` and
+  `scipy.integrate` are imported at their first use. `Arrow3D` moved from `design3d.core_compiled` to
+  `design3d.utils.arrow3d`
+- Reading STEP files, building faces from 3D contours, face intersections, Boolean operations and minimum distances
+  of shells limit BLAS libraries to a single thread, which is 4 to 14 times faster on STEP files of B-spline faces.
+  `design3d.utils.blas_threads.single_threaded_blas` applies the same limit to other computations
 
 ### Removed
 
@@ -135,3 +145,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - moved source to src folder
 - package metadata moved from setup.py to pyproject.toml, version computed from git tags by setuptools-scm
 - ruff replaces black and pylint for formatting and linting, configured in pyproject.toml
+- threadpoolctl is a dependency

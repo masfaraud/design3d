@@ -5,13 +5,14 @@ Extended primitives 2D classes.
 
 import math
 
-import matplotlib.patches
-import matplotlib.pyplot as plt
-
 import design3d
 from design3d import PATH_ROOT, curves, edges, wires
 from design3d.core import EdgeStyle
 from design3d.primitives import RoundedLineSegments
+from design3d.utils.lazy_import import lazy_import
+
+mpl_patches = lazy_import("matplotlib.patches")
+plt = lazy_import("matplotlib.pyplot")
 
 
 class RoundedLineSegments2D(RoundedLineSegments):
@@ -835,7 +836,7 @@ class Measure2D(edges.LineSegment2D):
             label += f"{round(distance, ndigits)} m"
 
         if self.type_ == "distance":
-            arrow = matplotlib.patches.FancyArrowPatch(
+            arrow = mpl_patches.FancyArrowPatch(
                 (x1, y1),
                 (x2, y2),
                 arrowstyle="<|-|>,head_length=10,head_width=5",
@@ -844,7 +845,7 @@ class Measure2D(edges.LineSegment2D):
                 color=edge_style.color,
             )
         elif self.type_ == "radius":
-            arrow = matplotlib.patches.FancyArrowPatch(
+            arrow = mpl_patches.FancyArrowPatch(
                 (x1, y1),
                 (x2, y2),
                 arrowstyle="-|>,head_length=10,head_width=5",
