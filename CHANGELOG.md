@@ -122,6 +122,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Importing design3d is about 2 s faster: matplotlib, trimesh, networkx, scikit-learn, `scipy.stats` and
   `scipy.integrate` are imported at their first use. `Arrow3D` moved from `design3d.core_compiled` to
   `design3d.utils.arrow3d`
+- Reading STEP files, building faces from 3D contours, face intersections, Boolean operations and minimum distances
+  of shells limit BLAS libraries to a single thread, which is 4 to 14 times faster on STEP files of B-spline faces.
+  `design3d.utils.blas_threads.single_threaded_blas` applies the same limit to other computations
 
 ### Removed
 
@@ -134,3 +137,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - moved source to src folder
 - package metadata moved from setup.py to pyproject.toml, version computed from git tags by setuptools-scm
 - ruff replaces black and pylint for formatting and linting, configured in pyproject.toml
+- threadpoolctl is a dependency

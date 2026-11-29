@@ -16,6 +16,7 @@ import design3d.faces
 import design3d.primitives3d
 import design3d.wires
 from design3d.utils import step_reader
+from design3d.utils.blas_threads import single_threaded_blas
 from design3d.utils.lazy_import import lazy_import
 from design3d.utils.step_reader import (
     STEP_REPRESENTATION_ENTITIES,
@@ -751,6 +752,7 @@ class Step:
                 last_error = key.args[0]
         return design3d_object
 
+    @single_threaded_blas()
     def to_volume_model(self, show_times: bool = False):
         """
         Translate a step file into a design3d object.

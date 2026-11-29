@@ -33,6 +33,7 @@ from design3d.nurbs.operations import (
     split_surface_u,
     split_surface_v,
 )
+from design3d.utils.blas_threads import single_threaded_blas
 from design3d.utils.lazy_import import lazy_import
 from design3d.utils.parametric import (
     angle_discontinuity,
@@ -8398,6 +8399,7 @@ class BSplineSurface3D(Surface3D):
             return design3d.Point2D(*x1)
         return self.point3d_to_2d_minimize(point3d, x0, distance, tol)
 
+    @single_threaded_blas()
     def point3d_to_2d_minimize(self, point3d, initial_guess, point_inversion_result, tol):
         """Auxiliary function for point3d_to_2d in case the point inversion does not converge."""
 
@@ -9895,6 +9897,7 @@ class BSplineSurface3D(Surface3D):
         return cls.from_points_interpolation(points_3d, size_u, size_v, degree_u, degree_v, name)
 
     @classmethod
+    @single_threaded_blas()
     def from_points_interpolation(
         cls, points_3d: list[design3d.Point3D], size_u: int, size_v: int, degree_u: int, degree_v: int, name: str = ""
     ):
