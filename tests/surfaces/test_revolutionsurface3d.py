@@ -209,6 +209,28 @@ class TestRevolutionSurface3D(unittest.TestCase):
         self.assertFalse(self.surface.point_belongs(design3d.Point3D(0.5, 0, 0)))
         self.assertFalse(self.surface.point_belongs(design3d.Point3D(0, 0.5, 0)))
 
+    def test_is_coincident(self):
+        self.assertTrue(self.surface.is_coincident(self.surface))
+        # The same profile turned around the axis, with another point of the axis and the axis reversed.
+        rotated_arc = self.arc.rotation(design3d.O3D, design3d.Z3D, 1.0)
+        self.assertTrue(
+            self.surface.is_coincident(surfaces.RevolutionSurface3D(rotated_arc, design3d.Point3D(0, 0, 2), -self.axis))
+        )
+        # A part of the profile lies on the surface.
+        part_of_arc = self.arc.split(self.arc.middle_point())[0]
+        part_surface = surfaces.RevolutionSurface3D(part_of_arc, self.axis_point, self.axis)
+        self.assertTrue(self.surface.is_coincident(part_surface))
+        self.assertTrue(part_surface.is_coincident(self.surface))
+
+        moved_axis_point = design3d.Point3D(0.001, 0, 0)
+        self.assertFalse(
+            self.surface.is_coincident(surfaces.RevolutionSurface3D(self.arc, moved_axis_point, self.axis))
+        )
+        self.assertFalse(
+            self.surface.is_coincident(surfaces.RevolutionSurface3D(self.linesegment, self.axis_point, self.axis))
+        )
+        self.assertFalse(self.surface.is_coincident(surfaces.Plane3D(design3d.OXYZ)))
+
 
 if __name__ == "__main__":
     unittest.main()

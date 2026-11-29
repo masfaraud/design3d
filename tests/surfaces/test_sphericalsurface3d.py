@@ -329,6 +329,16 @@ class TestSphericalSurface3D(unittest.TestCase):
         normal = spherical_surface3d.normal_at_point(point)
         self.assertTrue(normal.is_close(design3d.Vector3D(0.9082483187228496, 0.2958758253326914, 0.30974418137711035)))
 
+    def test_is_coincident(self):
+        # The orientation of the frame does not change the sphere.
+        rotated_frame = design3d.Frame3D(design3d.O3D, design3d.Y3D, design3d.Z3D, design3d.X3D)
+        self.assertTrue(self.surface3d.is_coincident(surfaces.SphericalSurface3D(rotated_frame, 1)))
+        self.assertTrue(self.surface3d.is_coincident(surfaces.SphericalSurface3D(design3d.OXYZ, 1 + 1e-8)))
+        self.assertFalse(self.surface3d.is_coincident(surfaces.SphericalSurface3D(design3d.OXYZ, 1.1)))
+        shifted_frame = design3d.Frame3D(design3d.Point3D(0, 0, 0.1), design3d.X3D, design3d.Y3D, design3d.Z3D)
+        self.assertFalse(self.surface3d.is_coincident(surfaces.SphericalSurface3D(shifted_frame, 1)))
+        self.assertFalse(self.surface3d.is_coincident(surfaces.Plane3D(design3d.OXYZ)))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -222,6 +222,24 @@ class TestExtrusionSurface3D(unittest.TestCase):
         self.assertTrue(contour2d.is_ordered(1e-5))
         self.assertAlmostEqual(contour2d.area(), 0.007376809172328507, 2)
 
+    def test_is_coincident(self):
+        self.assertTrue(self.surface.is_coincident(self.surface))
+        # The same profile translated along the direction of extrusion, or extruded the other way.
+        translated_edge = self.edge.translation(0.3 * design3d.Z3D)
+        self.assertTrue(self.surface.is_coincident(surfaces.ExtrusionSurface3D(translated_edge, -design3d.Z3D)))
+        self.assertTrue(self.surface.is_coincident(surfaces.ExtrusionSurface3D(self.edge, design3d.Z3D)))
+        # A part of the profile lies on the surface.
+        part_of_edge = self.edge.split(self.edge.point_at_abscissa(0.5 * self.edge.length()))[0]
+        part_surface = surfaces.ExtrusionSurface3D(part_of_edge, -design3d.Z3D)
+        self.assertTrue(self.surface.is_coincident(part_surface))
+        self.assertTrue(part_surface.is_coincident(self.surface))
+
+        moved_edge = self.edge.translation(0.001 * design3d.X3D)
+        self.assertFalse(self.surface.is_coincident(surfaces.ExtrusionSurface3D(moved_edge, -design3d.Z3D)))
+        inclined_direction = design3d.Vector3D(0, 0.1, -1)
+        self.assertFalse(self.surface.is_coincident(surfaces.ExtrusionSurface3D(self.edge, inclined_direction)))
+        self.assertFalse(self.surface.is_coincident(surfaces.Plane3D(design3d.OXYZ)))
+
 
 if __name__ == "__main__":
     unittest.main()
