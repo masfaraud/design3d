@@ -23,7 +23,7 @@ from design3d.primitives3d import Cylinder, ExtrudedProfile, RevolvedProfile
 from design3d.wires import ClosedPolygon2D
 
 from .architecture import DesignIssue, DetailLevel, SystemAllocation, SystemDesign
-from .base import Box, Part, SubAssembly, Tube, frame
+from .base import Box, Part, SubAssembly, Tube, frame, reversed_frame
 
 STEEL = (0.35, 0.36, 0.38)
 WHEEL_COLOR = (0.55, 0.55, 0.57)
@@ -57,7 +57,9 @@ class BogieParameters:
     air_spring_height: float = 0.3
     air_spring_span: float = 2.0
     air_spring_travel: float = 0.04
-    fairing_half_width: float = 1.36
+    # Gap between the outer face of the side frames and the fairings
+    fairing_gap: float = 0.05
+    fairing_thickness: float = 0.02
     fairing_half_length: float = 1.95
     brake_discs_per_axle: int = 4
     brake_disc_diameter: float = 0.64
@@ -255,32 +257,84 @@ class SideFrame(Part):
 
 class BogieFairing(Part):
     """
-    Fairing on a side of the bogie, outside the wheels, covering their upper part to reduce the aerodynamic drag
-    and the noise. Centered on the bogie pivot, its top under the carbody support.
+    Fairing on a side of the bogie, outside the wheels and the side frame, covering the wheels up to the side frame
+    to reduce the aerodynamic drag and the noise. Centered on the bogie pivot, heights relative to the rails.
+
+    :param top_limit: optional function giving, at a position along the bogie, the height the fairing must stay under,
+        for instance the lower edge of the skin of the nose around the first bogie of a power car.
     """
 
     # Same color as the bodies
     color = (0.87, 0.88, 0.9)
+    min_height = 0.08
 
     def __init__(
-        self, half_length: float, bottom: float, top: float, thickness: float = 0.02, name: str = "Bogie fairing"
+        self,
+        half_length: float,
+        bottom: float,
+        top: float,
+        thickness: float = 0.02,
+        top_limit=None,
+        name: str = "Bogie fairing",
     ):
         super().__init__(name)
         self.half_length = half_length
         self.bottom = bottom
         self.top = top
         self.thickness = thickness
+        self.top_limit = top_limit
+
+    def top_height(self, x: float) -> float:
+        return self.top if self.top_limit is None else min(self.top, self.top_limit(x) - 0.03)
+
+    @property
+    def start(self) -> float:
+        """Front end of the fairing: where it is high enough under its top limit."""
+        number_points = 60
+        for i in range(number_points + 1):
+            x = -self.half_length + 2 * self.half_length * i / number_points
+            if self.top_height(x) - self.bottom >= self.min_height:
+                return x
+        return self.half_length
+
+    def outline(self) -> list[tuple[float, float]]:
+        start, end = self.start, self.half_length
+        number_points = 1 if self.top_limit is None else 24
+        top_edge = [
+            (end - (end - start) * i / number_points, self.top_height(end - (end - start) * i / number_points))
+            for i in range(number_points + 1)
+        ]
+        return [(start, self.bottom), (end, self.bottom), *top_edge]
 
     def geometry(self):
-        points = [
-            (-self.half_length, self.bottom),
-            (self.half_length, self.bottom),
-            (self.half_length, self.top),
-            (-self.half_length, self.top),
-        ]
-        profile = ClosedRoundedLineSegments2D([d3d.Point2D(*point) for point in points], {0: 0.2, 1: 0.2})
+        profile = ClosedRoundedLineSegments2D([d3d.Point2D(*point) for point in self.outline()], {0: 0.12, 1: 0.12})
         sketch_frame = d3d.Frame3D(d3d.O3D, d3d.X3D, d3d.Z3D, -d3d.Y3D)
         return ExtrudedProfile(sketch_frame, profile, [], self.thickness, symmetric=True, name=self.name)
+
+
+def interpolate_edge(points: list[tuple[float, float]], x: float) -> float:
+    """Height of an edge given by points along X (in any order) at a position."""
+    points = sorted(points)
+    for (x1, z1), (x2, z2) in zip(points, points[1:]):
+        if x1 <= x <= x2 and x2 > x1:
+            return z1 + (z2 - z1) * (x - x1) / (x2 - x1)
+    return points[0][1] if x < points[0][0] else points[-1][1]
+
+
+class FairingBracket(SubAssembly):
+    """
+    Bracket holding a fairing on the outer face of a side frame, on the left-hand side: an arm from the side frame
+    and a pad bolted on the inner face of the fairing. Local frame on the outer face of the side frame.
+    """
+
+    def __init__(self, length: float, name: str = "Fairing bracket"):
+        super().__init__(name)
+        self.length = length
+
+    def children(self):
+        arm = Box((-0.03, 0.0, -0.025), (0.03, self.length, 0.025), color=STEEL, name="Bracket arm")
+        pad = Box((-0.07, self.length - 0.008, -0.08), (0.07, self.length, 0.08), color=STEEL, name="Bracket pad")
+        return [(arm, d3d.OXYZ), (pad, d3d.OXYZ)]
 
 
 class Bogie(SystemDesign, SubAssembly):
@@ -288,6 +342,8 @@ class Bogie(SystemDesign, SubAssembly):
     Bogie designed in its envelope: its support height and lateral span must match the carbody support interface.
 
     :param support_interface: name of the interface with the carbody in the allocation.
+    :param fairing_top_limit: optional function of the position along the bogie, giving the height the fairings must
+        stay under: the fairings of the first bogie of a power car are cut along the lower edge of the nose.
     """
 
     def __init__(
@@ -296,6 +352,7 @@ class Bogie(SystemDesign, SubAssembly):
         allocation: SystemAllocation,
         level: DetailLevel,
         support_interface: str,
+        fairing_top_limit=None,
         name: str = "Bogie",
     ):
         SubAssembly.__init__(self, name)
@@ -303,6 +360,8 @@ class Bogie(SystemDesign, SubAssembly):
         self.system_name = name
         self.parameters = parameters
         self.support_interface = support_interface
+        # Height the fairings must stay under along the bogie, for the first bogie of a power car under its nose
+        self.fairing_top_limit = fairing_top_limit
 
     # Functional level: sizing
 
@@ -320,13 +379,40 @@ class Bogie(SystemDesign, SubAssembly):
         parameters = self.parameters
         return self.frame_top + parameters.air_spring_height + parameters.air_spring_travel
 
+    @property
+    def fairing_y(self) -> float:
+        """Lateral position of the middle of the fairings."""
+        parameters = self.parameters
+        frame_outer_y = 0.5 * (parameters.frame_side_span + parameters.side_beam_width)
+        return frame_outer_y + parameters.fairing_gap + 0.5 * parameters.fairing_thickness
+
+    def outer_points(self) -> list[tuple[float, float, float]]:
+        """
+        (x, y, top height) of the outermost points of the bogie on the left-hand side, from its pivot: ends of the
+        side frames and air springs. They sweep the widest when the bogie pivots under the body.
+        """
+        parameters = self.parameters
+        side_frame = SideFrame(parameters, self.level)
+        top_edge, _ = side_frame.edges()
+        frame_outer_y = 0.5 * (parameters.frame_side_span + parameters.side_beam_width)
+        tip = side_frame.half_length
+        air_spring_y = 0.5 * (parameters.air_spring_span + parameters.air_spring_diameter)
+        air_spring_top = self.frame_top + parameters.air_spring_height
+        radius = 0.5 * parameters.air_spring_diameter
+        return [
+            (-tip, frame_outer_y, self.axle_height + interpolate_edge(top_edge, -tip)),
+            (tip, frame_outer_y, self.axle_height + interpolate_edge(top_edge, tip)),
+            (-radius, air_spring_y, air_spring_top),
+            (radius, air_spring_y, air_spring_top),
+        ]
+
     def occupied_bounds(self):
         parameters = self.parameters
         half_length = max(0.5 * (parameters.wheelbase + parameters.wheel_diameter), parameters.fairing_half_length)
         half_width = max(
             0.5 * (parameters.frame_side_span + parameters.side_beam_width),
             0.5 * (parameters.air_spring_span + parameters.air_spring_diameter),
-            parameters.fairing_half_width + 0.01,
+            self.fairing_y + 0.5 * parameters.fairing_thickness,
         )
         height = self.frame_top + parameters.air_spring_height
         return (-half_length, -half_width, 0.0), (half_length, half_width, height)
@@ -387,11 +473,26 @@ class Bogie(SystemDesign, SubAssembly):
                 children.append((primary_spring, frame(x, y_frame, z_axle + 0.1)))
             children.append((air_spring, frame(0, side * 0.5 * parameters.air_spring_span, self.frame_top)))
         children.append((cross_beam, frame(0, 0, z_cross_beam)))
-        # Fairings, from the axle height up to just under the carbody support
-        support = self.allocation.interfaces[self.support_interface].values["height"]
-        fairing = BogieFairing(parameters.fairing_half_length, z_axle - 0.05, support - 0.04)
+        # Fairings close to the side frames, from under the axles up to under the air springs, on brackets
+        fairing = BogieFairing(
+            parameters.fairing_half_length,
+            z_axle - 0.05,
+            self.frame_top - 0.02,
+            parameters.fairing_thickness,
+            self.fairing_top_limit,
+        )
+        frame_outer_y = 0.5 * (parameters.frame_side_span + parameters.side_beam_width)
+        bracket = FairingBracket(self.fairing_y - 0.5 * parameters.fairing_thickness - frame_outer_y)
+        top_edge, bottom_edge = side_frame.edges()
         for side in (-1, 1):
-            children.append((fairing, frame(0, side * parameters.fairing_half_width)))
+            children.append((fairing, frame(0, side * self.fairing_y)))
+            for x in (-0.9, 0.0, 0.9):
+                if x < fairing.start + 0.15:
+                    continue
+                # On the middle of the side frame, whose height varies along the bogie
+                z = z_axle + 0.5 * (interpolate_edge(top_edge, x) + interpolate_edge(bottom_edge, x))
+                placement = frame(x, frame_outer_y, z) if side > 0 else reversed_frame(x, -frame_outer_y, z)
+                children.append((bracket, placement))
         if parameters.motorized:
             motor = Tube(
                 (0, -0.5 * parameters.motor_length, 0),

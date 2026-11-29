@@ -52,6 +52,7 @@ from train_components.base import SubAssembly, frame, reversed_frame
 from train_components.bogie import Bogie, BogieParameters
 from train_components.carbody import (
     BodySection,
+    NoseShape,
     PowerCarCarbody,
     PowerCarLayout,
     SectionExtrusion,
@@ -204,6 +205,8 @@ class PackageParameters:
     head_height: float = 1.7
     min_gangway_height: float = 1.7
     platform_height: float = 0.55
+    # Smallest curve radius, in depots, where the bogies pivot the most under the bodies
+    min_curve_radius: float = 150.0
     max_step: float = 0.1
     # Clearance between a bogie and the carbody or the equipment around it
     bogie_clearance: float = 0.2
@@ -802,6 +805,20 @@ def interpolate_half_width(points: list[tuple[float, float]], height: float) -> 
 # ======================================================================================================================
 
 
+def nose_lower_edge(layout: PowerCarLayout):
+    """
+    Height of the lower edge of the nose skin along the first bogie of a power car, as a function of the position from
+    the bogie pivot: the fairings of this bogie are cut along it. There is no limit behind the nose.
+    """
+    shape = NoseShape(layout)
+
+    def height(x: float) -> float:
+        ratio = (layout.front_pivot + x) / layout.nose_length
+        return shape.station(ratio)[1] if 0.0 <= ratio <= 1.0 else math.inf
+
+    return height
+
+
 def design_systems(allocation: Allocation, parameters: TrainParameters) -> dict:
     """Designs each system in its envelope, at its detail level."""
     levels = parameters.levels
@@ -836,6 +853,15 @@ def design_systems(allocation: Allocation, parameters: TrainParameters) -> dict:
         ),
         "Motor bogie": Bogie(
             parameters.motor_bogie, systems["Motor bogie"], levels.bogies, "Carbody support", name="Motor bogie"
+        ),
+        # The first bogie of a power car is under the nose: its fairings are cut along the lower edge of the nose
+        "Front motor bogie": Bogie(
+            parameters.motor_bogie,
+            systems["Motor bogie"],
+            levels.bogies,
+            "Carbody support",
+            nose_lower_edge(power_car_layout),
+            name="Front motor bogie",
         ),
         "HVAC unit": HvacUnit(parameters.hvac, systems["HVAC unit"], levels.equipment),
         "Traction battery": TractionBattery(parameters.battery, systems["Traction battery"], levels.equipment),
@@ -947,11 +973,10 @@ class PowerCar(SubAssembly):
 
     def children(self):
         designs = self.designs
-        bogie = designs["Motor bogie"]
         children = [
             (designs["Power car carbody"], d3d.OXYZ),
-            (bogie, frame(self.layout.front_pivot)),
-            (bogie, frame(self.layout.rear_pivot)),
+            (designs["Front motor bogie"], frame(self.layout.front_pivot)),
+            (designs["Motor bogie"], frame(self.layout.rear_pivot)),
             *[
                 (designs[name], designs[name].allocation.placement)
                 for name in ("Main transformer", "Traction equipment", "Power car coupling")
@@ -1113,6 +1138,26 @@ class Trainset(SubAssembly):
             + 2 * self.designs["Power car coupling"].mass()
         )
 
+    def nose_constraints(self) -> list[Constraint]:
+        """
+        The sides of the nose must contain the first bogie when it pivots under the body in the smallest curve:
+        margin between the sides of the nose and the outer points of the bogie which are above the lower edge of the
+        nose, the bogie turned by its yaw angle.
+        """
+        layout = self.allocation.power_car
+        bogie = self.designs["Front motor bogie"]
+        shape = NoseShape(layout)
+        yaw = math.asin(layout.pivot_distance / (2 * self.parameters.package.min_curve_radius))
+        lower_edge = nose_lower_edge(layout)
+        margins = []
+        for x, y, top in bogie.outer_points():
+            # The point swings outwards by the yaw angle, at the position of the turned bogie
+            swept_y = y * math.cos(yaw) + abs(x) * math.sin(yaw)
+            ratio = (layout.front_pivot + x * math.cos(yaw)) / layout.nose_length
+            if ratio <= 1.0 and top > lower_edge(x):
+                margins.append(shape.half_width(ratio) - swept_y)
+        return [Constraint("Nose sides around the pivoting front bogie", min(margins, default=math.inf), 0.0)]
+
     def mass_constraints(self) -> list[Constraint]:
         max_axle_load = self.parameters.masses.max_axle_load
         return [
@@ -1212,7 +1257,7 @@ for record in records:
     print(record)
 
 trainset = Trainset(architecture.parameters, allocation, designs)
-constraints = architecture.constraints(allocation) + trainset.mass_constraints()
+constraints = architecture.constraints(allocation) + trainset.nose_constraints() + trainset.mass_constraints()
 print("Architecture constraints:")
 for constraint in constraints:
     print(f"  {constraint}")

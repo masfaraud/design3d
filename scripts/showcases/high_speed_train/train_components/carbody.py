@@ -1042,8 +1042,9 @@ class PowerCarCarbody(SystemDesign, SubAssembly):
             window = CabSideWindow(shape, ratios, bottom, 0.05, side, name=f"{side_name} cab window")
             children.append((window, d3d.OXYZ))
             openings.append(window.outline3d())
-        # The skin of the nose, with the openings of the windows
-        children.insert(0, (Nose(shape, openings), d3d.OXYZ))
+        # The skin of the nose, with the openings of the windows, open underneath over the first bogie
+        bogie_well = (layout.front_pivot - self.bogie_clearance) / layout.nose_length
+        children.insert(0, (Nose(shape, openings, bogie_well), d3d.OXYZ))
         return children
 
     def machine_room_inner_contour(self) -> ClosedRoundedLineSegments2D:
@@ -1252,10 +1253,13 @@ class Nose(Part):
     # Points sampled along the sides and the roof of each section
     section_points = 41
 
-    def __init__(self, shape: NoseShape, openings: list = None, name: str = "Nose"):
+    def __init__(self, shape: NoseShape, openings: list = None, bottom_end: float = 1.0, name: str = "Nose"):
         super().__init__(name)
         self.shape = shape
         self.openings = openings or []
+        # The bottom of the nose stops at the well of the first bogie, whose sides are the sides of the nose
+        self.bottom_end = bottom_end
+        self.stations = sorted(set(self.stations) | {round(bottom_end, 6)})
 
     def sides_and_roof(self, ratio: float) -> list[tuple[float, float]]:
         """Points of a section from its bottom right corner, up the right side, over the roof, down the left side."""
@@ -1287,7 +1291,8 @@ class Nose(Part):
             x = self.shape.x(ratio)
             points = [d3d.Point3D(x, y, z) for y, z in self.sides_and_roof(ratio)]
             upper_sections.append(Wire3D([BSplineCurve3D.from_points_interpolation(points, 3)]))
-            bottom_sections.append(Wire3D([LineSegment3D(points[-1], points[0])]))
+            if ratio <= self.bottom_end:
+                bottom_sections.append(Wire3D([LineSegment3D(points[-1], points[0])]))
         sides_and_roof = loft_faces(upper_sections, self.section_points)[0]
         bottom = loft_faces(bottom_sections)[0]
         surface = sides_and_roof.surface3d
