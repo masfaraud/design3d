@@ -379,6 +379,9 @@ class Bogie(SystemDesign, SubAssembly):
         parameters = self.parameters
         return self.frame_top + parameters.air_spring_height + parameters.air_spring_travel
 
+    # Clearance between the traction motors and the inner faces of the wheels
+    motor_clearance = 0.05
+
     @property
     def fairing_y(self) -> float:
         """Lateral position of the middle of the fairings."""
@@ -428,12 +431,18 @@ class Bogie(SystemDesign, SubAssembly):
 
     def design_issues(self):
         interface = self.allocation.interfaces[self.support_interface]
+        parameters = self.parameters
         issues = []
         allocated_height = interface.values["height"]
         if self.required_support_height > allocated_height + 1e-6:
             issues.append(
                 DesignIssue(self.system_name, interface.name, "height", self.required_support_height, allocated_height)
             )
+        if parameters.motorized:
+            # The motors lie across the bogie, between the inner faces of the wheels (70 mm inside the rolling circles)
+            space = parameters.wheel_contact_span - 2 * 0.07 - 2 * self.motor_clearance
+            if parameters.motor_length > space:
+                issues.append(DesignIssue(self.system_name, "wheels", "motor length", parameters.motor_length, space))
         allocated_span = interface.values["span"]
         if not math.isclose(self.parameters.air_spring_span, allocated_span, abs_tol=1e-3):
             issues.append(

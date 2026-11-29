@@ -16,6 +16,12 @@ upper floor goes up, which pushes the gangway against the roof, so the gangway p
 the transformer needs a longer space between the bogies, which move apart, and the pan head of the lowered pantograph
 is wider than the recess of the roof, which widens.
 
+The traction equipment of the power cars comes from a summary electrical design (train_components/traction.py): the
+traction needs (maximum speed, residual and starting accelerations, running resistance, adhesion) give the ratings of
+the motors, converters, transformer and auxiliary converter, and technology ratios give their dimensions and masses.
+The power cars are designed to accommodate them: the transformer sized this way is the one asking for a longer space
+between the bogies.
+
 The model keeps the point of view of the integrator: the interior of the systems is not detailed when it does not
 matter for the assembly, and the passenger spaces are only volumes. The trailer carbodies are modeled from their
 manufacturing process (aluminium extrusions, see train_components/carbody.py).
@@ -83,6 +89,7 @@ from train_components.equipment import (
 )
 from train_components.gauge import LoadingGauge
 from train_components.track import Catenary, CatenaryParameters, Platform, Rail, rail_axis_position
+from train_components.traction import Equipment, TractionChain, TractionChainDesign, TractionNeeds, TractionTechnology
 
 import design3d as d3d
 from design3d.core import Assembly, VolumeModel
@@ -180,7 +187,6 @@ class PowerCarParameters:
     support_height: float = 1.2
     underframe_depth: float = 0.3
     corridor_width: float = 0.6
-    power: float = 3.9
     pantograph_position: float = 12.0
     # Length of the opening of the roof fairings around the pantograph, which is its envelope along X
     pantograph_opening_length: float = 3.0
@@ -270,6 +276,8 @@ class TrainParameters:
     door: DoorParameters = field(default_factory=lambda: DoorParameters(plug_stroke=0.05))
     gangway: GangwayParameters = field(default_factory=GangwayParameters)
     coupling: PowerCarCouplingParameters = field(default_factory=PowerCarCouplingParameters)
+    traction_needs: TractionNeeds = field(default_factory=TractionNeeds)
+    traction_technology: TractionTechnology = field(default_factory=TractionTechnology)
     catenary: CatenaryParameters = field(default_factory=CatenaryParameters)
     levels: DesignLevels = field(default_factory=DesignLevels)
     max_iterations: int = 5
@@ -819,6 +827,22 @@ def nose_lower_edge(layout: PowerCarLayout):
     return height
 
 
+def cabinet_rows(cabinets: list[Equipment]) -> list[list[tuple[str, float]]]:
+    """
+    Arrangement of the cabinets along both sides of the corridor of the machine room: a traction converter and a
+    cooling unit on each side, then the other cabinets on the shorter side.
+    """
+    rows = [[], []]
+    paired = [cabinet for cabinet in cabinets if cabinet.name in ("Traction converter", "Cooling unit")]
+    others = [cabinet for cabinet in cabinets if cabinet not in paired]
+    for i, cabinet in enumerate(paired):
+        rows[i % 2].append((cabinet.name, cabinet.length))
+    for cabinet in sorted(others, key=lambda cabinet: -cabinet.length):
+        shorter = min(rows, key=lambda row: sum(length for _, length in row))
+        shorter.append((cabinet.name, cabinet.length))
+    return rows
+
+
 def design_systems(allocation: Allocation, parameters: TrainParameters) -> dict:
     """Designs each system in its envelope, at its detail level."""
     levels = parameters.levels
@@ -828,7 +852,34 @@ def design_systems(allocation: Allocation, parameters: TrainParameters) -> dict:
     power_car_layout = allocation.power_car
     machine_room_half_width = power_car_layout.section.half_width - parameters.trailer.wall_depth
     cabinet_width = machine_room_half_width - 0.5 * power_car_layout.corridor_width - 0.05
+
+    # Summary electrical design of the traction chain, sized for the loaded mass allowed by the axle loads: it gives
+    # the dimensions and the masses of the equipment the power cars must accommodate
+    masses = parameters.masses
+    number_bogies = 4 + parameters.composition.number_intermediate_trailers + 3
+    technology = parameters.traction_technology
+    chain = TractionChain(
+        parameters.traction_needs,
+        technology,
+        2 * number_bogies * masses.max_axle_load,
+        motored_axles=8,
+        motored_axle_load=masses.max_axle_load,
+        transformer_section=(parameters.transformer.width, parameters.transformer.height),
+    )
+    motor = chain.equipment("bogie")[0]
+    motor_bogie = replace(
+        parameters.motor_bogie, motor_diameter=motor.width, motor_length=motor.length, motor_mass=motor.mass
+    )
+    transformer = replace(
+        parameters.transformer,
+        rated_power=chain.transformer_rating / 1e6,
+        specific_volume=1000 * technology.transformer_specific_volume,
+        specific_mass=1000 * technology.transformer_specific_mass,
+    )
+    cabinets = chain.equipment("machine room")
+
     designs = {
+        "Traction chain": TractionChainDesign(chain),
         "Intermediate trailer carbody": TrailerCarbody(
             allocation.intermediate_trailer,
             gauge,
@@ -851,12 +902,10 @@ def design_systems(allocation: Allocation, parameters: TrainParameters) -> dict:
         "Trailer bogie": Bogie(
             parameters.trailer_bogie, systems["Trailer bogie"], levels.bogies, "Carbody support", name="Trailer bogie"
         ),
-        "Motor bogie": Bogie(
-            parameters.motor_bogie, systems["Motor bogie"], levels.bogies, "Carbody support", name="Motor bogie"
-        ),
+        "Motor bogie": Bogie(motor_bogie, systems["Motor bogie"], levels.bogies, "Carbody support", name="Motor bogie"),
         # The first bogie of a power car is under the nose: its fairings are cut along the lower edge of the nose
         "Front motor bogie": Bogie(
-            parameters.motor_bogie,
+            motor_bogie,
             systems["Motor bogie"],
             levels.bogies,
             "Carbody support",
@@ -878,9 +927,11 @@ def design_systems(allocation: Allocation, parameters: TrainParameters) -> dict:
             systems["Power car coupling"],
             levels.equipment,
         ),
-        "Main transformer": MainTransformer(parameters.transformer, systems["Main transformer"], levels.equipment),
+        "Main transformer": MainTransformer(transformer, systems["Main transformer"], levels.equipment),
         "Traction equipment": TractionEquipment(
             parameters.traction_equipment,
+            cabinet_rows(cabinets),
+            sum(cabinet.mass for cabinet in cabinets),
             cabinet_width,
             power_car_layout.corridor_width,
             systems["Traction equipment"],
@@ -1269,6 +1320,9 @@ check_constraints(constraints)
 print("Checks against the reference trainset:")
 for check in trainset.reference_checks(ReferenceTrain()):
     print(f"  {check}")
+print("Traction chain:")
+for line in designs["Traction chain"].chain.report():
+    print(f"  {line}")
 print(trainset.tree())
 
 # Architecture view of an intermediate trailer, with its front Jacobs bogie and gangway: envelopes of the systems over

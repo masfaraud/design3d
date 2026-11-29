@@ -158,33 +158,26 @@ class MainTransformer(SizedSystem):
 
 @dataclass
 class TractionEquipmentParameters:
-    """
-    Cabinets of the machine room, along both sides of the central corridor.
+    """Cabinets of the machine room, along both sides of the central corridor: their height and the gap between them."""
 
-    The traction converters (one per motor bogie) are sized by their power; the other cabinets have a fixed length.
-    """
-
-    converter_power: float = 1.95
-    converter_power_per_length: float = 1.1
     cabinet_height: float = 1.75
     cabinet_gap: float = 0.15
-    left_cabinets: tuple = (("Auxiliary converter", 1.4), ("Cooling unit", 1.6), ("High voltage cabinet", 1.3))
-    right_cabinets: tuple = (("Compressor", 0.9), ("Cooling unit", 1.6), ("Low voltage cabinet", 1.1))
-    mass: float = 13500.0
-
-    @property
-    def converter_length(self) -> float:
-        return self.converter_power / self.converter_power_per_length + 0.3
 
 
 class TractionEquipment(SystemDesign, SubAssembly):
     """
-    Cabinets of the machine room. Local frame: origin at the front of the machine room, on its floor, on the axis.
+    Cabinets of the machine room, whose lengths and masses come from the electrical design of the traction chain.
+    Local frame: origin at the front of the machine room, on its floor, on the axis.
+
+    :param rows: (name, length) of the cabinets on the left-hand side, then on the right-hand side.
+    :param cabinets_mass: total mass of the cabinets, in kg.
     """
 
     def __init__(
         self,
         parameters: TractionEquipmentParameters,
+        rows: list[list[tuple[str, float]]],
+        cabinets_mass: float,
         cabinet_width: float,
         corridor_width: float,
         allocation: SystemAllocation,
@@ -195,12 +188,13 @@ class TractionEquipment(SystemDesign, SubAssembly):
         SystemDesign.__init__(self, allocation, level)
         self.system_name = name
         self.parameters = parameters
+        self.cabinet_rows = rows
+        self.cabinets_mass = cabinets_mass
         self.cabinet_width = cabinet_width
         self.corridor_width = corridor_width
 
     def rows(self) -> list[list[tuple[str, float]]]:
-        converter = ("Traction converter", self.parameters.converter_length)
-        return [[converter, *self.parameters.left_cabinets], [converter, *self.parameters.right_cabinets]]
+        return self.cabinet_rows
 
     def row_length(self, row) -> float:
         return sum(length for _, length in row) + self.parameters.cabinet_gap * (len(row) - 1)
@@ -221,7 +215,7 @@ class TractionEquipment(SystemDesign, SubAssembly):
         return (0.0, -half_width, 0.0), (length, half_width, self.parameters.cabinet_height)
 
     def mass(self):
-        return self.parameters.mass
+        return self.cabinets_mass
 
     def children(self):
         if self.level == DetailLevel.FUNCTIONAL:
