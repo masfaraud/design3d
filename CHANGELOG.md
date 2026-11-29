@@ -25,6 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - babylonjs viewer: orthographic projection by default, the perspective projection being available from the
   toolbar (P key), and a chamfered view cube in the top right corner replacing the standard view buttons: its faces,
   edges and corners align the view on 26 directions with a short animation, and dragging it orbits the camera
+- babylonjs viewer: multiple selection with Ctrl+click (Cmd+click on macOS), in the 3D view and in the scene tree,
+  and the Space key to show or hide the selected nodes. Focus, isolate, show / hide, opacity, color and reset apply
+  to the whole selection
 - `babylon_data` of volume models, assemblies and compounds has a `tree` entry describing the hierarchy of the
   primitives
 - ExtrudedProfile: `draft_angle`, `inner_draft_angles` and `symmetric` options. A draft shrinks the section away

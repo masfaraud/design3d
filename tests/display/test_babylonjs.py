@@ -121,6 +121,12 @@ class TestBabylonPage(unittest.TestCase):
         self.assertIn("createViewCube(corner)", page)
         self.assertIn("#d3d-viewcube", page)
 
+    def test_multiple_selection(self):
+        page = VolumeModel.babylonjs_script(self.model.babylon_data(), title="model")
+        # Ctrl click adds to the selection, Space toggles the visibility of the selected nodes
+        self.assertIn("select(node, e.ctrlKey || e.metaKey)", page)
+        self.assertIn('(key === " " || key === "h") && selection.length', page)
+
     def test_debug_page(self):
         page = VolumeModel.babylonjs_script(self.model.babylon_data(), title="model", debug=True)
         self.assertIn("'debug': 1", page)
