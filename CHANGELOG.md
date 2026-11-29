@@ -115,6 +115,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - design3d requires Python 3.12 or later
 - Library messages go through `warnings` or `logging` instead of `print`, and warnings point to the calling code
 - FlatElementError gives the element area in its message instead of printing it and plotting the element
+- Contour2D.point_inside is faster: the center of mass of the contour is only computed when the polygon test fails,
+  and it is cached
 
 ### Removed
 

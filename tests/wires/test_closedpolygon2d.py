@@ -21,6 +21,14 @@ class TestClosedPolygon2D(unittest.TestCase):
         self.assertEqual(polygon.name, "square")
         self.assertEqual(polygon.reference_path, design3d.PATH_ROOT)
 
+    def test_center_of_mass(self):
+        triangle_points = [design3d.Point2D(0, 0), design3d.Point2D(3, 0), design3d.Point2D(0, 3)]
+        for points in (triangle_points, triangle_points[::-1]):
+            center_of_mass = d3dw.ClosedPolygon2D(points).center_of_mass()
+            self.assertAlmostEqual(center_of_mass.x, 1.0)
+            self.assertAlmostEqual(center_of_mass.y, 1.0)
+        self.assertTrue(d3dw.ClosedPolygon2D(self.points[:2]).center_of_mass().is_close(design3d.Point2D(0.5, 0)))
+
     def test_triangulation(self):
 
         # Call the triangulation method with different options
