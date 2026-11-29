@@ -28,6 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - babylonjs viewer: multiple selection with Ctrl+click (Cmd+click on macOS), in the 3D view and in the scene tree,
   and the Space key to show or hide the selected nodes. Focus, isolate, show / hide, opacity, color and reset apply
   to the whole selection
+- babylonjs viewer: the camera orbits around the point of the model under the cursor, shown by a marker during the
+  rotation, instead of the center of the view. The toolbar (O key) switches back to orbiting around the center of
+  the view, also shown by the marker
 - `babylon_data` of volume models, assemblies and compounds has a `tree` entry describing the hierarchy of the
   primitives
 - ExtrudedProfile: `draft_angle`, `inner_draft_angles` and `symmetric` options. A draft shrinks the section away

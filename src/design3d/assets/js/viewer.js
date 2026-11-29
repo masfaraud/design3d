@@ -396,6 +396,85 @@ function design3dViewer(ctx) {
    }
    setOrthographic(true);
 
+   // ---------------------------------------------------------------- orbit pivot
+   // Dragging in the 3D view orbits around the point of the model under the cursor, or around the camera target
+   // when the cursor is in the void, and a marker shows this pivot during the rotation. The babylonjs camera turns
+   // around its target: after each rotation of the camera, its target is moved so that the pivot stays still.
+   var orbitAtCursor = true;
+   var pivot = null; // {point, alpha, beta} while the left button is down in the 3D view
+   var pivotMarker = BABYLON.MeshBuilder.CreateSphere("d3dPivot", {diameter: 1, segments: 12}, scene);
+   var pivotMaterial = new BABYLON.StandardMaterial("d3dPivotMaterial", scene);
+   pivotMaterial.disableLighting = true;
+   pivotMaterial.emissiveColor = BABYLON.Color3.FromHexString(data.dark_mode ? "#6ea0ff" : "#2f6fde");
+   pivotMaterial.alpha = 0.85;
+   pivotMarker.material = pivotMaterial;
+   // Outlined to stand out from parts of the same color
+   pivotMarker.renderOutline = true;
+   pivotMarker.outlineColor = data.dark_mode ? BABYLON.Color3.Black() : BABYLON.Color3.White();
+   pivotMarker.outlineWidth = 0.12;
+   pivotMarker.isPickable = false;
+   // Second rendering group, drawn after clearing the depth buffer: the marker stays visible inside the model
+   pivotMarker.renderingGroupId = 1;
+   pivotMarker.setEnabled(false);
+
+   // Orthonormal frame of the camera for the angles alpha and beta: the derivatives of its direction from the
+   // target with respect to alpha and beta, and this direction, as computed by the babylonjs ArcRotateCamera
+   function orbitFrame(alpha, beta) {
+      var ca = Math.cos(alpha), sa = Math.sin(alpha), cb = Math.cos(beta), sb = Math.sin(beta);
+      return [new BABYLON.Vector3(-sa, 0, ca), new BABYLON.Vector3(ca * cb, -sb, sa * cb),
+              new BABYLON.Vector3(ca * sb, cb, sa * sb)].map(function (v) {
+         return BABYLON.Vector3.TransformNormal(v, camera._YToUpMatrix);
+      });
+   }
+
+   // Point of the visible model under the pointer, or null
+   function pointUnderCursor() {
+      var pick = scene.pick(scene.pointerX, scene.pointerY, function (m) {
+         return m.isPickable && m.isVisible && m.isEnabled() && m !== pivotMarker;
+      });
+      return pick && pick.hit ? pick.pickedPoint : null;
+   }
+
+   function startOrbit() {
+      stopViewAnimation();
+      var point = orbitAtCursor ? pointUnderCursor() : null;
+      pivot = {point: point || camera.target.clone(), alpha: camera.alpha, beta: camera.beta};
+   }
+
+   function endOrbit() {
+      pivot = null;
+      pivotMarker.setEnabled(false);
+   }
+
+   // The rotation of the camera since the last frame, applied to its target around the pivot
+   camera.onAfterCheckInputsObservable.add(function () {
+      if (!pivot || (camera.alpha === pivot.alpha && camera.beta === pivot.beta)) return;
+      var f0 = orbitFrame(pivot.alpha, pivot.beta), f1 = orbitFrame(camera.alpha, camera.beta);
+      var offset = camera.target.subtract(pivot.point), rotated = BABYLON.Vector3.Zero();
+      for (var i = 0; i < 3; i++) rotated.addInPlace(f1[i].scale(BABYLON.Vector3.Dot(offset, f0[i])));
+      camera.target.copyFrom(pivot.point.add(rotated));
+      pivot.alpha = camera.alpha;
+      pivot.beta = camera.beta;
+      pivotMarker.position.copyFrom(pivot.point);
+      pivotMarker.setEnabled(true);
+   });
+
+   // Constant size of the marker on the screen: 2.5% of the height of the view
+   scene.onBeforeRenderObservable.add(function () {
+      if (!pivotMarker.isEnabled()) return;
+      var depth = camera.radius;
+      if (camera.mode === BABYLON.Camera.PERSPECTIVE_CAMERA) {
+         var forward = camera.target.subtract(camera.position).normalize();
+         depth = Math.max(BABYLON.Vector3.Dot(pivotMarker.position.subtract(camera.position), forward), camera.minZ);
+      }
+      pivotMarker.scaling.setAll(0.05 * depth * Math.tan(camera.fov / 2));
+   });
+
+   function toggleOrbitAtCursor() {
+      orbitAtCursor = !orbitAtCursor;
+      return orbitAtCursor;
+   }
+
    // ---------------------------------------------------------------- view cube
    // Chamfered cube oriented as the model, in its own small canvas: its 6 faces, 12 edges and 8 corners align the
    // view on the 26 directions they face. Dragging it orbits the camera.
@@ -697,6 +776,9 @@ function design3dViewer(ctx) {
    toolButton("Show all", "Show all nodes (A)", showAll);
    var perspectiveButton = toolButton("Perspective", "Perspective / orthographic projection (P)",
                                       togglePerspective, false);
+   var orbitButton = toolButton("Orbit at cursor",
+                                "Orbit around the point under the cursor, or around the center of the view (O)",
+                                toggleOrbitAtCursor, true);
    toolbar.appendChild(el("span", {"class": "d3d-sep"}));
    var edgesButton = toolButton("Edges", "Show / hide the edges (E)", toggleEdges, true);
    var wireframeButton = toolButton("Wireframe", "Wireframe display (W)", toggleWireframe, false);
@@ -706,13 +788,19 @@ function design3dViewer(ctx) {
    var viewCube = createViewCube(corner);
    document.body.appendChild(el("div", {id: "d3d-help"},
       "Click: select · Ctrl+click: multiple selection · double click: focus · F focus · Space/H show/hide · " +
-      "I isolate · A show all · P perspective · Esc deselect"));
+      "I isolate · A show all · P perspective · O orbit at cursor · Esc deselect"));
 
    // ---------------------------------------------------------------- picking and keyboard
    function pickedNode(pick) {
       if (!pick || !pick.hit || !pick.pickedMesh) return null;
       return meshToNode.get(pick.pickedMesh.uniqueId) || null;
    }
+
+   // Orbit with the left button, Ctrl + left button panning the view
+   scene.onPointerObservable.add(function (info) {
+      if (info.type === BABYLON.PointerEventTypes.POINTERUP) endOrbit();
+      else if (info.event.button === 0 && !info.event.ctrlKey && !info.event.metaKey) startOrbit();
+   }, BABYLON.PointerEventTypes.POINTERDOWN | BABYLON.PointerEventTypes.POINTERUP);
 
    scene.onPointerObservable.add(function (info) {
       if (info.event.button !== 0) return;
@@ -738,6 +826,7 @@ function design3dViewer(ctx) {
       else if (key === "e") edgesButton.click();
       else if (key === "w") wireframeButton.click();
       else if (key === "p") perspectiveButton.click();
+      else if (key === "o") orbitButton.click();
       else return;
       e.preventDefault();
    });
