@@ -68,21 +68,23 @@ class TestLineSegment3D(unittest.TestCase):
                 [("PlaneFace3D", 0.5235987755982988)],
                 [("PlaneFace3D", 0.020943951023931956), ("PlaneFace3D", 0.5235987755982988)],
                 [("PlaneFace3D", 0.5026548245743669)],
-                [("ConicalFace3D", 1.0471975511965979)],
-                [("ConicalFace3D", 0.20943951023931953), ("ConicalFace3D", 1.0471975511965976)],
-                [("ConicalFace3D", 0.8377580409572781)],
-                [("CylindricalFace3D", 1.0471975511965976)],
+                [("ConicalFace3D", math.pi / 6 * math.sqrt(6))],
+                [("ConicalFace3D", math.pi / 6 * 0.04 * math.sqrt(6)), ("ConicalFace3D", math.pi / 6 * math.sqrt(6))],
+                [("ConicalFace3D", math.pi / 6 * 0.96 * math.sqrt(6))],
+                [("CylindricalFace3D", math.pi / 3 * math.sqrt(2))],
             ],
             [
                 [("PlaneFace3D", 3.141592653589793)],
                 [("PlaneFace3D", 0.12566370614359174), ("PlaneFace3D", 3.141592653589793)],
                 [("PlaneFace3D", 3.015928947446201)],
-                [("ConicalFace3D", 6.283185307179588)],
-                [("ConicalFace3D", 1.2566370614359172), ("ConicalFace3D", 6.283185307179586)],
-                [("ConicalFace3D", 5.026548245743669)],
-                [("CylindricalFace3D", 6.283185307179586)],
+                [("ConicalFace3D", math.pi * math.sqrt(6))],
+                [("ConicalFace3D", math.pi * 0.04 * math.sqrt(6)), ("ConicalFace3D", math.pi * math.sqrt(6))],
+                [("ConicalFace3D", math.pi * 0.96 * math.sqrt(6))],
+                [("CylindricalFace3D", 2 * math.pi * math.sqrt(2))],
             ],
         ]
+        # Lateral areas: angle / 2 * (radius1 + radius2) * slant height for cones, angle * radius * height for
+        # cylinders. The segment along (1, 1, 1) has a radius sqrt(2) and a slant height sqrt(3) at its end (1, 1, 1)
         revolution_axis = design3d.Z3D
         point_axis = design3d.O3D
         list_linesegments = [
