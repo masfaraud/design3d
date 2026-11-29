@@ -8518,32 +8518,42 @@ class BSplineSurface3D(Surface3D):
 
         Given a point P = (x, y, z) assumed to lie on the NURBS surface S(u, v), point inversion is
         the problem of finding the corresponding parameters u, v that S(u, v) = P.
+
+        :return: The parameters, whether the inversion converged, and the distance from the point to S(u, v).
         """
-        jacobian, k, surface_derivatives, distance_vector = self.point_inversion_funcs(x, point3d)
-        dist, check = self.check_convergence(surface_derivatives, distance_vector, tol1=tol)
-        if maxiter == 1:
-            return x, False, dist
-        if check:
-            return x, True, dist
-        if maxiter == 1:
-            return x, False, dist
-        if jacobian[1][1]:
-            lu, piv = lu_factor(jacobian)
-            delta = lu_solve((lu, piv), k)
-            new_x = [delta[0][0] + x[0], delta[1][0] + x[1]]
-            new_x = self.check_bounds(new_x)
-        else:
-            new_x = x
-        residual = (new_x[0] - x[0]) * surface_derivatives[1][0] + (new_x[1] - x[1]) * surface_derivatives[0][1]
-        if residual.norm() <= 1e-12:
-            # The step is blocked by the domain bounds. On the seam of a periodic direction, the same 3D point is
-            # also at the opposite bound, from where the step may be possible: try once from there.
-            switched_x = None if seam_switched else self._switch_seam_side(x)
-            if switched_x is not None:
-                return self.point_inversion(switched_x, point3d, tol, maxiter=maxiter - 1, seam_switched=True)
-            return x, False, dist
-        x = new_x
-        return self.point_inversion(x, point3d, tol, maxiter=maxiter - 1, seam_switched=seam_switched)
+        while True:
+            jacobian, k, surface_derivatives, distance_vector = self.point_inversion_funcs(x, point3d)
+            dist, check = self.check_convergence(surface_derivatives, distance_vector, tol1=tol)
+            if maxiter <= 1:
+                return x, False, dist
+            if check:
+                return x, True, dist
+            new_x = self._point_inversion_newton_step(x, jacobian, k)
+            residual = (new_x[0] - x[0]) * surface_derivatives[1][0] + (new_x[1] - x[1]) * surface_derivatives[0][1]
+            if residual.norm() <= 1e-12:
+                # The step is blocked by the domain bounds. On the seam of a periodic direction, the same 3D point is
+                # also at the opposite bound, from where the step may be possible: try once from there.
+                switched_x = None if seam_switched else self._switch_seam_side(x)
+                if switched_x is None:
+                    return x, False, dist
+                new_x = switched_x
+                seam_switched = True
+            x = new_x
+            maxiter -= 1
+
+    def _point_inversion_newton_step(self, x, jacobian, k):
+        """
+        Returns the parameters after one Newton step of the point inversion, clamped to the surface domain.
+
+        The 2x2 system is solved by Cramer's rule: calling LAPACK on such a small system costs much more than
+        solving it. A singular system gives no step.
+        """
+        (a, b), (c, d) = jacobian.tolist()
+        (k_u,), (k_v,) = k.tolist()
+        determinant = a * d - b * c
+        if not d or not determinant:
+            return x
+        return self.check_bounds([x[0] + (k_u * d - b * k_v) / determinant, x[1] + (a * k_v - c * k_u) / determinant])
 
     def _switch_seam_side(self, x):
         """

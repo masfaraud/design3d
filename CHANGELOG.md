@@ -117,6 +117,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - FlatElementError gives the element area in its message instead of printing it and plotting the element
 - Contour2D.point_inside is faster: the center of mass of the contour is only computed when the polygon test fails,
   and it is cached
+- BSplineSurface3D.point_inversion solves its 2x2 Newton systems directly instead of calling LAPACK, and iterates
+  in a loop instead of recursing
 
 ### Removed
 
