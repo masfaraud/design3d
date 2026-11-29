@@ -22,6 +22,9 @@ the motors, converters, transformer and auxiliary converter, and technology rati
 The power cars are designed to accommodate them: the transformer sized this way is the one asking for a longer space
 between the bogies.
 
+The air conditioning of each trailer, at its end without door, is sized by the heat balance of the trailer
+(train_components/comfort.py), which gives the volume of the unit to house.
+
 The model keeps the point of view of the integrator: the interior of the systems is not detailed when it does not
 matter for the assembly, and the passenger spaces are only volumes. The trailer carbodies are modeled from their
 manufacturing process (aluminium extrusions, see train_components/carbody.py).
@@ -69,13 +72,13 @@ from train_components.carbody import (
     polygon,
 )
 from train_components.checks import Constraint, ReferenceCheck, check_constraints
+from train_components.comfort import HvacLoad, HvacSpecification, HvacTechnology
 from train_components.equipment import (
     AccessDoor,
     BatteryParameters,
     DoorParameters,
     Gangway,
     GangwayParameters,
-    HvacParameters,
     HvacUnit,
     MainTransformer,
     Pantograph,
@@ -149,6 +152,8 @@ class TrailerParameters:
     vestibule_length: float = 2.1
     # Door threshold, above the 550 mm platforms of the French high-speed lines
     door_threshold: float = 0.617
+    # Length of the greffon technical space given to the traction battery, the air conditioning behind it
+    battery_space: float = 2.1
     door_width: float = 1.1
     door_height: float = 1.95
     door_offset: float = 0.3
@@ -268,7 +273,8 @@ class TrainParameters:
     motor_bogie: BogieParameters = field(
         default_factory=lambda: BogieParameters(motorized=True, brake_discs_per_axle=0, wheelset_mass=1800.0)
     )
-    hvac: HvacParameters = field(default_factory=lambda: HvacParameters(height=0.77))
+    hvac_specification: HvacSpecification = field(default_factory=HvacSpecification)
+    hvac_technology: HvacTechnology = field(default_factory=HvacTechnology)
     transformer: TransformerParameters = field(default_factory=lambda: TransformerParameters(specific_volume=2.0))
     traction_equipment: TractionEquipmentParameters = field(default_factory=TractionEquipmentParameters)
     pantograph: PantographParameters = field(default_factory=PantographParameters)
@@ -552,10 +558,16 @@ class Architecture:
             Envelope("Technical space", (start, -half_width, bottom), (stop, half_width, top)),
             placement=frame(0.5 * (start + stop), 0, bottom),
         )
+        # The end trailers have their door at the rear: their air conditioning goes to the greffon, behind the battery
         start = end.body_front + 0.1
+        split = start + trailer.battery_space
         systems["Traction battery"] = SystemAllocation(
-            Envelope("Greffon technical space", (start, -half_width, bottom), (stop, half_width, top)),
-            placement=frame(0.5 * (start + stop), 0, bottom),
+            Envelope("Greffon technical space, front", (start, -half_width, bottom), (split, half_width, top)),
+            placement=frame(0.5 * (start + split), 0, bottom),
+        )
+        systems["End trailer HVAC unit"] = SystemAllocation(
+            Envelope("Greffon technical space, rear", (split, -half_width, bottom), (stop, half_width, top)),
+            placement=frame(0.5 * (split + stop), 0, bottom),
         )
 
         # Doors: the open leaf slides outside the body side, in the gauge reduced at the door position
@@ -712,7 +724,12 @@ class Architecture:
             changes.append(f"trailer support height {trailer.support_height * 1000:.0f} -> {height * 1000:.0f} mm")
             trailer.support_height = height
 
-        hvac_issues = [issue for issue in by_system.get("HVAC unit", []) if issue.quantity == "zmax"]
+        hvac_issues = [
+            issue
+            for name in ("HVAC unit", "End trailer HVAC unit")
+            for issue in by_system.get(name, [])
+            if issue.quantity == "zmax"
+        ]
         if hvac_issues:
             rise = round_up(max(issue.required - issue.allocated for issue in hvac_issues))
             upper_headroom = trailer.roof_height - trailer.roof_depth - (trailer.upper_floor + rise)
@@ -794,7 +811,7 @@ class Architecture:
             ),
         ]
         bottom, top = layout.technical_space
-        constraints.append(Constraint("Space over the bogies", top - bottom, parameters.hvac.height))
+        constraints.append(Constraint("Space over the bogies", top - bottom, parameters.hvac_technology.height))
         return constraints
 
 
@@ -912,7 +929,6 @@ def design_systems(allocation: Allocation, parameters: TrainParameters) -> dict:
             nose_lower_edge(power_car_layout),
             name="Front motor bogie",
         ),
-        "HVAC unit": HvacUnit(parameters.hvac, systems["HVAC unit"], levels.equipment),
         "Traction battery": TractionBattery(parameters.battery, systems["Traction battery"], levels.equipment),
         "Intermediate trailer door": AccessDoor(
             parameters.door, systems["Intermediate trailer door"], levels.equipment, name="Intermediate trailer door"
@@ -939,6 +955,16 @@ def design_systems(allocation: Allocation, parameters: TrainParameters) -> dict:
         ),
         "Pantograph": Pantograph(parameters.pantograph, systems["Pantograph"], levels.equipment),
     }
+    # Air conditioning of each kind of trailer, sized by its heat balance on its carbody, at its end without door
+    for name, carbody_name in (
+        ("HVAC unit", "Intermediate trailer carbody"),
+        ("End trailer HVAC unit", "End trailer carbody"),
+    ):
+        load = HvacLoad(
+            parameters.hvac_specification, parameters.hvac_technology, *designs[carbody_name].thermal_geometry()
+        )
+        designs[name] = HvacUnit(load, systems[name], levels.equipment, name=name)
+
     # The same pantograph raised to the contact wire: its reach is checked
     contact_wire = systems["Pantograph"].interfaces["Contact wire"].values["height above the roof"]
     designs["Raised pantograph"] = designs["Pantograph"].deployed(contact_wire)
@@ -975,26 +1001,31 @@ class Trailer(SubAssembly):
 
     def children(self):
         layout = self.layout
-        hvac = self.designs["HVAC unit"]
         door = self.designs["End trailer door" if self.end else "Intermediate trailer door"]
         door_placement = door.allocation.placement
         door_x, door_y, door_z = door_placement.origin
-        # The rear HVAC unit is placed with a half turn, symmetric of the front one with respect to the mid-car
-        hvac_x = hvac.allocation.placement.origin.x
-        hvac_z = hvac.allocation.placement.origin.z
         children = [
             (self.carbody, d3d.OXYZ),
-            (hvac, reversed_frame(layout.pivot_distance - hvac_x, 0, hvac_z)),
             (door, door_placement),
             (door, reversed_frame(door_x, -door_y, door_z)),
         ]
+        # Air conditioning at the end without door: placed with a half turn at the rear of an intermediate trailer,
+        # in the greffon of an end trailer, behind the battery
+        if self.end:
+            hvac = self.designs["End trailer HVAC unit"]
+            hvac_placement = hvac.allocation.placement
+        else:
+            hvac = self.designs["HVAC unit"]
+            hvac_x, _, hvac_z = hvac.allocation.placement.origin
+            hvac_placement = reversed_frame(layout.pivot_distance - hvac_x, 0, hvac_z)
+        children.append((hvac, hvac_placement))
         # Ventilation grilles on both body sides, facing the equipment behind them, over the bogies. They are set in
         # the body side, standing out of it by 4 mm
         half_width = layout.section.half_width - 0.002
         hvac_length, _, hvac_height = hvac.sizes
         hvac_grille = VentilationGrille(min(1.2, hvac_length - 0.2), hvac_height - 0.25, name="HVAC grille")
-        grille_z = hvac_z + 0.5 * hvac_height
-        grilles = [(hvac_grille, layout.pivot_distance - hvac_x, grille_z)]
+        hvac_x, _, hvac_z = hvac_placement.origin
+        grilles = [(hvac_grille, hvac_x, hvac_z + 0.5 * hvac_height)]
         if self.end:
             battery = self.designs["Traction battery"]
             children.append((self.designs["Trailer bogie"], d3d.OXYZ))
@@ -1002,9 +1033,6 @@ class Trailer(SubAssembly):
             battery_grille = VentilationGrille(battery.sizes[0] - 0.2, battery.sizes[2] - 0.15, name="Battery grille")
             battery_x, _, battery_z = battery.allocation.placement.origin
             grilles.append((battery_grille, battery_x, battery_z + 0.5 * battery.sizes[2]))
-        else:
-            children.append((hvac, hvac.allocation.placement))
-            grilles.append((hvac_grille, hvac_x, grille_z))
         for grille, x, z in grilles:
             children.extend((grille, frame(x, side * half_width, z)) for side in (-1, 1))
         children.extend((space, frame(start)) for space, start in self.spaces)
@@ -1125,21 +1153,25 @@ class Trainset(SubAssembly):
         designs = self.designs
         carbody = designs["End trailer carbody" if end else "Intermediate trailer carbody"]
         body_center = 0.5 * (layout.body_front + layout.body_rear)
-        hvac = designs["HVAC unit"]
-        hvac_x = hvac.allocation.placement.origin.x
         door = designs["End trailer door" if end else "Intermediate trailer door"]
+        # One air conditioning unit, at the end without door: at the rear of an intermediate trailer (placed with a
+        # half turn), in the greffon of an end trailer
+        if end:
+            hvac = designs["End trailer HVAC unit"]
+            hvac_x = hvac.allocation.placement.origin.x
+        else:
+            hvac = designs["HVAC unit"]
+            hvac_x = layout.pivot_distance - hvac.allocation.placement.origin.x
         items = [
             (carbody.mass(), body_center),
             (masses.trailer_fittings, body_center),
             (parameters.trailer.seats * masses.passenger_mass, sum(layout.duplex_zone) / 2),
-            (hvac.mass(), layout.pivot_distance - hvac_x),
+            (hvac.mass(), hvac_x),
             (2 * door.mass(), layout.door_center),
         ]
         if end:
             battery = designs["Traction battery"]
             items.append((battery.mass(), battery.allocation.placement.origin.x))
-        else:
-            items.append((hvac.mass(), hvac_x))
         return items
 
     @staticmethod
@@ -1320,6 +1352,9 @@ check_constraints(constraints)
 print("Checks against the reference trainset:")
 for check in trainset.reference_checks(ReferenceTrain()):
     print(f"  {check}")
+print("Air conditioning of an intermediate trailer:")
+for line in designs["HVAC unit"].load.report():
+    print(f"  {line}")
 print("Traction chain:")
 for line in designs["Traction chain"].chain.report():
     print(f"  {line}")

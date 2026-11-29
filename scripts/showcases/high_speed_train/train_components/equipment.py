@@ -63,29 +63,24 @@ class SizedSystem(SystemDesign, SubAssembly):
         return self.coarse_blocks()
 
 
-@dataclass
-class HvacParameters:
-    """Air conditioning unit of a trailer deck, under the upper platform: its height includes the air ducts."""
-
-    length: float = 1.7
-    width: float = 2.0
-    height: float = 0.66
-    mass: float = 700.0
-
-
 class HvacUnit(SizedSystem):
+    """
+    Air conditioning unit of a trailer, in the technical space over a bogie: its size and its mass come from the heat
+    balance of the trailer (see comfort.py). Its height includes the air ducts.
+    """
+
     color = (0.6, 0.65, 0.7)
 
-    def __init__(self, parameters: HvacParameters, allocation, level, name="HVAC unit"):
+    def __init__(self, load, allocation, level, name="HVAC unit"):
         super().__init__(allocation, level, name)
-        self.parameters = parameters
+        self.load = load
 
     @property
     def sizes(self):
-        return self.parameters.length, self.parameters.width, self.parameters.height
+        return self.load.unit_sizes
 
     def mass(self):
-        return self.parameters.mass
+        return self.load.unit_mass
 
     def coarse_blocks(self):
         length, width, height = self.sizes

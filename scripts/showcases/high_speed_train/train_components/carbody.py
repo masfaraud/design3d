@@ -618,6 +618,24 @@ class TrailerCarbody(SystemDesign, SubAssembly):
         parts.append((self.roof(), frame(layout.body_front)))
         return parts
 
+    def thermal_geometry(self) -> tuple[float, float, float]:
+        """
+        Areas for the heat balance of the trailer: outer area of the body, area of the roof and area of the windows
+        of both sides, in m2.
+        """
+        section = self.layout.section
+        contour = section.contour()
+        perimeter = contour.length()
+        roof_side = math.hypot(section.half_width - section.roof_half_width, section.roof_height - section.side_top)
+        roof_area = self.length * 2 * (section.roof_half_width + roof_side)
+        glazing = sum(
+            abs(opening.area())
+            for wall, _ in self.side_walls()
+            if wall.name != "Vestibule side wall"
+            for opening in wall.openings
+        )
+        return self.length * perimeter + 2 * contour.area(), roof_area, 2 * glazing
+
     def sole_bar(self, length: float) -> SectionExtrusion:
         """Chamfered lower corner of the body, on the left-hand side, closed hollow extrusion."""
         layout = self.layout

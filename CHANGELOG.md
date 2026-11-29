@@ -45,7 +45,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   negotiation, headrooms, axle loads and reference figures are checked. When an axle load exceeds its limit, the
   script proposes the carbody parts to redesign in detail to free some mass budget. A summary electrical design of
   the traction chain, from the traction needs, gives the dimensions and masses of the motors, converters, transformer
-  and auxiliary equipment that the power cars accommodate
+  and auxiliary equipment that the power cars accommodate. The air conditioning unit of each trailer is sized by the
+  heat balance of the trailer
 
 ### Fixed
 
