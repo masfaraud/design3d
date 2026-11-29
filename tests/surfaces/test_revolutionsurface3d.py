@@ -201,6 +201,14 @@ class TestRevolutionSurface3D(unittest.TestCase):
         self.assertAlmostEqual(arc.radius, 0.017000000000019)
         self.assertTrue(arc.center.is_close(design3d.Point3D(0.0, 0.007299999999984744, -8.104628079745562e-19)))
 
+    def test_point_belongs(self):
+        self.assertTrue(self.surface.point_belongs(self.arc.middle_point()))
+        self.assertTrue(self.surface.point_belongs(self.arc.middle_point().rotation(self.axis_point, self.axis, 2.0)))
+        self.assertFalse(self.surface.point_belongs(design3d.Point3D(0.45, 0, 0.6)))
+        # Points turned to the profile beyond its ends: point3d_to_2d raises an error for them.
+        self.assertFalse(self.surface.point_belongs(design3d.Point3D(0.5, 0, 0)))
+        self.assertFalse(self.surface.point_belongs(design3d.Point3D(0, 0.5, 0)))
+
 
 if __name__ == "__main__":
     unittest.main()

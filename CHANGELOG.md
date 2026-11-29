@@ -35,6 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- RevolutionSurface3D.point_belongs returns False instead of raising an error for a point beyond the ends of the
+  profile
 - ClosedShell3D.subtract: subtracting a disjoint shell returns the shell alone instead of both shells, and a shell
   inside the subtracted one returns an empty list instead of the subtracted shell
 - ClosedShell3D.point_inside: a ray crossing the shell at an edge or a vertex no longer decides the result with a

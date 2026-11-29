@@ -6860,6 +6860,21 @@ class RevolutionSurface3D(UPeriodicalSurface):
         v = self.edge.abscissa(point_at_curve)
         return design3d.Point2D(u, v)
 
+    def point_belongs(self, point3d, abs_tol: float = 1e-6):
+        """
+        Verifies if a point is on the revolution surface: turned around the axis to the profile, it is on the profile.
+
+        point3d_to_2d raises an error for a point which is not on the surface, so the generic point_distance can't
+        be used.
+
+        :param point3d: point to verify.
+        :param abs_tol: tolerance.
+        :return: True if the point is on the surface, False otherwise.
+        """
+        x, y, _ = self.frame.global_to_local_coordinates(point3d)
+        point_at_curve = point3d.rotation(self.axis_point, self.axis, -math.atan2(y, x))
+        return self.edge.point_belongs(point_at_curve, abs_tol)
+
     def parametric_points_to_3d(self, points: NDArray[np.float64]) -> NDArray[np.float64]:
         """
         Transform parametric coordinates to 3D points on the revolution surface.
