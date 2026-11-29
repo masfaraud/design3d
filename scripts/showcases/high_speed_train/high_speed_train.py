@@ -1214,13 +1214,13 @@ class Trainset(SubAssembly):
         return proposals
 
     def reference_checks(self, reference: ReferenceTrain) -> list:
-        bounding_box = self.to_design3d().bounding_box
+        minimum, maximum = self.bounds
         return [
-            ReferenceCheck("Trainset length", bounding_box.xmax - bounding_box.xmin, reference.length),
-            ReferenceCheck("Width", bounding_box.ymax - bounding_box.ymin, reference.width),
+            ReferenceCheck("Trainset length", maximum[0] - minimum[0], reference.length),
+            ReferenceCheck("Width", maximum[1] - minimum[1], reference.width),
             ReferenceCheck(
                 "Height above the rails, pantograph lowered",
-                max(car.to_design3d().bounding_box.zmax for car in (self.leading_power_car, self.intermediate_trailer)),
+                max(car.bounds[1][2] for car in (self.leading_power_car, self.intermediate_trailer)),
                 reference.height,
                 tolerance=0.03,
             ),

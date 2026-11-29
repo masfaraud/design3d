@@ -30,6 +30,14 @@ class Component:
     def design3d_object(self):
         raise NotImplementedError
 
+    @cached_property
+    def bounds(self) -> tuple[tuple[float, float, float], tuple[float, float, float]]:
+        """
+        Bounds of the component in its own frame. A subassembly composes the bounds of its children through their
+        placements: the bounds of a component placed several times are computed once.
+        """
+        raise NotImplementedError
+
     def tree(self, indent: int = 0) -> str:
         """Text view of the product tree."""
         return "  " * indent + f"{self.name} ({self.__class__.__name__})"
@@ -46,6 +54,11 @@ class Part(Component):
         raise NotImplementedError
 
     @cached_property
+    def bounds(self):
+        box = self.design3d_object.bounding_box
+        return (box.xmin, box.ymin, box.zmin), (box.xmax, box.ymax, box.zmax)
+
+    @cached_property
     def design3d_object(self):
         primitive = self.geometry()
         primitive.name = self.name
@@ -53,6 +66,21 @@ class Part(Component):
             primitive.color = self.color
         primitive.alpha = self.alpha
         return primitive
+
+
+def transformed_bounds(bounds, placement: d3d.Frame3D):
+    """Bounds, in the parent frame, of a box given by its bounds in the frame of a placed component."""
+    minimum, maximum = bounds
+    points = [
+        placement.local_to_global_coordinates(d3d.Point3D(x, y, z))
+        for x in (minimum[0], maximum[0])
+        for y in (minimum[1], maximum[1])
+        for z in (minimum[2], maximum[2])
+    ]
+    return (
+        tuple(min(point[i] for point in points) for i in range(3)),
+        tuple(max(point[i] for point in points) for i in range(3)),
+    )
 
 
 class SubAssembly(Component):
@@ -65,6 +93,14 @@ class SubAssembly(Component):
     @cached_property
     def placed_children(self):
         return self.children()
+
+    @cached_property
+    def bounds(self):
+        placed = [transformed_bounds(child.bounds, placement) for child, placement in self.placed_children]
+        return (
+            tuple(min(minimum[i] for minimum, _ in placed) for i in range(3)),
+            tuple(max(maximum[i] for _, maximum in placed) for i in range(3)),
+        )
 
     @cached_property
     def design3d_object(self):

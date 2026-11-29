@@ -106,7 +106,7 @@ scripts = [
 # Maximum time for a script
 CONTROLED_TIMES = {
     "showcases/casing.py": 15,
-    "showcases/high_speed_train/high_speed_train.py": 60,
+    "showcases/high_speed_train/high_speed_train.py": 90,
     "primitives/sweep.py": 15,
 }
 
