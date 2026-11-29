@@ -105,6 +105,17 @@ def reversed_frame(x: float = 0.0, y: float = 0.0, z: float = 0.0) -> d3d.Frame3
     return d3d.Frame3D(d3d.Point3D(x, y, z), -d3d.X3D, -d3d.Y3D, d3d.Z3D)
 
 
+def compose(parent: d3d.Frame3D, child: d3d.Frame3D) -> d3d.Frame3D:
+    """Frame of a component placed by child in a subassembly itself placed by parent."""
+
+    def vector(local):
+        return local.x * parent.u + local.y * parent.v + local.z * parent.w
+
+    return d3d.Frame3D(
+        parent.local_to_global_coordinates(child.origin), vector(child.u), vector(child.v), vector(child.w)
+    )
+
+
 def frame_along(point1: d3d.Point3D, point2: d3d.Point3D) -> d3d.Frame3D:
     """Frame at point1 whose w axis points towards point2."""
     w = d3d.Vector3D(point2.x - point1.x, point2.y - point1.y, point2.z - point1.z).unit_vector()

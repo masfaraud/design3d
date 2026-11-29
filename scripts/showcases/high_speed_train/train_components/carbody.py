@@ -42,7 +42,7 @@ from design3d.surfaces import Plane3D, Surface2D
 from design3d.wires import ClosedPolygon2D, Wire3D
 
 from .architecture import DesignIssue, DetailLevel, SystemAllocation, SystemDesign
-from .base import Box, Part, SubAssembly, frame, reversed_frame
+from .base import Box, Part, SubAssembly, compose, frame, reversed_frame
 from .gauge import LoadingGauge
 
 # Colors of the bodies: the aluminium of the trailers and the painted steel of the power cars look the same
@@ -257,14 +257,15 @@ class SectionExtrusion(Part):
 
 
 class WeldedBlock(Box):
-    """Welded steel block, its mass taken from the share of solid material in its box."""
+    """Welded block (steel by default), its mass taken from the share of solid material in its box."""
 
-    def __init__(self, corner1, corner2, fill_ratio: float, name: str = "Welded block"):
+    def __init__(self, corner1, corner2, fill_ratio: float, density: float = STEEL_DENSITY, name: str = "Welded block"):
         super().__init__(corner1, corner2, color=WELDED_STEEL, name=name)
         self.fill_ratio = fill_ratio
+        self.density = density
 
     def mass(self) -> float:
-        return STEEL_DENSITY * self.fill_ratio * self.volume()
+        return self.density * self.fill_ratio * self.volume()
 
 
 class SideViewPlate(Part):
@@ -407,6 +408,8 @@ class TrailerCarbody(SystemDesign, SubAssembly):
     wall_thickness = 0.05
     # Length of the swan neck of the end underframes, from the bogie support down to the lower floor
     swan_neck_length = 0.35
+    end_wall_thickness = 0.08
+    end_plate_thickness = 0.015
     # Shares of solid material of the parts whose cavities are not modeled
     panel_fill_ratio = 0.18
     welded_fill_ratio = 0.1
@@ -522,7 +525,11 @@ class TrailerCarbody(SystemDesign, SubAssembly):
             ("Vestibule floor", vestibule_start, vestibule_end, layout.vestibule_floor),
             ("Upper floor", duplex_start, duplex_end, layout.upper_floor),
         ]
-        floors += [("Upper platform", start, end, layout.upper_floor) for start, end in self.end_zones()]
+        (front_start, front_end), (rear_start, rear_end) = self.end_zones()
+        floors += [
+            ("Upper platform", front_start + self.end_wall_thickness, front_end, layout.upper_floor),
+            ("Upper platform", rear_start, rear_end - self.end_wall_thickness, layout.upper_floor),
+        ]
         for name, start, end, height in floors:
             parts.append(
                 (
@@ -568,19 +575,28 @@ class TrailerCarbody(SystemDesign, SubAssembly):
         front_start, front_end = self.end_zones()[0]
         rear_start, rear_end = self.end_zones()[1]
         platform_half_width = half_width - thickness
+        # The upper platforms stop at the end walls
+        end_wall = self.end_wall_thickness
         for name, start, end in (
-            ("Front upper platform", front_start, front_end),
-            ("Rear upper platform", rear_start, rear_end),
+            ("Front upper platform", front_start + end_wall, front_end),
+            ("Rear upper platform", rear_start, rear_end - end_wall),
         ):
             platform = self.floor_panel(name, end - start, platform_half_width, layout.upper_floor)
             parts.append((platform, frame(start)))
-        front_underframe = self.end_underframe("Front end underframe", front_start)
-        rear_underframe = self.end_underframe("Rear end underframe", layout.pivot_distance - rear_end)
-        parts.append((front_underframe, d3d.OXYZ))
-        parts.append((rear_underframe, reversed_frame(layout.pivot_distance)))
+        rear_end_frame = reversed_frame(layout.pivot_distance)
+        parts += self.end_underframe("Front end underframe", front_start)
+        parts += [
+            (part, compose(rear_end_frame, placement))
+            for part, placement in self.end_underframe("Rear end underframe", layout.pivot_distance - rear_end)
+        ]
         swan_neck_foot = self.swan_neck_foot()
         parts.append((swan_neck_foot, d3d.OXYZ))
         parts.append((swan_neck_foot, reversed_frame(layout.pivot_distance)))
+        # End plates closing the underframe between the bogies, under the swan necks
+        end_plate = self.underframe_end_plate()
+        plate_x = layout.end_zone_length - self.end_plate_thickness
+        parts.append((end_plate, frame(plate_x)))
+        parts.append((end_plate, reversed_frame(layout.pivot_distance - plate_x)))
         parts.append((self.end_wall("Front end wall", layout.gangway_front), frame(front_start)))
         parts.append((self.end_wall("Rear end wall", layout.gangway_rear), reversed_frame(rear_end)))
         if layout.front_end == "jacobs":
@@ -656,11 +672,12 @@ class TrailerCarbody(SystemDesign, SubAssembly):
         ledge_cavity = polygon(offset_polygon([points[0], points[1], points[5], points[6]], 0.008))
         return SectionExtrusion(polygon(points), [cavity, ledge_cavity], length, name="Belt rail")
 
-    def end_underframe(self, name: str, body_end: float) -> SideViewPlate:
+    def end_underframe(self, name: str, body_end: float) -> list[tuple[Part, d3d.Frame3D]]:
         """
-        Welded end underframe of the front end, resting on the bogie, as wide as the body between its side walls: from
-        the body end over the bogie, its swan neck goes down to the sole bars, where the body sides become vertical.
-        Drawn for the front end (the rear one is placed with a half turn).
+        Welded end underframe of the front end, resting on the bogie, from the end wall to the sole bars: two side
+        members whose swan neck goes down to the sole bars, where the body sides become vertical, cross members (the
+        bolster at the end wall, one in the middle, one at the knee of the swan neck), and a bottom sheet closing it
+        from below. Drawn for the front end (the rear one is placed with a half turn).
         """
         layout = self.layout
         section = layout.section
@@ -668,39 +685,97 @@ class TrailerCarbody(SystemDesign, SubAssembly):
         top = support + layout.end_underframe_depth
         x1 = layout.end_zone_length
         neck = self.swan_neck_length
-        points = [
-            (body_end, support),
-            (x1 - neck, support),
-            (x1, layout.sill_top),
-            (x1, layout.sill_top + 0.15),
-            (x1 - neck - 0.15, top),
-            (body_end, top),
-        ]
-        width = 2 * (section.half_width - self.wall_thickness)
-        return SideViewPlate(
-            polygon(points), [], width, color=WELDED_STEEL, fill_ratio=self.welded_fill_ratio, name=name
+        start = body_end + self.end_wall_thickness
+        knee = x1 - neck
+        member_width = 0.12
+        inner_half_width = section.half_width - self.wall_thickness
+        member_y = inner_half_width - 0.5 * member_width
+        side_member = SideViewPlate(
+            polygon(
+                [
+                    (start, support),
+                    (knee, support),
+                    (x1, layout.sill_top),
+                    (x1, layout.sill_top + 0.15),
+                    (knee - 0.15, top),
+                    (start, top),
+                ]
+            ),
+            [],
+            member_width,
+            color=WELDED_STEEL,
+            fill_ratio=self.welded_fill_ratio * 2.5,
+            name=f"{name} side member",
         )
+        cross_half_width = inner_half_width - member_width
+        cross_members = [
+            WeldedBlock(
+                (x_start, -cross_half_width, support),
+                (x_end, cross_half_width, support + 0.25),
+                self.welded_fill_ratio * 1.5,
+                density=ALUMINIUM_DENSITY,
+                name=f"{name} {label}",
+            )
+            for label, x_start, x_end in (
+                ("bolster", start, start + 0.25),
+                ("cross member", 0.5 * (start + knee) - 0.1, 0.5 * (start + knee) + 0.1),
+                ("knee cross member", knee - 0.25, knee),
+            )
+        ]
+        sheet = 0.006
+        bottom_sheet = SideViewPlate(
+            polygon(
+                [
+                    (start, support),
+                    (knee, support),
+                    (x1, layout.sill_top),
+                    (x1, layout.sill_top + sheet),
+                    (knee + 0.5 * sheet, support + sheet),
+                    (start, support + sheet),
+                ]
+            ),
+            [],
+            2 * cross_half_width,
+            color=WELDED_STEEL,
+            name=f"{name} bottom sheet",
+        )
+        parts = [(side_member, frame(0, side * member_y)) for side in (-1, 1)]
+        parts += [(member, d3d.OXYZ) for member in cross_members]
+        parts.append((bottom_sheet, d3d.OXYZ))
+        return parts
 
     def swan_neck_foot(self) -> SideViewPlate:
         """
-        Cross member continuing the swan neck down to the lower floor, between the chamfered sole bars: a web under
-        the end of the end underframe, and a flange under the lower floor. Drawn for the front end.
+        Flange continuing the swan neck under the lower floor, between the chamfered sole bars, from the end plate of
+        the underframe. Drawn for the front end.
         """
         layout = self.layout
         section = layout.section
         x1 = layout.end_zone_length
         bottom = section.bottom
-        points = [
-            (x1 - 0.08, layout.sill_top),
-            (x1 - 0.08, bottom),
-            (x1 + 0.4, bottom),
-            (x1 + 0.4, bottom + 0.12),
-            (x1, bottom + 0.12),
-            (x1, layout.sill_top),
-        ]
+        points = [(x1, bottom), (x1 + 0.4, bottom), (x1 + 0.4, bottom + 0.03), (x1, bottom + 0.03)]
         width = 2 * (section.bottom_half_width - 0.1)
         return SideViewPlate(
             polygon(points), [], width, color=WELDED_STEEL, fill_ratio=self.welded_fill_ratio, name="Swan neck foot"
+        )
+
+    def underframe_end_plate(self) -> SectionExtrusion:
+        """
+        End plate of the underframe between the bogies, under the swan neck: it follows the chamfered lower part of
+        the section up to the sill, closing the ends of the sole bars and of the space under the floors.
+        """
+        layout = self.layout
+        section = layout.section
+        points = [
+            (section.bottom_half_width, section.bottom),
+            (section.half_width, section.chamfer_top),
+            (section.half_width, layout.sill_top),
+            (-section.half_width, layout.sill_top),
+            (-section.half_width, section.chamfer_top),
+            (-section.bottom_half_width, section.bottom),
+        ]
+        return SectionExtrusion(
+            polygon(points), [], self.end_plate_thickness, color=WELDED_STEEL, name="Underframe end plate"
         )
 
     def end_wall(self, name: str, gangway: bool) -> SectionExtrusion:
@@ -715,18 +790,25 @@ class TrailerCarbody(SystemDesign, SubAssembly):
                 )
             )
         return SectionExtrusion(
-            layout.section.contour(layout.support_height), openings, 0.08, fill_ratio=self.panel_fill_ratio, name=name
+            layout.section.contour(layout.support_height),
+            openings,
+            self.end_wall_thickness,
+            fill_ratio=self.panel_fill_ratio,
+            name=name,
         )
 
     def articulation_bracket(self, body_end: float, upper: bool) -> Box:
-        """Bracket reaching the pivot from the body end, upper half on the front end and lower half on the rear end."""
+        """
+        Bracket reaching the pivot from the end wall, fixed on the bolster through it: upper half on the front end and
+        lower half on the rear end.
+        """
         layout = self.layout
         half_depth = 0.5 * layout.end_underframe_depth
         z_bottom = layout.support_height + (half_depth if upper else 0.0)
         half_width = 0.5 * (self.allocation.interfaces["Front support"].values["span"] + 0.3)
         bracket = WeldedBlock(
             (0.0, -half_width, z_bottom),
-            (body_end + 0.2, half_width, z_bottom + half_depth),
+            (body_end, half_width, z_bottom + half_depth),
             self.welded_fill_ratio,
             name=f"{'Front' if upper else 'Rear'} articulation bracket",
         )
