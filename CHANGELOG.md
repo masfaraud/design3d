@@ -42,7 +42,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   openings cut in the skin of the nose (a trimmed B-spline face), a faired coupling to the end trailers, and a
   pantograph parametrized by its working height, raised to the contact wire of the catenary on one power car. The
   bogies have faired wheels with the GV 1/40 profile on 60E1 rails, along a platform, and the gauge, curve
-  negotiation, headrooms, axle loads and reference figures are checked
+  negotiation, headrooms, axle loads and reference figures are checked. When an axle load exceeds its limit, the
+  script proposes the carbody parts to redesign in detail to free some mass budget
 
 ### Fixed
 

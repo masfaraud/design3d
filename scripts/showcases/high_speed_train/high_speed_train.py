@@ -1120,6 +1120,54 @@ class Trainset(SubAssembly):
             for name, load in self.axle_loads().items()
         ]
 
+    def estimated_parts(self, carbody_name: str) -> list[tuple[str, float, float]]:
+        """
+        (name, mass, share of solid material) of the carbody parts whose mass is estimated from a share of solid
+        material, because their cavities or weight-saving holes are not designed yet, heaviest first.
+        """
+        masses, fill_ratios = {}, {}
+        for part, _ in self.designs[carbody_name].detailed_parts():
+            fill_ratio = getattr(part, "fill_ratio", 1.0)
+            if fill_ratio < 1.0:
+                masses[part.name] = masses.get(part.name, 0.0) + part.mass()
+                fill_ratios[part.name] = fill_ratio
+        return sorted(((name, mass, fill_ratios[name]) for name, mass in masses.items()), key=lambda item: -item[1])
+
+    def mass_reduction_proposals(self, saving_ratio: float = 0.25) -> list[str]:
+        """
+        Proposals to free some mass budget when an axle load exceeds its limit: redesign in detail the carbody parts
+        whose mass is only estimated, the heaviest first, assuming a detailed design saves a share of their mass.
+
+        The trailers of a kind share their design: a mass saved on each of them lightens each bogie between two of
+        them by the same mass, and each axle by half of it.
+        """
+        max_axle_load = self.parameters.masses.max_axle_load
+        proposals = []
+        for bogie, load in self.axle_loads().items():
+            excess = load - max_axle_load
+            if excess <= 0:
+                continue
+            if bogie == "Power car bogies":
+                proposals.append(
+                    f"{bogie}: {excess:.0f} kg too much per axle, the masses of the power car are budgets: detail the"
+                    " designs of its carbody, transformer and traction equipment"
+                )
+                continue
+            carbody = "End trailer carbody" if "end trailer" in bogie.lower() else "Intermediate trailer carbody"
+            needed = 2 * excess
+            proposals.append(f"{bogie}: {excess:.0f} kg too much per axle, {needed:.0f} kg to save per trailer")
+            saved = 0.0
+            for name, mass, fill_ratio in self.estimated_parts(carbody):
+                saving = saving_ratio * mass
+                proposals.append(
+                    f"  redesign {name} of the {carbody.lower()}: {mass:.0f} kg estimated with {fill_ratio:.0%} of"
+                    f" solid material, about {saving:.0f} kg to save"
+                )
+                saved += saving
+                if saved >= needed:
+                    break
+        return proposals
+
     def reference_checks(self, reference: ReferenceTrain) -> list:
         bounding_box = self.to_design3d().bounding_box
         return [
@@ -1168,6 +1216,10 @@ constraints = architecture.constraints(allocation) + trainset.mass_constraints()
 print("Architecture constraints:")
 for constraint in constraints:
     print(f"  {constraint}")
+if not all(constraint.is_satisfied for constraint in trainset.mass_constraints()):
+    print("Mass reduction proposals:")
+    for proposal in trainset.mass_reduction_proposals():
+        print(f"  {proposal}")
 check_constraints(constraints)
 print("Checks against the reference trainset:")
 for check in trainset.reference_checks(ReferenceTrain()):
