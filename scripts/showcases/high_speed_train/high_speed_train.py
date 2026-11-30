@@ -1241,6 +1241,11 @@ def design_systems(allocation: Allocation, parameters: TrainParameters) -> dict:
 # ======================================================================================================================
 
 
+# The volumes of the architecture (envelopes of the systems, passenger spaces) are left out of the 3D views: set to True
+# to show them as transparent volumes over the designs
+SHOW_ARCHITECTURE_VOLUMES = False
+
+
 class PassengerSpace(SectionExtrusion):
     """Passenger space, shown as a transparent volume: the interior is not designed at this stage."""
 
@@ -1303,7 +1308,8 @@ class Trailer(SubAssembly):
             grilles.append((battery_grille, battery_x, battery_z + 0.5 * battery.sizes[2]))
         for grille, x, z in grilles:
             children.extend((grille, frame(x, side * half_width, z)) for side in (-1, 1))
-        children.extend((space, frame(start)) for space, start in self.spaces)
+        if SHOW_ARCHITECTURE_VOLUMES:
+            children.extend((space, frame(start)) for space, start in self.spaces)
         return children
 
 
@@ -1656,8 +1662,8 @@ for line in designs["Traction chain"].chain.report():
     print(f"  {line}")
 print(trainset.tree())
 
-# Architecture view of an intermediate trailer, with its front Jacobs bogie and gangway: envelopes of the systems over
-# their designs, and passenger spaces
+# Architecture view of an intermediate trailer, with its front Jacobs bogie and gangway, and when they are shown the
+# envelopes of the systems over their designs, and the passenger spaces
 gangway = designs["Gangway"]
 trailer_view = Assembly(
     [trainset.intermediate_trailer.to_design3d(), designs["Trailer bogie"].to_design3d(), gangway.to_design3d()],
@@ -1665,7 +1671,9 @@ trailer_view = Assembly(
     name="Intermediate trailer",
 )
 envelope_names = ["Intermediate trailer carbody", "Trailer bogie", "HVAC unit", "Intermediate trailer door", "Gangway"]
-envelopes = [allocation.systems[name].envelope.part().to_design3d() for name in envelope_names]
+envelopes = []
+if SHOW_ARCHITECTURE_VOLUMES:
+    envelopes = [allocation.systems[name].envelope.part().to_design3d() for name in envelope_names]
 architecture_view = VolumeModel([trailer_view, *envelopes], name="Trailer architecture")
 architecture_view.babylonjs()
 
