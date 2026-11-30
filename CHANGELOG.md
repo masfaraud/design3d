@@ -37,7 +37,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Jacobs and motor bogies, transformer, machine room, pantograph, air conditioning, doors, gangways, battery), then
   the systems are designed in their envelopes at nested detail levels (functional, coarse, detailed) and report their
   issues, which the architecture resolves before designing again. The trailer carbodies are built from their
-  manufacturing parts (aluminium extrusions with truss cores, machined side walls, welded end underframes). The power
+  manufacturing parts (aluminium extrusions with truss cores, machined side walls, welded end underframes), the side
+  wall panels of the zones merged by a boolean union of their side views into one continuous skin on each side, the
+  belt rails carrying the upper floor fastened against its inner face. The power
   cars share the profile of the trailers, with roof fairings around the pantograph well, a three-pane windscreen in
   openings cut in the skin of the nose (a trimmed B-spline face), a faired coupling to the end trailers, and a
   pantograph parametrized by its working height, raised to the contact wire of the catenary on one power car. The

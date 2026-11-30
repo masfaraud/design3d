@@ -8,9 +8,11 @@ The trailer bodies are made of long hollow aluminium extrusions (double skin pan
 subassemblies, then machined for the windows and the doors. The parts to design are therefore:
 
 - the extrusions running along the body, designed by their cross section: sole bars (the chamfered lower corners
-  of the body), lower floor, belt rails (carrying the upper floor), upper floor and upper platforms, roof;
+  of the body), lower floor, belt rails (carrying the upper floor, against the inner face of the side walls), upper
+  floor and upper platforms, roof;
 - the side wall panels, welded from extrusions then machined: they are designed by their side view, with the window
-  and door openings, through their thickness;
+  and door openings, through their thickness, zone by zone, then merged by a boolean union of their side views into
+  one side wall on each side;
 - the end underframes, welded structures resting on the bogies, whose swan neck goes down from the bogie support to
   the lower floor (the duplex body is a well wagon between its bogies);
 - the end walls, with the gangway opening at the upper deck level (the passengers go from car to car on the upper
@@ -576,7 +578,7 @@ class TrailerCarbody(SystemDesign, SubAssembly):
         belt_rail = self.belt_rail(duplex_end - duplex_start)
         parts.append((belt_rail, frame(duplex_start)))
         parts.append((belt_rail, reversed_frame(duplex_end)))
-        inner_half_width = half_width - 0.12
+        inner_half_width = half_width - thickness - 0.12
         upper_floor = self.floor_panel("Upper floor", duplex_end - duplex_start, inner_half_width, layout.upper_floor)
         parts.append((upper_floor, frame(duplex_start)))
 
@@ -624,11 +626,11 @@ class TrailerCarbody(SystemDesign, SubAssembly):
             )
         )
 
-        # Side walls, the same panels on both sides
+        # Side walls, the same on both sides
         side_y = half_width - 0.5 * thickness
-        for wall, start in self.side_walls():
-            for side in (-1, 1):
-                parts.append((wall, frame(start, side * side_y)))
+        side_wall = self.side_wall()
+        for side in (-1, 1):
+            parts.append((side_wall, frame(0.0, side * side_y)))
 
         # Roof, along the whole body
         parts.append((self.roof(), frame(layout.body_front)))
@@ -782,9 +784,12 @@ class TrailerCarbody(SystemDesign, SubAssembly):
         return SectionExtrusion(outer, cavities, length, name=name)
 
     def belt_rail(self, length: float) -> SectionExtrusion:
-        """Side rail at the upper floor level, carrying the upper floor, on the left-hand side."""
+        """
+        Side rail at the upper floor level, carrying the upper floor, on the left-hand side: fastened against the inner
+        face of the side wall, behind the joint of its lower and upper panels.
+        """
         layout = self.layout
-        half_width = layout.section.half_width
+        half_width = layout.section.half_width - self.wall_thickness
         top = layout.upper_floor + 0.05
         bottom = layout.upper_floor - 0.2
         points = [
@@ -950,6 +955,26 @@ class TrailerCarbody(SystemDesign, SubAssembly):
         )
         return bracket
 
+    def side_wall(self) -> SideViewPlate:
+        """
+        Side wall of the body, the same on both sides, in the frame of the body: the panels of the zones, designed
+        separately for their windows and door, merged by a boolean union of their side views into a continuous skin.
+        """
+        panels = sorted(self.side_walls(), key=lambda panel: panel[1])
+        contours = [wall.outer.translation(d3d.Vector2D(start, 0.0)) for wall, start in panels]
+        outer, gaps = contours[0], []
+        for contour in contours[1:]:
+            merged = outer.union(contour)
+            outer, gaps = merged[0], gaps + merged[1:]
+        # The panels are adjacent: the union keeps their area, or they would not form one wall
+        area = sum(abs(wall.outer.area()) for wall, _ in panels)
+        if not math.isclose(abs(outer.area()) - sum(abs(gap.area()) for gap in gaps), area, rel_tol=1e-6):
+            raise ValueError("The side wall panels do not merge into one wall")
+        openings = gaps + [
+            opening.translation(d3d.Vector2D(start, 0.0)) for wall, start in panels for opening in wall.openings
+        ]
+        return SideViewPlate(outer, openings, self.wall_thickness, fill_ratio=self.panel_fill_ratio, name="Side wall")
+
     def side_walls(self) -> list[tuple[SideViewPlate, float]]:
         """Side wall panels with their X start: end zones, vestibule, and duplex zone (lower and upper panels)."""
         layout = self.layout
@@ -995,12 +1020,12 @@ class TrailerCarbody(SystemDesign, SubAssembly):
                 start,
             )
         )
-        # Duplex zone: lower and upper panels, on both sides of the belt rail
+        # Duplex zone: lower and upper panels, joined at the upper floor level, behind the belt rail
         start, end = layout.duplex_zone
         length = end - start
         for name, bottom, top, (window_bottom, window_top) in (
-            ("Lower side wall", layout.sill_top, layout.upper_floor - 0.2, layout.lower_window),
-            ("Upper side wall", layout.upper_floor + 0.05, section.side_top, layout.upper_window),
+            ("Lower side wall", layout.sill_top, layout.upper_floor, layout.lower_window),
+            ("Upper side wall", layout.upper_floor, section.side_top, layout.upper_window),
         ):
             outer = polygon([(0, bottom), (length, bottom), (length, top), (0, top)])
             windows = []
