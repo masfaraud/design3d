@@ -381,6 +381,8 @@ class Bogie(SystemDesign, SubAssembly):
 
     # Clearance between the traction motors and the inner faces of the wheels
     motor_clearance = 0.05
+    # Tolerance on the axial clearance to the body: beyond it, the body can come closer to the bogie
+    axial_tolerance = 0.01
 
     @property
     def fairing_y(self) -> float:
@@ -408,6 +410,50 @@ class Bogie(SystemDesign, SubAssembly):
             (-radius, air_spring_y, air_spring_top),
             (radius, air_spring_y, air_spring_top),
         ]
+
+    def end_points(self) -> list[tuple[float, float, float]]:
+        """
+        (x, y, z) points of the front end of the bogie, from its pivot, on the left-hand side, in side view: the rim
+        of the front wheels on their outer face, the tip of the side frames and the corners of the fairings. They
+        come the closest to the carbody along the track when the bogie pivots under it.
+        """
+        parameters = self.parameters
+        radius = 0.5 * parameters.wheel_diameter
+        axle = 0.5 * parameters.wheelbase
+        wheel_y = 0.5 * (parameters.wheel_contact_span + parameters.wheel_width)
+        points = [
+            (axle + radius * math.sin(angle), wheel_y, self.axle_height + radius * math.cos(angle))
+            for angle in (math.pi * i / 12 for i in range(13))
+        ]
+        side_frame = SideFrame(parameters, self.level)
+        top_edge, bottom_edge = side_frame.edges()
+        tip = side_frame.half_length
+        frame_y = 0.5 * (parameters.frame_side_span + parameters.side_beam_width)
+        for edge in (top_edge, bottom_edge):
+            points.append((tip, frame_y, self.axle_height + interpolate_edge(edge, tip)))
+        fairing_y = self.fairing_y + 0.5 * parameters.fairing_thickness
+        for z in (self.axle_height - 0.05, self.frame_top - 0.02):
+            points.append((parameters.fairing_half_length, fairing_y, z))
+        return points
+
+    def axial_clearance(self, yaw: float, body_edge: list[tuple[float, float]]) -> float:
+        """
+        Smallest clearance along the track between the front end of the bogie, turned by its yaw angle under the
+        body, and the lower edge of the body above it, given by (x, z) points from the pivot, in any order.
+        The points of the bogie swing forwards by their lateral distance times the sine of the angle.
+        """
+        edge = sorted(body_edge, key=lambda point: point[1])
+        clearances = []
+        for x, y, z in self.end_points():
+            swept_x = x * math.cos(yaw) + y * math.sin(yaw)
+            if z > edge[-1][1]:
+                continue
+            body_x = edge[0][0]
+            for (x1, z1), (x2, z2) in zip(edge, edge[1:]):
+                if z1 <= z <= z2 and z2 > z1:
+                    body_x = x1 + (x2 - x1) * (z - z1) / (z2 - z1)
+            clearances.append(body_x - swept_x)
+        return min(clearances)
 
     def occupied_bounds(self):
         parameters = self.parameters
@@ -443,6 +489,13 @@ class Bogie(SystemDesign, SubAssembly):
             space = parameters.wheel_contact_span - 2 * 0.07 - 2 * self.motor_clearance
             if parameters.motor_length > space:
                 issues.append(DesignIssue(self.system_name, "wheels", "motor length", parameters.motor_length, space))
+        # Along the track, the bogie turned in the smallest curve must keep its clearance to the body where it goes down
+        if "body edge" in interface.values:
+            values = interface.values
+            clearance = self.axial_clearance(values["yaw"], values["body edge"])
+            required = values["axial clearance"]
+            if not -1e-6 <= clearance - required <= self.axial_tolerance:
+                issues.append(DesignIssue(self.system_name, interface.name, "axial clearance", required, clearance))
         allocated_span = interface.values["span"]
         if not math.isclose(self.parameters.air_spring_span, allocated_span, abs_tol=1e-3):
             issues.append(

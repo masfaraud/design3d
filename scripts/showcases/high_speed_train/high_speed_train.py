@@ -117,14 +117,12 @@ class CompositionParameters:
 
     :param end_trailer_overhang: distance from the coupling face of an end trailer to the pivot of its own bogie
         (the greffon module).
-    :param articulation_gap: gap between two trailer bodies, centered on their shared pivot.
     """
 
     number_intermediate_trailers: int = 7
     trailer_pivot_distance: float = 17.7
     end_trailer_pivot_distance: float = 18.9
     end_trailer_overhang: float = 2.0
-    articulation_gap: float = 0.6
     coupling_gap: float = 0.3
 
 
@@ -134,6 +132,7 @@ class TrailerParameters:
     Cross section and decks of the double-deck trailers.
 
     :param end_zone_length: distance from a pivot to the end of the zone over the bogie, where the body goes down.
+        Initial value deliberately long: the bogie turned in the smallest curve lets the body come closer.
     :param support_height: height of the carbody support on the bogies (top of the air springs). Initial value
         deliberately too low: the bogie design asks for more.
     :param upper_floor: height of the upper floor, initial value deliberately at the limit of the space needed over
@@ -238,6 +237,10 @@ class PackageParameters:
     min_upper_passage_width: float = 0.8
     # Smallest curve radius, in depots, where the bogies pivot the most under the bodies
     min_curve_radius: float = 150.0
+    # Clearance kept along the track between a trailer bogie turned in the smallest curve and the body going down
+    bogie_axial_clearance: float = 0.02
+    # Clearance kept between the end walls of two trailers on a Jacobs bogie, on the inner side of the smallest curve
+    articulation_clearance: float = 0.05
     max_step: float = 0.1
     # Clearance between a bogie and the carbody or the equipment around it
     bogie_clearance: float = 0.2
@@ -308,6 +311,11 @@ class TrainParameters:
     catenary: CatenaryParameters = field(default_factory=CatenaryParameters)
     levels: DesignLevels = field(default_factory=DesignLevels)
     max_iterations: int = 5
+
+
+def yaw_angle(pivot_distance: float, curve_radius: float) -> float:
+    """Angle between a body and its bogies in a curve: the body is a chord between its pivots, the bogies tangent."""
+    return math.asin(pivot_distance / (2 * curve_radius))
 
 
 def round_up(value: float, step: float = 0.005) -> float:
@@ -390,11 +398,53 @@ class Architecture:
             ),
         }
 
+    def trailer_yaw(self) -> float:
+        """Largest angle between a trailer body and its bogies, in the smallest curve: on the longest trailer."""
+        composition = self.parameters.composition
+        pivot_distance = max(composition.trailer_pivot_distance, composition.end_trailer_pivot_distance)
+        return yaw_angle(pivot_distance, self.parameters.package.min_curve_radius)
+
+    def articulation_yaws(self) -> list[tuple[float, float]]:
+        """Yaw angles of the two bodies on each kind of Jacobs bogie, in the smallest curve."""
+        composition = self.parameters.composition
+        radius = self.parameters.package.min_curve_radius
+        end, intermediate = composition.end_trailer_pivot_distance, composition.trailer_pivot_distance
+        pairs = [(end, intermediate) if composition.number_intermediate_trailers else (end, end)]
+        if composition.number_intermediate_trailers > 1:
+            pairs.append((intermediate, intermediate))
+        return [(yaw_angle(length1, radius), yaw_angle(length2, radius)) for length1, length2 in pairs]
+
+    def articulation_inner_gap(self, gap: float) -> float:
+        """
+        Smallest distance between the end walls of two trailers on a Jacobs bogie, on the inner side of the smallest
+        curve: each body turns by its yaw angle relative to the bogie, in opposite directions, and their end walls
+        come closer there by their half width times the sines of the angles.
+        """
+        half_width = 0.5 * self.parameters.trailer.width
+        return min(
+            0.5 * gap * (math.cos(yaw1) + math.cos(yaw2)) - half_width * (math.sin(yaw1) + math.sin(yaw2))
+            for yaw1, yaw2 in self.articulation_yaws()
+        )
+
+    def articulation_gap(self) -> float:
+        """
+        Gap between two trailer bodies on a Jacobs bogie, centered on their shared pivot, as small as the smallest
+        curve allows: the clearance is kept between the end walls on the inner side of the curve, to the next
+        centimetre.
+        """
+        half_width = 0.5 * self.parameters.trailer.width
+        clearance = self.parameters.package.articulation_clearance
+        gaps = [
+            2 * (half_width * (math.sin(yaw1) + math.sin(yaw2)) + clearance) / (math.cos(yaw1) + math.cos(yaw2))
+            for yaw1, yaw2 in self.articulation_yaws()
+        ]
+        return round_up(max(gaps), 0.01)
+
     def trailer_layout(self, end: bool) -> TrailerLayout:
         parameters = self.parameters
         composition = parameters.composition
         trailer = parameters.trailer
-        half_gap = 0.5 * composition.articulation_gap
+        half_gap = 0.5 * self.articulation_gap()
         pivot_distance = composition.end_trailer_pivot_distance if end else composition.trailer_pivot_distance
         return TrailerLayout(
             pivot_distance=pivot_distance,
@@ -555,10 +605,22 @@ class Architecture:
             masses.power_car_carbody_budget,
         )
 
-        # Bogies: under the end zones, up to the carbody support
-        for name, bogie, support_height, frame_placement in (
-            ("Trailer bogie", parameters.trailer_bogie, trailer.support_height, d3d.OXYZ),
-            ("Motor bogie", parameters.motor_bogie, power_car.support_height, frame(power_car.front_pivot)),
+        # Bogies: under the end zones, up to the carbody support. Under a trailer, the bogie is given the lower edge of
+        # the body above its front end, from its pivot: the swan neck, then the end plate of the underframe, and its
+        # largest yaw angle under the body, to keep its clearance along the track
+        knee = trailer.end_zone_length - TrailerCarbody.swan_neck_length
+        trailer_body = {
+            "body edge": [
+                (knee, trailer.support_height),
+                (trailer.end_zone_length, trailer.sill_top),
+                (trailer.end_zone_length, trailer.bottom),
+            ],
+            "yaw": self.trailer_yaw(),
+            "axial clearance": parameters.package.bogie_axial_clearance,
+        }
+        for name, bogie, support_height, frame_placement, body in (
+            ("Trailer bogie", parameters.trailer_bogie, trailer.support_height, d3d.OXYZ, trailer_body),
+            ("Motor bogie", parameters.motor_bogie, power_car.support_height, frame(power_car.front_pivot), {}),
         ):
             half_length = 0.5 * (bogie.wheelbase + bogie.wheel_diameter) + 0.1
             x = frame_placement.origin.x
@@ -569,7 +631,7 @@ class Architecture:
                         "Carbody support",
                         ("Carbody", name),
                         (x, 0, support_height),
-                        {"height": support_height, "span": trailer.secondary_suspension_span},
+                        {"height": support_height, "span": trailer.secondary_suspension_span, **body},
                     )
                 },
                 placement=frame_placement,
@@ -640,7 +702,7 @@ class Architecture:
             )
 
         # Gangway between two trailers, at the upper deck level
-        gap = parameters.composition.articulation_gap
+        gap = self.articulation_gap()
         passage = Interface(
             "Gangway passage",
             ("Carbody", "Gangway"),
@@ -746,7 +808,9 @@ class Architecture:
         - the lowered pantograph hits the lateral fairings of the power car roof: the recess widens, as long as the
           fairings keep a width on the body sides;
         - the staircase sets the position of the doors, just beyond the foot of its flight: the doors move there, and
-          the vestibule follows them.
+          the vestibule follows them;
+        - the trailer bogie turned in the smallest curve has too much or too little clearance along the track to the
+          body going down: the end zones over the bogies shorten or lengthen.
         """
         parameters = self.parameters
         trailer = parameters.trailer
@@ -761,6 +825,16 @@ class Architecture:
             height = round_up(max(issue.required for issue in bogie_issues))
             changes.append(f"trailer support height {trailer.support_height * 1000:.0f} -> {height * 1000:.0f} mm")
             trailer.support_height = height
+
+        clearance_issues = [
+            issue for issue in by_system.get("Trailer bogie", []) if issue.quantity == "axial clearance"
+        ]
+        if clearance_issues:
+            # The body goes down as close to the turned bogie as its clearance allows, to the next centimetre
+            shift = max(issue.required - issue.allocated for issue in clearance_issues)
+            length = round_up(trailer.end_zone_length + shift, 0.01)
+            changes.append(f"trailer end zone {trailer.end_zone_length * 1000:.0f} -> {length * 1000:.0f} mm")
+            trailer.end_zone_length = length
 
         hvac_issues = [
             issue
@@ -881,6 +955,13 @@ class Architecture:
                 "Headroom in front of the doors, under the door head casings",
                 layout.door_threshold + layout.door_height - layout.vestibule_floor,
                 package.min_vestibule_headroom,
+            )
+        )
+        constraints.append(
+            Constraint(
+                "Gap between the trailer end walls, inner side of the smallest curve",
+                self.articulation_inner_gap(self.articulation_gap()),
+                package.articulation_clearance,
             )
         )
         bottom, top = layout.technical_space
@@ -1350,7 +1431,7 @@ class Trainset(SubAssembly):
         layout = self.allocation.power_car
         bogie = self.designs["Front motor bogie"]
         shape = NoseShape(layout)
-        yaw = math.asin(layout.pivot_distance / (2 * self.parameters.package.min_curve_radius))
+        yaw = yaw_angle(layout.pivot_distance, self.parameters.package.min_curve_radius)
         lower_edge = nose_lower_edge(layout)
         margins = []
         for x, y, top in bogie.outer_points():
@@ -1360,6 +1441,19 @@ class Trainset(SubAssembly):
             if ratio <= 1.0 and top > lower_edge(x):
                 margins.append(shape.half_width(ratio) - swept_y)
         return [Constraint("Nose sides around the pivoting front bogie", min(margins, default=math.inf), 0.0)]
+
+    def bogie_constraints(self) -> list[Constraint]:
+        """Clearance along the track between the trailer bogie turned in the smallest curve and the body going down."""
+        bogie = self.designs["Trailer bogie"]
+        values = bogie.allocation.interfaces["Carbody support"].values
+        clearance = bogie.axial_clearance(values["yaw"], values["body edge"])
+        return [
+            Constraint(
+                "Trailer bogie turned in the smallest curve, clearance to the body",
+                clearance,
+                values["axial clearance"],
+            )
+        ]
 
     def mass_constraints(self) -> list[Constraint]:
         max_axle_load = self.parameters.masses.max_axle_load
@@ -1460,7 +1554,12 @@ for record in records:
     print(record)
 
 trainset = Trainset(architecture.parameters, allocation, designs)
-constraints = architecture.constraints(allocation) + trainset.nose_constraints() + trainset.mass_constraints()
+constraints = (
+    architecture.constraints(allocation)
+    + trainset.nose_constraints()
+    + trainset.bogie_constraints()
+    + trainset.mass_constraints()
+)
 print("Architecture constraints:")
 for constraint in constraints:
     print(f"  {constraint}")
