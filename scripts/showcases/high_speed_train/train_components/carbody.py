@@ -327,6 +327,10 @@ class TrailerLayout:
     :param front_end: "jacobs" when the front end rests on a Jacobs bogie shared with the previous trailer, "bogie"
         when it has its own bogie (end trailer, next to the power car).
     :param end_zone_length: distance from a pivot to the end of the end zone, where the swan neck goes down.
+    :param platform_drop: lowering under the upper floor of the platforms at the ends on Jacobs bogies, where the
+        gangways are: a ramp or steps in the central corridor go up to the upper floor, of the given length along X,
+        the sides of the end zone staying at the upper floor level.
+    :param platform_risers: number of risers of the steps up to the upper floor, 0 for a ramp.
     """
 
     pivot_distance: float
@@ -359,6 +363,10 @@ class TrailerLayout:
     gangway_height: float
     gangway_front: bool
     gangway_rear: bool
+    platform_drop: float
+    platform_corridor_width: float
+    platform_risers: int
+    platform_transition_length: float
 
     @property
     def front_zone_end(self) -> float:
@@ -401,6 +409,11 @@ class TrailerLayout:
         """Heights of the space between the end underframe and the upper platform, over the bogies."""
         return self.support_height + self.end_underframe_depth, self.upper_floor - self.upper_floor_depth
 
+    @property
+    def platform_floor(self) -> float:
+        """Height of the platforms at the ends on Jacobs bogies, where the gangways are."""
+        return self.upper_floor - self.platform_drop
+
 
 class TrailerCarbody(SystemDesign, SubAssembly):
     """
@@ -439,6 +452,8 @@ class TrailerCarbody(SystemDesign, SubAssembly):
         # its outline and the lowest height of its bottom
         self.stairwell = None
         self.landing_casing = None
+        # Exit of the staircase at the end wall, towards the axis: (x1, x2, distance to the axis)
+        self.stair_exit = None
 
     @property
     def length(self) -> float:
@@ -590,10 +605,22 @@ class TrailerCarbody(SystemDesign, SubAssembly):
         end_wall = self.end_wall_thickness
         door_end_frame = d3d.OXYZ if layout.door_end == "front" else reversed_frame(layout.pivot_distance)
         if layout.door_end == "front":
-            platform = self.floor_panel(
-                "Rear upper platform", rear_end - end_wall - rear_start, platform_half_width, layout.upper_floor
-            )
-            parts.append((platform, frame(rear_start)))
+            # The rear end rests on a Jacobs bogie: its platform carries the gangway, lowered over the air conditioning
+            rear_frame = reversed_frame(layout.pivot_distance)
+            local_start = layout.pivot_distance - rear_end + end_wall
+            platform_parts, holes = self.gangway_platform(local_start, platform_half_width)
+            for x1, x2, y1, y2 in subtract_rectangles(
+                (local_start, layout.end_zone_length, -platform_half_width, platform_half_width), holes
+            ):
+                plate = FloorPlate(
+                    rectangle_points(x1, x2, y1, y2),
+                    layout.upper_floor - 0.02,
+                    self.upper_floor_plate,
+                    name="Rear upper platform",
+                )
+                plate.color = ALUMINIUM
+                platform_parts.append((plate, d3d.OXYZ))
+            parts += [(part, compose(rear_frame, placement)) for part, placement in platform_parts]
         else:
             platform = self.floor_panel(
                 "Front upper platform", front_end - front_start - end_wall, platform_half_width, layout.upper_floor
@@ -690,6 +717,64 @@ class TrailerCarbody(SystemDesign, SubAssembly):
             (layout.end_zone_length, layout.sill_top + 0.15),
         ]
 
+    def gangway_platform(self, start: float, half_width: float, landing=None) -> tuple[list, list]:
+        """
+        Platform of the gangway at an end on a Jacobs bogie, in the local frame of the end (X from its pivot towards
+        the middle of the car), lowered under the upper floor: in front of the gangway, from the end wall, then a ramp
+        or steps in the central corridor up to the upper floor at the end of the end zone. The sides of the end zone
+        stay at the upper floor level.
+
+        :param landing: optional (x start, x end, distance to the axis of its inner edge, side) of the exit of a
+            staircase along a side wall, turning towards the axis next to the end wall: the floor between the axis
+            and the staircase is lowered with the platform, from the end wall, and the floor between the end wall and
+            the staircase.
+        :return: the parts, and the (x1, x2, y1, y2) rectangles the upper floor must leave to them.
+        """
+        layout = self.layout
+        drop = layout.platform_drop
+        if drop < 1e-6:
+            return [], []
+        upper, platform = layout.upper_floor - 0.02, layout.platform_floor - 0.02
+        plate = self.upper_floor_plate
+        gangway, corridor = 0.5 * layout.gangway_width, 0.5 * layout.platform_corridor_width
+        top = layout.end_zone_length
+        foot = top - layout.platform_transition_length
+        lowered = [(start, foot, -gangway, gangway)]
+        if landing:
+            x_turn, x_end, inner, side = landing
+            for y1, y2, x2 in ((0.0, side * inner, x_end), (side * inner, side * half_width, x_turn)):
+                if x2 - start > 1e-6:
+                    lowered += subtract_rectangles((start, x2, min(y1, y2), max(y1, y2)), lowered)
+        parts = []
+        for x1, x2, y1, y2 in lowered:
+            floor = FloorPlate(rectangle_points(x1, x2, y1, y2), platform, plate, name="Gangway platform")
+            floor.color = ALUMINIUM
+            parts.append((floor, d3d.OXYZ))
+        if layout.platform_risers == 0:
+            ramp = SideViewPlate(
+                polygon([(foot, platform - plate), (top, upper - plate), (top, upper), (foot, platform)]),
+                [],
+                2 * corridor,
+                fill_ratio=self.panel_fill_ratio,
+                name="Gangway platform ramp",
+            )
+            parts.append((ramp, d3d.OXYZ))
+        else:
+            # Steps of equal risers, drawn as blocks from the underside of the platform
+            rise = drop / layout.platform_risers
+            going = layout.platform_transition_length / max(layout.platform_risers - 1, 1)
+            for i in range(1, layout.platform_risers):
+                step = WeldedBlock(
+                    (foot + (i - 1) * going, -corridor, platform - plate),
+                    (foot + i * going, corridor, platform + i * rise),
+                    self.welded_fill_ratio,
+                    density=ALUMINIUM_DENSITY,
+                    name="Gangway platform step",
+                )
+                step.color = ALUMINIUM
+                parts.append((step, d3d.OXYZ))
+        return parts, lowered + [(foot, top, -corridor, corridor)]
+
     def door_end_upper_floor(self) -> list[tuple[Part, d3d.Frame3D]]:
         """
         Upper floor of the door end, in its local frame, from the end wall to the upper deck, over the bogie and the
@@ -697,7 +782,8 @@ class TrailerCarbody(SystemDesign, SubAssembly):
         the staircase (the stairwell) and over its landing at the door threshold level. The notches over the door
         heads and over the landing are closed by casings on the upper deck, high enough for the headroom under them: a
         lid, and walls inside the notches from the underside of the floor, but where the casing over the landing opens
-        on the stairwell.
+        on the stairwell. The platform of the gangway, at the end wall, and the exit of the staircase are
+        lowered under the upper floor (see gangway_platform).
         """
         layout = self.layout
         local = self.door_end_local()
@@ -713,30 +799,53 @@ class TrailerCarbody(SystemDesign, SubAssembly):
         if door_top > floor_bottom:
             casings = {side: (door_start, door_end, notch_y, door_top) for side in (-1, 1)}
         notches = {side: [(door_start, door_end, notch_y)] for side in (-1, 1)}
+        # Over the landing, the casing starts further over the width of the flight, for the headroom going down
+        flight_casing = None
         if self.landing_casing:
-            outline, bottom = self.landing_casing
+            outline, bottom, flight_start = self.landing_casing
             side = 1 if sum(y for _, y in outline) > 0 else -1
             xs, ys = [x for x, _ in outline], [abs(y) for _, y in outline]
             casings[side] = (min(xs), max(xs), min(ys), max(bottom, door_top))
             notches[side].append((min(xs), max(xs), min(ys)))
-        # X of the end of the stairwell and its inner edge, where the casing over the landing opens on it
-        stairwell_end = None
+            flight_casing = (side, flight_start)
+        # X of the end of the stairwell and its inner edge, where the casing over the landing opens on it, and the
+        # exit of the staircase at the end wall, lowered with the platform of the gangway
+        stairwell_end, landing = None, None
         if self.stairwell:
             side = 1 if sum(y for _, y in self.stairwell) > 0 else -1
             xs, ys = [x for x, _ in self.stairwell], [abs(y) for _, y in self.stairwell]
             notches[side].append((min(xs), max(xs), min(ys)))
             stairwell_end = (side, max(xs), min(ys))
-        right = [(x, -y) for x, y in side_outline(start, end, half_width, notches[-1])]
-        left = [(x, y) for x, y in side_outline(start, end, half_width, notches[1])]
-        plate = FloorPlate(
-            right + left[::-1], layout.upper_floor - 0.02, self.upper_floor_plate, name="Upper floor over the vestibule"
-        )
-        plate.color = ALUMINIUM
-        parts = [(plate, d3d.OXYZ)]
+            if self.stair_exit:
+                landing = (*self.stair_exit, side)
+        parts, holes = self.gangway_platform(start, half_width, landing)
+        for side in (-1, 1):
+            for x1, x2, inner in notches[side]:
+                holes.append((x1, x2, min(side * inner, side * half_width), max(side * inner, side * half_width)))
+        # The upper floor around them, drawn as rectangular plates
+        for x1, x2, y1, y2 in subtract_rectangles((start, end, -half_width, half_width), holes):
+            plate = FloorPlate(
+                rectangle_points(x1, x2, y1, y2),
+                layout.upper_floor - 0.02,
+                self.upper_floor_plate,
+                name="Upper floor over the vestibule",
+            )
+            plate.color = ALUMINIUM
+            parts.append((plate, d3d.OXYZ))
         for side, (x1, x2, inner, bottom) in casings.items():
             name = "Door head casing" if (x1, x2) == (door_start, door_end) else "Stair landing casing"
             # Lid, then walls inside the notch: along the upper deck, and at both ends
-            blocks = [(name, x1, x2, inner, half_width, bottom, max(casing_top, bottom + 0.1))]
+            lid_top = max(casing_top, bottom + 0.1)
+            blocks = [(name, x1, x2, inner, half_width, bottom, lid_top)]
+            if flight_casing and flight_casing[0] == side and stairwell_end:
+                # Over the width of the flight, the lid starts further: the stairwell goes on up to the roof in front
+                # of it, closed by partitions up to the roof along the flight and across it
+                flight_start, band = flight_casing[1], stairwell_end[2]
+                blocks = [
+                    (name, x1, x2, inner, band, bottom, lid_top),
+                    (name, flight_start, x2, band, half_width, bottom, lid_top),
+                ]
+                parts += self.stairwell_partitions(side, x1, flight_start, band, half_width, bottom)
             blocks.append((f"{name} wall", x1, x2, inner, inner + wall, floor_bottom, bottom))
             start_outer = half_width
             if stairwell_end and stairwell_end[0] == side and abs(stairwell_end[1] - x1) < 1e-6:
@@ -754,6 +863,59 @@ class TrailerCarbody(SystemDesign, SubAssembly):
                 )
                 casing.color = ALUMINIUM
                 parts.append((casing, d3d.OXYZ))
+        return parts
+
+    # Thickness of the partitions closing the stairwell up to the roof
+    partition_thickness = 0.03
+
+    def roof_inner_height(self, y: float) -> float:
+        """Height of the inner face of the roof at a lateral position, its rounded corners left out."""
+        section = self.layout.section
+        outer = [
+            (section.half_width, section.side_top),
+            (section.roof_half_width, section.roof_height),
+            (-section.roof_half_width, section.roof_height),
+            (-section.half_width, section.side_top),
+        ]
+        inner = offset_polygon(outer, [self.wall_thickness, self.wall_thickness, self.wall_thickness, 0.0])
+        (y1, z1), (y2, z2) = inner[0], inner[1]
+        y = abs(y)
+        if y <= y2:
+            return z2
+        return z2 + (z1 - z2) * (y - y2) / (y1 - y2)
+
+    def stairwell_partitions(
+        self, side: int, x1: float, x2: float, band: float, half_width: float, bottom: float
+    ) -> list[tuple[Part, d3d.Frame3D]]:
+        """
+        Partitions closing the stairwell up to the roof where it goes on over the threshold landing, in the local
+        frame of the door end, from the bottom of the casing over the landing: along the inner edge of the flight,
+        from the foot of the flight to the casing, and across the width of the flight, in front of the casing.
+        """
+        thickness = self.partition_thickness
+        clearance = 0.02
+        top = self.roof_inner_height(band) - clearance
+        along = SideViewPlate(
+            polygon([(x1, bottom), (x2, bottom), (x2, top), (x1, top)]),
+            [],
+            thickness,
+            fill_ratio=self.panel_fill_ratio,
+            name="Stairwell partition",
+        )
+        y_along = side * (band + 0.5 * thickness)
+        parts = [(along, d3d.Frame3D(d3d.Point3D(0, y_along, 0), d3d.X3D, d3d.Y3D, d3d.Z3D))]
+        # Across the flight, its top following the inner face of the roof
+        number = 8
+        ys = [band + (half_width - band) * i / number for i in range(number + 1)]
+        points = [(side * y, bottom) for y in (band, half_width)]
+        points += [(side * y, self.roof_inner_height(y) - clearance) for y in reversed(ys)]
+        if polygon_area(points) < 0:
+            points.reverse()
+        across = SectionExtrusion(
+            polygon(points), [], thickness, fill_ratio=self.panel_fill_ratio, name="Stairwell partition"
+        )
+        across.color = ALUMINIUM
+        parts.append((across, frame(x2 - thickness)))
         return parts
 
     def sole_bar(self, length: float) -> SectionExtrusion:
@@ -925,11 +1087,8 @@ class TrailerCarbody(SystemDesign, SubAssembly):
         openings = []
         if gangway:
             half_width = 0.5 * layout.gangway_width
-            openings.append(
-                rounded_rectangle(
-                    -half_width, layout.upper_floor, half_width, layout.upper_floor + layout.gangway_height, 0.15
-                )
-            )
+            floor = layout.platform_floor
+            openings.append(rounded_rectangle(-half_width, floor, half_width, floor + layout.gangway_height, 0.15))
         return SectionExtrusion(
             layout.section.contour(layout.support_height),
             openings,
@@ -1314,26 +1473,42 @@ class RoofRamp(Part):
         return Loft(sections, frames, name=self.name)
 
 
-def side_outline(
-    start: float, end: float, half_width: float, notches: list[tuple[float, float, float]]
-) -> list[tuple[float, float]]:
+def rectangle_points(x1: float, x2: float, y1: float, y2: float) -> list[tuple[float, float]]:
+    """Corners of a rectangle, counterclockwise."""
+    return [(x1, y1), (x2, y1), (x2, y2), (x1, y2)]
+
+
+def subtract_rectangles(
+    region: tuple[float, float, float, float], holes: list[tuple[float, float, float, float]]
+) -> list[tuple[float, float, float, float]]:
     """
-    (x, distance to the axis) points of the side of a floor plate from start to end along X, set back by notches given
-    as (x1, x2, distance to the axis of their inner edge): where notches overlap, the deepest one is kept.
+    (x1, x2, y1, y2) rectangles covering a rectangular region less some rectangular holes: the region is cut along
+    the edges of the holes, the cells out of the holes are merged across Y, then the strips of the same width along X.
     """
-    xs = sorted({start, end, *(x for x1, x2, _ in notches for x in (x1, x2) if start < x < end)})
-    segments = []
-    for a, b in zip(xs, xs[1:]):
-        middle = 0.5 * (a + b)
-        inner = min([y for x1, x2, y in notches if x1 <= middle <= x2], default=half_width)
-        if segments and abs(segments[-1][2] - inner) < 1e-9:
-            segments[-1] = (segments[-1][0], b, inner)
-        else:
-            segments.append((a, b, inner))
-    points = []
-    for a, b, inner in segments:
-        points += [(a, inner), (b, inner)]
-    return points
+    rx1, rx2, ry1, ry2 = region
+    xs = sorted({rx1, rx2, *(x for x1, x2, _, _ in holes for x in (x1, x2) if rx1 < x < rx2)})
+    ys = sorted({ry1, ry2, *(y for _, _, y1, y2 in holes for y in (y1, y2) if ry1 < y < ry2)})
+    rectangles = []
+    open_strips = {}
+    for xa, xb in zip(xs, xs[1:]):
+        xm = 0.5 * (xa + xb)
+        strips = []
+        for ya, yb in zip(ys, ys[1:]):
+            ym = 0.5 * (ya + yb)
+            if any(x1 <= xm <= x2 and y1 <= ym <= y2 for x1, x2, y1, y2 in holes):
+                continue
+            if strips and abs(strips[-1][1] - ya) < 1e-9:
+                strips[-1] = (strips[-1][0], yb)
+            else:
+                strips.append((ya, yb))
+        # Strips of the same width as on the previous cut go on, the others are closed
+        next_strips = {}
+        for strip in strips:
+            next_strips[strip] = open_strips.pop(strip, xa)
+        rectangles += [(x_start, xa, ya, yb) for (ya, yb), x_start in open_strips.items()]
+        open_strips = next_strips
+    rectangles += [(x_start, rx2, ya, yb) for (ya, yb), x_start in open_strips.items()]
+    return rectangles
 
 
 class FloorPlate(Part):

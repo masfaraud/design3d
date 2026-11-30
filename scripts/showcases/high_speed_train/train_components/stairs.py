@@ -1,18 +1,21 @@
 """
 Staircase of a double-deck trailer, at its door end: the steps of the doors, and an L-shaped staircase from the door
-threshold up to the upper floor, housed in the rise of the body over the bogie.
+threshold up to the platform of the gangway, housed in the rise of the body over the bogie.
 
 The design goes in four steps:
 
 1. The steps of the doors: from the door threshold, a landing against the side wall over the sole bar, then steps of
    equal rises down to the vestibule floor, towards the axis of the body.
-2. The steps of the flight, from the threshold landing to the upper floor: the number of risers comes from the height
-   to climb and the maximum rise, the going from the Blondel rule (2 risers + 1 going close to the length of a pace).
+2. The steps of the flight, from the threshold landing to the platform of the gangway, lowered under the upper floor:
+   the number of risers comes from the height to climb and the maximum rise, the going from the Blondel rule (2
+   risers + 1 going close to the length of a pace).
 3. The L-shaped staircase, on the steps: on the side of the staircase, the threshold landing is extended towards the
    end of the car as the first step of the staircase, the lower steps of the door along it to reach the flight. The
    passenger climbs the door steps towards the side wall, turns on the landing and climbs the flight along the side
-   wall, over the swan neck of the end underframe, up to the upper floor over the bogie. Two stringers carry the
-   treads, standing on the landing, on a post on the end underframe and on the edge of the upper floor.
+   wall, over the swan neck of the end underframe, and its last steps, winders, turn towards the axis of the body,
+   onto the platform of the gangway next to the end wall, as in the TGV Duplex: there is no landing at the top. The
+   turn moves away from the end wall only when the flight would come too close to the swan neck. Two stringers carry
+   the straight treads, standing on the landing, on a post on the end underframe and on the winders.
 4. The information for the upper floor: the stairwell, the opening the floor must leave over the flight for the
    headroom, and the casing over the landing, whose bottom keeps the headroom over the landing. Through the
    stairwell, the headroom is kept under the roof, lower against the side walls where its sides slope. The steps of
@@ -34,7 +37,7 @@ import design3d as d3d
 
 from .architecture import DesignIssue, DetailLevel, SystemAllocation, SystemDesign
 from .base import Box, SubAssembly
-from .carbody import GLASS, GLASS_ALPHA, SideViewPlate, polygon
+from .carbody import GLASS, GLASS_ALPHA, FloorPlate, SideViewPlate, polygon, polygon_area
 
 STEEL = (0.5, 0.5, 0.52)
 TREAD = (0.32, 0.33, 0.36)
@@ -62,9 +65,11 @@ class StairParameters:
     headroom: float = 1.9
     # Clearance kept between the stringers and the end underframe
     underframe_clearance: float = 0.03
-    # Depth of the landing at the top of the flight, on the upper floor towards the end wall: at least the width of
-    # the flight, to turn towards the gangway or the upper deck
-    top_landing: float = 1.0
+    # Distance of the walking line from the inner edge of the winders, where their going is measured
+    walking_line: float = 0.4
+    # Shortest space between the end wall and the quarter turn usable as a landing: a shorter one is taken by the
+    # winders, which go on up to the end wall
+    min_turn_landing: float = 0.4
     # Length of the threshold landing kept between the foot of the flight and the door opening
     foot_clearance: float = 0.1
     # Tolerance on the position of the doors asked by the staircase
@@ -95,7 +100,10 @@ class StairLayout:
 
     :param upper_floor_bottom: height of the bottom of the structure of the upper floor, where the partition along
         the flight ends.
-    :param end_wall: X of the inner face of the end wall, where the landing at the top of the flight ends.
+    :param platform_floor: height of the platform of the gangway at the end wall, where the flight arrives: lowered
+        under the upper floor, a ramp or steps in the central corridor going on up to it.
+    :param platform_end: X up to which the floor beside the inner edge of the flight is at the platform level.
+    :param end_wall: X of the inner face of the end wall, where the quarter turn at the top of the flight ends.
     :param underframe_top: (x, z) points of the top of the end underframe, from the end wall to the vestibule: the
         flat part over the bogie, then the swan neck going down.
     :param side_half_width: distance from the axis of the body to the inner face of the side walls.
@@ -110,6 +118,8 @@ class StairLayout:
     upper_floor: float
     upper_floor_underside: float
     upper_floor_bottom: float
+    platform_floor: float
+    platform_end: float
     end_wall: float
     vestibule_end: float
     underframe_top: list[tuple[float, float]]
@@ -246,7 +256,8 @@ class Staircase(SystemDesign, SubAssembly):
 
     @property
     def height(self) -> float:
-        return self.layout.upper_floor - self.layout.door_threshold
+        """Height climbed by the flight, from the door threshold to the platform of the gangway."""
+        return self.layout.platform_floor - self.layout.door_threshold
 
     @property
     def number_risers(self) -> int:
@@ -264,22 +275,109 @@ class Staircase(SystemDesign, SubAssembly):
         """Height of the i-th tread of the flight, the threshold landing being the 0-th."""
         return self.layout.door_threshold + i * self.rise
 
-    # 3. L-shaped staircase
+    # 3. L-shaped staircase, ending with a quarter turn
 
     @property
-    def top_landing(self) -> float:
-        """Depth of the landing at the top of the flight, at least the width of the flight."""
-        return max(self.parameters.top_landing, self.parameters.width)
+    def number_winders(self) -> int:
+        """
+        Number of winders of the quarter turn at the top of the flight: their going on the walking line, a quarter
+        of a circle around the inner corner of the turn, is at least the going of the flight.
+        """
+        arc = 0.5 * math.pi * self.parameters.walking_line
+        return max(1, min(self.number_risers - 1, math.floor(arc / self.going + 1e-9)))
+
+    @property
+    def turn_offset(self) -> float:
+        """
+        Distance of the quarter turn from the end wall: none, unless the straight part of the flight would come too
+        close to the swan neck of the end underframe, then as little as needed, to the next centimetre. The platform
+        of the gangway goes on between the end wall and the turn.
+        """
+        start = self.layout.end_wall + self.parameters.width
+        if self.clearance_at(start) >= 0:
+            return 0.0
+        low, high = 0.0, 3.0
+        for _ in range(40):
+            middle = 0.5 * (low + high)
+            low, high = (low, middle) if self.clearance_at(start + middle) >= 0 else (middle, high)
+        return math.ceil(high / 0.01 - 1e-9) * 0.01
 
     @property
     def top_end(self) -> float:
-        """X of the last riser of the flight, reaching the upper floor at the edge of the top landing."""
-        return self.layout.end_wall + self.top_landing
+        """
+        X of the entry of the quarter turn at the top of the flight: a square of the width of the flight next to the
+        end wall, where the winders turn towards the axis of the body, up to the platform of the gangway.
+        """
+        return self.layout.end_wall + self.turn_offset + self.parameters.width
+
+    @property
+    def turn_depth(self) -> float:
+        """
+        Length along X of the quarter turn: the width of the flight, or up to the end wall when the space left between
+        the end wall and the turn is too short to be used as a landing.
+        """
+        width = self.parameters.width
+        if self.turn_offset < self.parameters.min_turn_landing:
+            return width + self.turn_offset
+        return width
+
+    @property
+    def straight_treads(self) -> int:
+        """Number of treads of the straight part of the flight, before the winders."""
+        return self.number_risers - 1 - self.number_winders
 
     @property
     def foot_x(self) -> float:
-        """X of the first riser of the flight, on the threshold landing: the last riser reaches the upper floor."""
-        return self.top_end + (self.number_risers - 1) * self.going
+        """X of the first riser of the flight, on the threshold landing: the straight treads lead to the turn."""
+        return self.top_end + self.straight_treads * self.going
+
+    def clearance_at(self, top_end: float) -> float:
+        """
+        Smallest clearance between the stringers of the straight part of the flight and the top of the end underframe,
+        beyond the required one, the turn starting at a position.
+        """
+        foot = top_end + self.straight_treads * self.going
+        samples = [top_end + (foot - top_end) * i / 40 for i in range(41)]
+        clearances = [self.flight_bottom(x, foot) - interpolate_line(self.layout.underframe_top, x) for x in samples]
+        return min(clearances) - self.parameters.underframe_clearance
+
+    def winder_outlines(self) -> list[list[tuple[float, float]]]:
+        """
+        Outlines in top view of the winders, counterclockwise, from the first one: sectors of the turn around its inner
+        corner, at the entry of the turn and the edge of the flight, from the side of the flight to the side of the
+        exit towards the axis, of equal angles (equal goings on the walking line).
+        """
+        layout = self.layout
+        width, depth = self.parameters.width, self.turn_depth
+        inner = self.band_edges[0]
+        corner_x = self.top_end
+
+        def point(u, v):
+            return corner_x - u, layout.side * (inner + v)
+
+        def ray(angle):
+            # From the inner corner, angle 0 along the entry of the turn, 90 degrees along its exit, up to the outer
+            # edges of the turn
+            u, v = math.sin(angle), math.cos(angle)
+            scale = min(depth / u if u > 1e-12 else math.inf, width / v if v > 1e-12 else math.inf)
+            return u * scale, v * scale
+
+        outer_corner = math.atan2(depth, width)
+        outlines = []
+        number = self.number_winders
+        for k in range(number):
+            angle1, angle2 = 0.5 * math.pi * k / number, 0.5 * math.pi * (k + 1) / number
+            points = [(0.0, 0.0), ray(angle1)]
+            if angle1 < outer_corner < angle2:
+                points.append((depth, width))
+            points.append(ray(angle2))
+            outline = [point(u, v) for u, v in points]
+            outlines.append(outline if polygon_area(outline) > 0 else outline[::-1])
+        return outlines
+
+    def exit_strip(self) -> tuple[float, float, float]:
+        """(x1, x2, distance to the axis) of the exit of the quarter turn towards the axis, onto the platform."""
+        return self.top_end - self.turn_depth, self.top_end, self.band_edges[0]
 
     @property
     def door_start(self) -> float:
@@ -332,16 +430,14 @@ class Staircase(SystemDesign, SubAssembly):
         inner, outer = self.band_edges
         return min(side * inner, side * outer), max(side * inner, side * outer)
 
-    def flight_bottom(self, x: float) -> float:
+    def flight_bottom(self, x: float, foot: float = None) -> float:
         """Height of the bottom edge of the stringers at a position: the line of the nosings, lowered."""
-        return self.nosing(1) + (self.foot_x - x) * self.rise / self.going - self.parameters.stringer_depth
+        foot = self.foot_x if foot is None else foot
+        return self.nosing(1) + (foot - x) * self.rise / self.going - self.parameters.stringer_depth
 
     def flight_clearance(self) -> float:
         """Smallest clearance between the stringers and the top of the end underframe."""
-        start, end = self.top_end, self.foot_x
-        samples = [start + (end - start) * i / 40 for i in range(41)]
-        clearances = [self.flight_bottom(x) - interpolate_line(self.layout.underframe_top, x) for x in samples]
-        return min(clearances) - self.parameters.underframe_clearance
+        return self.clearance_at(self.top_end)
 
     def roof_headroom(self) -> float:
         """Headroom under the roof above the highest tread, along the walking line, beyond the one required."""
@@ -352,8 +448,8 @@ class Staircase(SystemDesign, SubAssembly):
 
     def stairwell(self) -> list[tuple[float, float]]:
         """
-        Opening the upper floor must leave over the flight, in top view, from the side wall: from the top of the
-        flight to the first tread whose nosing is closer to the underside of the floor than the headroom.
+        Opening the upper floor must leave over the flight, in top view, from the side wall: over the quarter turn,
+        then to the first tread whose nosing is closer to the underside of the floor than the headroom.
         """
         layout = self.layout
         end = self.top_end
@@ -362,18 +458,31 @@ class Staircase(SystemDesign, SubAssembly):
                 end = self.foot_x - (i - 1) * self.going
                 break
         side, inner, wall = layout.side, self.band_edges[0], layout.side_half_width
-        return [(self.top_end, side * inner), (end, side * inner), (end, side * wall), (self.top_end, side * wall)]
+        start = self.top_end - self.turn_depth
+        return [(start, side * inner), (end, side * inner), (end, side * wall), (start, side * wall)]
 
-    def landing_casing(self) -> tuple[list[tuple[float, float]], float]:
+    @property
+    def landing_casing_start(self) -> float:
+        """
+        X where the casing over the threshold landing starts over the width of the flight: beyond the foot of the
+        flight by a going, where the line of the nosings going down onto the landing, raised by the headroom, meets
+        the bottom of the casing, and by the head margin, the head of a passenger going down being ahead of the feet.
+        In front of it, the stairwell goes on up to the roof.
+        """
+        start = self.foot_x + self.going + self.parameters.head_margin
+        return math.ceil(start / 0.01 - 1e-9) * 0.01
+
+    def landing_casing(self) -> tuple[list[tuple[float, float]], float, float]:
         """
         Outline in top view of the casing the upper floor must have over the threshold landing, from the side wall,
-        and the lowest height of its bottom, for the headroom over the landing.
+        the lowest height of its bottom, for the headroom over the landing, and the X where it starts over the width
+        of the flight.
         """
         layout = self.layout
         side, inner, wall = layout.side, self.landing_cover_edge, layout.side_half_width
         x1, x2 = self.foot_x, self.entrance_range[1]
         outline = [(x1, side * inner), (x2, side * inner), (x2, side * wall), (x1, side * wall)]
-        return outline, layout.door_threshold + self.parameters.headroom
+        return outline, layout.door_threshold + self.parameters.headroom, self.landing_casing_start
 
     @property
     def upper_passage(self) -> float:
@@ -388,7 +497,7 @@ class Staircase(SystemDesign, SubAssembly):
         side = layout.side
         y1, y2 = side * self.lowest_step_edge(True), side * layout.side_half_width
         return (
-            (self.top_end, min(y1, y2), layout.vestibule_floor),
+            (layout.end_wall, min(y1, y2), layout.vestibule_floor),
             (max(self.entrance_range[1], layout.vestibule_end), max(y1, y2), layout.upper_floor),
         )
 
@@ -450,20 +559,23 @@ class Staircase(SystemDesign, SubAssembly):
             f" {self.entrance_rise * 1000:.0f} mm, going {self.parameters.entrance_going * 1000:.0f} mm, vestibule"
             f" {self.vestibule_passage * 1000:.0f} mm wide between them",
             f"L-shaped staircase: the steps of the {side}-hand door, the threshold landing extended over"
-            f" {landing_length * 1000:.0f} mm, then a flight of {self.number_risers} risers of"
+            f" {landing_length * 1000:.0f} mm, then a flight of {self.number_risers} risers, the last"
+            f" {self.number_winders} treads winders turning towards the platform of the gangway, risers of"
             f" {self.rise * 1000:.0f} mm, going {self.going * 1000:.0f} mm, Blondel"
             f" {(2 * self.rise + self.going) * 1000:.0f} mm, {self.wall_gap * 1000:.0f} mm from the side wall for the"
             " headroom under the sloping roof",
             f"Clearance to the end underframe {self.flight_clearance() * 1000:.0f} mm, headroom under the roof beyond"
             f" the {self.parameters.headroom * 1000:.0f} mm required: {round(self.roof_headroom() * 1000)} mm",
-            f"Landing of {self.top_landing * 1000:.0f} mm at the top, from the end wall, foot of the flight at"
-            f" {self.foot_x * 1000:.0f} mm, doors from {self.layout.door_range[0] * 1000:.0f} mm",
+            f"Quarter turn {self.turn_depth * 1000:.0f} mm long, landing of"
+            f" {round((self.top_end - self.turn_depth - self.layout.end_wall) * 1000)} mm between it and the end wall,"
+            f" foot of the flight at {self.foot_x * 1000:.0f} mm, doors from {self.layout.door_range[0] * 1000:.0f} mm",
             f"Upper floor: stairwell {[(round(x, 3), round(y, 3)) for x, y in self.stairwell()]}, casing over the"
             f" landing from {self.landing_casing()[1] * 1000:.0f} mm high, its edge"
             f" {self.landing_cover_edge * 1000:.0f} mm from the axis, passage of {self.upper_passage * 1000:.0f} mm"
             " beside it",
-            f"Guard rail of {self.parameters.guard_height * 1000:.0f} mm around the stairwell, partition along the"
-            f" flight from the end wall to the threshold landing, up to the upper floor",
+            f"Guard rail of {self.parameters.guard_height * 1000:.0f} mm along the stairwell, partition along the"
+            f" flight from the turn to the threshold landing, up to the upper floor, casing over the landing from"
+            f" {self.landing_casing_start * 1000:.0f} mm over the flight, closed by partitions up to the roof",
             f"Door steps under the casings: {self.covered_steps} levels, head margin beyond the"
             f" {self.parameters.head_margin * 1000:.0f} mm required: {round(self.head_margin(True) * 1000)} mm on the"
             f" side of the staircase, {round(self.head_margin(False) * 1000)} mm on the other side",
@@ -535,34 +647,33 @@ class Staircase(SystemDesign, SubAssembly):
 
     def guard_rail(self) -> list:
         """
-        Guard rail around the stairwell on the upper floor, open at the top of the flight: along its inner edge on the
-        floor, and across its end over the foot of the flight, above the headroom of the first tread. Posts and a
-        handrail, glazed between them.
+        Guard rail along the inner edge of the stairwell on the upper floor, from the top of the flight to its foot, at
+        the platform level then at the upper floor level. Posts and a handrail, glazed between them. Beyond the foot of
+        the flight, partitions up to the roof on the casing over the landing close the stairwell (see the carbody).
         """
         parameters = self.parameters
         layout = self.layout
-        side, inner, wall = layout.side, self.band_edges[0], layout.side_half_width
-        floor, top = layout.upper_floor, layout.upper_floor + parameters.guard_height
+        side, inner = layout.side, self.band_edges[0]
         start, end = self.top_end, self.foot_x
         post, rail = 0.04, 0.05
-        parts = [
-            side_box(start, end, side, inner - post, inner, top - rail, top, STEEL, "Guard rail handrail"),
-            side_box(
-                start, end, side, inner - 0.025, inner - 0.015, floor + 0.1, top - rail, GLASS, "Guard rail glazing"
-            ),
-            side_box(end - post, end, side, inner, wall, top - rail, top, STEEL, "Guard rail handrail"),
-        ]
-        end_bottom = self.nosing(1) + parameters.headroom
-        parts.append(
-            side_box(end - 0.025, end - 0.015, side, inner, wall, end_bottom, top - rail, GLASS, "Guard rail glazing")
-        )
-        number = max(1, math.ceil((end - start) / parameters.guard_post_spacing - 1e-9))
-        for i in range(number + 1):
-            x = start + (end - start - post) * i / number
-            parts.append(side_box(x, x + post, side, inner - post, inner, floor, top - rail, STEEL, "Guard rail post"))
-        parts.append(
-            side_box(end - post, end, side, wall - post, wall, end_bottom, top - rail, STEEL, "Guard rail post")
-        )
+        split = min(max(layout.platform_end, start), end)
+        parts = []
+        for x1, x2, floor in ((start, split, layout.platform_floor), (split, end, layout.upper_floor)):
+            if x2 - x1 < post:
+                continue
+            top = floor + parameters.guard_height
+            parts.append(side_box(x1, x2, side, inner - post, inner, top - rail, top, STEEL, "Guard rail handrail"))
+            parts.append(
+                side_box(
+                    x1, x2, side, inner - 0.025, inner - 0.015, floor + 0.1, top - rail, GLASS, "Guard rail glazing"
+                )
+            )
+            number = max(1, math.ceil((x2 - x1) / parameters.guard_post_spacing - 1e-9))
+            for i in range(number + 1):
+                x = x1 + (x2 - x1 - post) * i / number
+                parts.append(
+                    side_box(x, x + post, side, inner - post, inner, floor, top - rail, STEEL, "Guard rail post")
+                )
         for part, _ in parts:
             if part.color == GLASS:
                 part.alpha = GLASS_ALPHA
@@ -570,13 +681,13 @@ class Staircase(SystemDesign, SubAssembly):
 
     def partition(self) -> list:
         """
-        Partition along the inner side of the flight, beside its stringer, from the threshold landing to the end wall:
-        it closes the staircase and the space under it from the vestibule, from the vestibule floor or the end
-        underframe up to the structure of the upper floor.
+        Partition along the inner side of the flight, beside its stringer, from the threshold landing to the quarter
+        turn: it closes the staircase and the space under it from the vestibule, from the vestibule floor or the end
+        underframe up to the structure of the upper floor, or of the platform of the gangway.
         """
         parameters = self.parameters
         layout = self.layout
-        start, end = layout.end_wall, self.foot_x
+        start, end = self.top_end, self.foot_x
         floor = layout.vestibule_floor
         bottom = [(x, max(z, floor)) for x, z in sorted(layout.underframe_top) if start <= x <= end]
         if not bottom or bottom[0][0] > start:
@@ -586,7 +697,13 @@ class Staircase(SystemDesign, SubAssembly):
                 bottom.append((bottom[-1][0], floor))
             bottom.append((end, floor))
         top = layout.upper_floor_bottom
-        outline = [(start, top), (end, top)] + bottom[::-1]
+        lowered = top - (layout.upper_floor - layout.platform_floor)
+        if lowered < top - 1e-6 and start < layout.platform_end < end:
+            outline = [(start, lowered), (layout.platform_end, lowered), (layout.platform_end, top), (end, top)]
+        else:
+            level = lowered if layout.platform_end >= end else top
+            outline = [(start, level), (end, level)]
+        outline += bottom[::-1]
         plate = SideViewPlate(
             polygon(outline), [], parameters.partition_thickness, color=PARTITION, name="Stair partition"
         )
@@ -606,7 +723,7 @@ class Staircase(SystemDesign, SubAssembly):
         rise, going = self.rise, self.going
         foot, top_end = self.foot_x, self.top_end
         thickness, riser = parameters.tread_thickness, parameters.riser_thickness
-        for i in range(1, self.number_risers):
+        for i in range(1, self.straight_treads + 1):
             x_front = foot - (i - 1) * going
             top = self.nosing(i)
             children.append(
@@ -621,18 +738,29 @@ class Staircase(SystemDesign, SubAssembly):
                     d3d.OXYZ,
                 )
             )
+        # Winders of the quarter turn, drawn as blocks standing on the end underframe, and the last riser up to the
+        # platform of the gangway, at the exit of the turn
+        flat_top = max(z for _, z in layout.underframe_top)
+        for k, outline in enumerate(self.winder_outlines()):
+            top = self.nosing(self.straight_treads + 1 + k)
+            winder = FloorPlate(outline, top, top - flat_top, name="Winder")
+            winder.color = TREAD
+            children.append((winder, d3d.OXYZ))
+        x1, x2, inner = self.exit_strip()
         children.append(
-            (
-                Box(
-                    (top_end - riser, y1, layout.upper_floor - rise),
-                    (top_end, y2, layout.upper_floor - thickness),
-                    color=STEEL,
-                    name="Riser",
-                ),
-                d3d.OXYZ,
+            side_box(
+                x1,
+                x2,
+                layout.side,
+                inner - riser,
+                inner,
+                self.nosing(self.number_risers - 1),
+                layout.platform_floor - thickness,
+                STEEL,
+                "Riser",
             )
         )
-        # Stringers on both sides of the flight, from the threshold landing to the edge of the upper floor
+        # Stringers on both sides of the straight part of the flight, from the threshold landing to the turn
         slope = rise / going
         base = layout.door_threshold - thickness
         bottom_foot = self.flight_bottom(foot)
@@ -642,7 +770,7 @@ class Staircase(SystemDesign, SubAssembly):
                     (foot - (base - bottom_foot) / slope if bottom_foot < base else foot, base),
                     (foot, base),
                     (foot, self.nosing(1) + 0.05),
-                    (top_end, layout.upper_floor + 0.05),
+                    (top_end, self.nosing(self.straight_treads + 1) + 0.05),
                     (top_end, self.flight_bottom(top_end)),
                 ]
             ),
@@ -654,7 +782,6 @@ class Staircase(SystemDesign, SubAssembly):
         for y in (y1 - 0.5 * parameters.stringer_thickness, y2 + 0.5 * parameters.stringer_thickness):
             children.append((stringer, d3d.Frame3D(d3d.Point3D(0, y, 0), d3d.X3D, d3d.Y3D, d3d.Z3D)))
         # Post under the flight, standing on the flat top of the end underframe, at the end of the flat part
-        flat_top = max(z for _, z in layout.underframe_top)
         flat_end = max(x for x, z in layout.underframe_top if z == flat_top)
         post_x = max(top_end + 0.1, flat_end - 0.1)
         children.append(

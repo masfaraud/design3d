@@ -12,7 +12,8 @@ The design goes in two steps, as in a system architecture:
 
 The initial values of some architecture parameters are deliberately tight, to show the iterations: the trailer
 bogies need a higher carbody support, which leaves less space over the bogies for the air conditioning units, so the
-upper floor goes up, which pushes the gangway against the roof, so the gangway passage is lowered. In the power car,
+platforms of the gangways, lowered over the air conditioning as far as its sizing allows, go up again; the bogies
+turned in the smallest curve let the bodies go down closer to them. In the power car,
 the transformer needs a longer space between the bogies, which move apart, and the pan head of the lowered pantograph
 is wider than the recess of the roof, which widens.
 
@@ -29,7 +30,10 @@ the casing over the landing. The vestibule, a step under the door threshold, is 
 from the end of the car to the upper deck. The staircase sets the position of the doors.
 
 The air conditioning of each trailer, at its end without door, is sized by the heat balance of the trailer
-(train_components/comfort.py), which gives the volume of the unit to house.
+(train_components/comfort.py), which gives the volume of the unit to house: as flat as possible over the length of
+its space, it tells how far the platforms of the gangways can go down under the upper floor, which shortens the
+staircase. A ramp, or a few steps if the drop is too large for it, goes up from each platform to the upper floor in
+the central corridor, the sides of the end zones staying at the upper floor level.
 
 The model keeps the point of view of the integrator: the interior of the systems is not detailed when it does not
 matter for the assembly, and the passenger spaces are only volumes. The trailer carbodies are modeled from their
@@ -135,8 +139,7 @@ class TrailerParameters:
         Initial value deliberately long: the bogie turned in the smallest curve lets the body come closer.
     :param support_height: height of the carbody support on the bogies (top of the air springs). Initial value
         deliberately too low: the bogie design asks for more.
-    :param upper_floor: height of the upper floor, initial value deliberately at the limit of the space needed over
-        the bogies by the air conditioning units.
+    :param upper_floor: height of the upper floor, over the headroom of the lower deck and of the vestibule.
     """
 
     width: float = 2.904
@@ -151,7 +154,7 @@ class TrailerParameters:
     support_height: float = 1.06
     end_underframe_depth: float = 0.32
     lower_floor: float = 0.3
-    upper_floor: float = 2.32
+    upper_floor: float = 2.34
     upper_floor_depth: float = 0.15
     roof_depth: float = 0.1
     wall_depth: float = 0.06
@@ -180,6 +183,11 @@ class TrailerParameters:
     upper_window: tuple[float, float] = (0.5, 1.03)
     gangway_width: float = 1.0
     gangway_height: float = 1.78
+    # Lowering of the platforms at the ends on Jacobs bogies, where the gangways are, under the upper floor: set by
+    # the air conditioning under them. A ramp or steps in the central corridor, narrower than the gangway, go up to
+    # the upper floor
+    platform_drop: float = 0.0
+    platform_corridor_width: float = 0.8
     secondary_suspension_span: float = 2.0
     seats: int = 66
 
@@ -237,6 +245,11 @@ class PackageParameters:
     min_upper_passage_width: float = 0.8
     # Smallest curve radius, in depots, where the bogies pivot the most under the bodies
     min_curve_radius: float = 150.0
+    # Between the platforms of the gangways and the upper floor: a ramp up to its slope and length, else steps
+    max_ramp_slope: float = 0.08
+    max_ramp_length: float = 1.5
+    max_platform_risers: int = 3
+    platform_step_going: float = 0.3
     # Clearance kept along the track between a trailer bogie turned in the smallest curve and the body going down
     bogie_axial_clearance: float = 0.02
     # Clearance kept between the end walls of two trailers on a Jacobs bogie, on the inner side of the smallest curve
@@ -310,7 +323,7 @@ class TrainParameters:
     traction_technology: TractionTechnology = field(default_factory=TractionTechnology)
     catenary: CatenaryParameters = field(default_factory=CatenaryParameters)
     levels: DesignLevels = field(default_factory=DesignLevels)
-    max_iterations: int = 5
+    max_iterations: int = 8
 
 
 def yaw_angle(pivot_distance: float, curve_radius: float) -> float:
@@ -478,7 +491,26 @@ class Architecture:
             gangway_height=trailer.gangway_height,
             gangway_front=not end,
             gangway_rear=True,
+            platform_drop=trailer.platform_drop,
+            platform_corridor_width=trailer.platform_corridor_width,
+            **self.platform_transition(),
         )
+
+    def platform_transition(self) -> dict:
+        """
+        Way up from the platforms of the gangways to the upper floor, in the central corridor: a ramp when the drop is
+        small enough for its slope and length, else steps of equal risers, as few as the rise allows.
+        """
+        package = self.parameters.package
+        drop = self.parameters.trailer.platform_drop
+        if drop <= package.max_ramp_slope * package.max_ramp_length + 1e-9:
+            return {"platform_risers": 0, "platform_transition_length": drop / package.max_ramp_slope}
+        risers = math.ceil(drop / self.parameters.stairs.max_rise - 1e-9)
+        return {"platform_risers": risers, "platform_transition_length": (risers - 1) * package.platform_step_going}
+
+    def max_platform_drop(self) -> float:
+        """Largest lowering of the platforms of the gangways: as many steps as allowed, of the largest rise."""
+        return self.parameters.package.max_platform_risers * self.parameters.stairs.max_rise
 
     def power_car_layout(self) -> PowerCarLayout:
         power_car = self.parameters.power_car
@@ -637,13 +669,22 @@ class Architecture:
                 placement=frame_placement,
             )
 
-        # Technical spaces over the bogies, under the upper platforms: air conditioning, and battery in the greffon
+        # Technical spaces over the bogies, under the upper platforms: air conditioning, and battery in the greffon.
+        # Under the platform of the gangway of the intermediate trailers, the air conditioning tells how much the
+        # platform can go down
         bottom, top = intermediate.technical_space
         half_width = section.half_width - trailer.wall_depth - 0.05
         start = intermediate.body_front + 0.1
         stop = intermediate.end_zone_length - 0.2
+        platform_top = top - trailer.platform_drop
+        lowering_left = self.max_platform_drop() - trailer.platform_drop
         systems["HVAC unit"] = SystemAllocation(
-            Envelope("Technical space", (start, -half_width, bottom), (stop, half_width, top)),
+            Envelope("Technical space", (start, -half_width, bottom), (stop, half_width, platform_top)),
+            {
+                "Platform": Interface(
+                    "Platform", ("Carbody", "HVAC unit"), (0, 0, platform_top), {"lowering left": lowering_left}
+                )
+            },
             placement=frame(0.5 * (start + stop), 0, bottom),
         )
         # The end trailers have their door at the rear: their air conditioning goes to the greffon, behind the battery
@@ -703,20 +744,21 @@ class Architecture:
 
         # Gangway between two trailers, at the upper deck level
         gap = self.articulation_gap()
+        platform = intermediate.platform_floor
         passage = Interface(
             "Gangway passage",
             ("Carbody", "Gangway"),
-            (0, 0, trailer.upper_floor),
+            (0, 0, platform),
             {"width": trailer.gangway_width, "height": trailer.gangway_height, "length": gap},
         )
         systems["Gangway"] = SystemAllocation(
             Envelope(
                 "Gangway",
-                (-0.5 * gap, -0.8, trailer.upper_floor - 0.05),
+                (-0.5 * gap, -0.8, platform - 0.05),
                 (0.5 * gap, 0.8, trailer.roof_height - trailer.roof_depth),
             ),
             {"Gangway passage": passage},
-            placement=frame(0, 0, trailer.upper_floor),
+            placement=frame(0, 0, platform),
         )
 
         # Power car: transformer under the body between the bogies, cabinets in the machine room, pantograph
@@ -836,14 +878,38 @@ class Architecture:
             changes.append(f"trailer end zone {trailer.end_zone_length * 1000:.0f} -> {length * 1000:.0f} mm")
             trailer.end_zone_length = length
 
+        # Under the platforms of the gangways, the air conditioning sets their height: they go down to the top of the
+        # unit, to the centimetre below, or up when the unit needs more height, before the upper floor
+        platform_issues = [
+            issue
+            for issue in by_system.get("HVAC unit", [])
+            if issue.quantity == "height left above" or (issue.quantity == "zmax" and trailer.platform_drop > 0)
+        ]
+        excess = 0.0
+        if platform_issues:
+            issue = platform_issues[0]
+            if issue.quantity == "height left above":
+                drop = min(
+                    trailer.platform_drop + math.floor(issue.allocated / 0.01 + 1e-9) * 0.01, self.max_platform_drop()
+                )
+            else:
+                needed = round_up(issue.required - issue.allocated, 0.01)
+                drop = max(0.0, trailer.platform_drop - needed)
+                excess = needed - (trailer.platform_drop - drop)
+            changes.append(
+                f"platform of the gangways {trailer.platform_drop * 1000:.0f} -> {drop * 1000:.0f} mm under the upper"
+                " floor"
+            )
+            trailer.platform_drop = drop
+
         hvac_issues = [
             issue
             for name in ("HVAC unit", "End trailer HVAC unit")
             for issue in by_system.get(name, [])
-            if issue.quantity == "zmax"
+            if issue.quantity == "zmax" and not (name == "HVAC unit" and platform_issues)
         ]
-        if hvac_issues:
-            rise = round_up(max(issue.required - issue.allocated for issue in hvac_issues))
+        if hvac_issues or excess > 0:
+            rise = round_up(max([issue.required - issue.allocated for issue in hvac_issues] + [excess]))
             upper_headroom = trailer.roof_height - trailer.roof_depth - (trailer.upper_floor + rise)
             if upper_headroom >= parameters.package.min_upper_headroom:
                 changes.append(
@@ -964,8 +1030,6 @@ class Architecture:
                 package.articulation_clearance,
             )
         )
-        bottom, top = layout.technical_space
-        constraints.append(Constraint("Space over the bogies", top - bottom, parameters.hvac_technology.height))
         return constraints
 
 
@@ -1135,6 +1199,8 @@ def design_systems(allocation: Allocation, parameters: TrainParameters) -> dict:
         upper_floor=intermediate.upper_floor,
         upper_floor_underside=intermediate.lower_deck_ceiling,
         upper_floor_bottom=intermediate_carbody.upper_floor_bottom,
+        platform_floor=intermediate.platform_floor,
+        platform_end=intermediate.end_zone_length - intermediate.platform_transition_length,
         end_wall=local["end wall"],
         vestibule_end=local["vestibule end"],
         underframe_top=intermediate_carbody.underframe_top_line(),
@@ -1152,6 +1218,7 @@ def design_systems(allocation: Allocation, parameters: TrainParameters) -> dict:
     for name in ("Intermediate trailer carbody", "End trailer carbody"):
         designs[name].stairwell = staircase.stairwell()
         designs[name].landing_casing = staircase.landing_casing()
+        designs[name].stair_exit = staircase.exit_strip()
 
     # Air conditioning of each kind of trailer, sized by its heat balance on its carbody, at its end without door
     for name, carbody_name in (
@@ -1447,12 +1514,19 @@ class Trainset(SubAssembly):
         bogie = self.designs["Trailer bogie"]
         values = bogie.allocation.interfaces["Carbody support"].values
         clearance = bogie.axial_clearance(values["yaw"], values["body edge"])
+        hvac = self.designs["HVAC unit"]
+        envelope = hvac.allocation.envelope
         return [
             Constraint(
                 "Trailer bogie turned in the smallest curve, clearance to the body",
                 clearance,
                 values["axial clearance"],
-            )
+            ),
+            Constraint(
+                "Space over the bogies, under the platform of the gangway",
+                envelope.maximum[2] - envelope.minimum[2],
+                hvac.sizes[2],
+            ),
         ]
 
     def mass_constraints(self) -> list[Constraint]:

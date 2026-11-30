@@ -10,8 +10,9 @@ The cooling capacity balances, on a hot day with a full trailer:
 - the internal gains (lighting, equipment).
 
 The heating capacity balances, on a cold day with an empty trailer, the heat through the body and the fresh air.
-Technology ratios then give the volume and the mass of the unit to house, its section being set by the technical
-space. The figures are orders of magnitude for railway air conditioning (EN 14750), not a supplier's data.
+Technology ratios then give the volume and the mass of the unit to house: the unit takes the length of its
+technical space, as flat as its volume allows, down to the height of its components. The figures are orders of
+magnitude for railway air conditioning (EN 14750), not a supplier's data.
 """
 
 from dataclasses import dataclass
@@ -51,11 +52,15 @@ class HvacSpecification:
 
 @dataclass
 class HvacTechnology:
-    """Technology ratios of a compact air conditioning unit: volume and mass per kW of cooling, section of the unit."""
+    """
+    Technology ratios of a compact air conditioning unit: volume and mass per kW of cooling, width of the unit, its
+    usual height and the smallest one, set by its components (compressor, fans, air ducts).
+    """
 
     specific_volume: float = 0.09
     specific_mass: float = 30.0
     height: float = 0.77
+    min_height: float = 0.55
     width: float = 2.0
 
 
@@ -113,22 +118,29 @@ class HvacLoad:
         return specification.margin * (transmission + fresh_air)
 
     @property
-    def unit_sizes(self) -> tuple[float, float, float]:
-        """Length, width and height of the unit to house."""
+    def unit_volume(self) -> float:
+        """Volume of the unit to house, in m3."""
+        return self.technology.specific_volume * self.cooling_capacity / 1000
+
+    def unit_sizes(self, available_length: float) -> tuple[float, float, float]:
+        """
+        Length, width and height of the unit to house in a technical space: as flat as its volume allows over the
+        length of the space, between the smallest height and the usual one (beyond it, the unit is longer).
+        """
         technology = self.technology
-        volume = technology.specific_volume * self.cooling_capacity / 1000
-        return volume / (technology.width * technology.height), technology.width, technology.height
+        height = self.unit_volume / (technology.width * available_length)
+        height = min(technology.height, max(technology.min_height, height))
+        return self.unit_volume / (technology.width * height), technology.width, height
 
     @property
     def unit_mass(self) -> float:
         return self.technology.specific_mass * self.cooling_capacity / 1000
 
     def report(self) -> list[str]:
-        length, width, height = self.unit_sizes
         lines = [f"{name}: {load / 1000:.1f} kW" for name, load in self.cooling_loads.items()]
         lines += [
             f"Cooling capacity: {self.cooling_capacity / 1000:.1f} kW, heating capacity:"
             f" {self.heating_capacity / 1000:.1f} kW",
-            f"Unit to house: {length:.2f} x {width:.2f} x {height:.2f} m, {self.unit_mass:.0f} kg",
+            f"Unit to house: {self.unit_volume:.2f} m3, {self.unit_mass:.0f} kg",
         ]
         return lines

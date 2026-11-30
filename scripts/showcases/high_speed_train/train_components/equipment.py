@@ -65,11 +65,17 @@ class SizedSystem(SystemDesign, SubAssembly):
 
 class HvacUnit(SizedSystem):
     """
-    Air conditioning unit of a trailer, in the technical space over a bogie: its size and its mass come from the heat
-    balance of the trailer (see comfort.py). Its height includes the air ducts.
+    Air conditioning unit of a trailer, in the technical space over a bogie: its volume and its mass come from the
+    heat balance of the trailer (see comfort.py), it takes the length of the space, as flat as possible. Its height
+    includes the air ducts.
+
+    When the allocation has a "Platform" interface, the floor over the unit can be lowered: the unit reports the
+    height left above it, as long as the floor can go down.
     """
 
     color = (0.6, 0.65, 0.7)
+    # Height left above the unit beyond which the floor over it can go down
+    height_tolerance = 0.01
 
     def __init__(self, load, allocation, level, name="HVAC unit"):
         super().__init__(allocation, level, name)
@@ -77,10 +83,20 @@ class HvacUnit(SizedSystem):
 
     @property
     def sizes(self):
-        return self.load.unit_sizes
+        return self.load.unit_sizes(self.allocation.envelope.sizes[0])
 
     def mass(self):
         return self.load.unit_mass
+
+    def design_issues(self):
+        platform = self.allocation.interfaces.get("Platform")
+        if platform is None:
+            return []
+        envelope = self.allocation.envelope
+        margin = envelope.maximum[2] - (self.allocation.placement.origin.z + self.sizes[2])
+        if min(margin, platform.values["lowering left"]) > self.height_tolerance:
+            return [DesignIssue(self.system_name, platform.name, "height left above", 0.0, margin)]
+        return []
 
     def coarse_blocks(self):
         length, width, height = self.sizes

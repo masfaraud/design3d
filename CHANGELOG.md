@@ -47,15 +47,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   negotiation, headrooms, axle loads and reference figures are checked. In the smallest curve, the yaw of the bogies
   under the bodies sets how close the bodies go down behind the trailer bogies and the gap between the trailers.
   When an axle load exceeds its limit, the script proposes the carbody parts to redesign in detail to free some mass
-  budget. A summary electrical design of
-  the traction chain, from the traction needs, gives the dimensions and masses of the motors, converters, transformer
-  and auxiliary equipment that the power cars accommodate. The air conditioning unit of each trailer is sized by the
-  heat balance of the trailer. The trailers have steps down from a landing at the door threshold to the vestibule, and
-  an L-shaped staircase: the steps of a door, then its threshold landing extended to a flight in the rise of the body
-  over the bogie, along a side wall, as close to it as the headroom under the sloping roof allows, up to a landing on
-  the upper floor, with a glazed guard rail around the stairwell and a partition closing the flight from the
-  vestibule. The staircase sets the position of the doors, just beyond the foot of its flight. The staircase gives the
-  upper floor its stairwell and a casing over the landing, the upper floor is notched over the doors to keep the
+  budget. A summary electrical design of the traction chain, from the traction needs, gives the dimensions and masses
+  of the motors, converters, transformer and auxiliary equipment that the power cars accommodate. The air conditioning
+  unit of each trailer is sized by the heat balance of the trailer, as flat as its space allows: the platforms of the
+  gangways go down over it, with a ramp or a few steps up to the upper floor in the central corridor. The trailers
+  have steps down from a landing at the door threshold to the vestibule, and an L-shaped staircase: the steps of a
+  door, then its threshold landing extended to a flight in the rise of the body over the bogie, along a side wall, as
+  close to it as the headroom under the sloping roof allows, its last steps winders turning onto the platform of the
+  gangway, with a glazed guard rail around the stairwell and a partition closing the flight from the vestibule. The
+  staircase sets the position of the doors, just beyond the foot of its flight. The staircase gives the upper floor
+  its stairwell and a casing over the landing, starting further over the flight for the headroom going down, the
+  stairwell closed by partitions up to the roof in front of it, the upper floor is notched over the doors to keep the
   headroom of the passengers stepping in, under closed casings, the steps of the doors staying under these casings,
   the casing over the landing widened as far as the upper floor passage allows and the steps starting earlier for the
   rest
