@@ -34,7 +34,7 @@ from substation_components.clearances import InsulationLevel
 from substation_components.conductors import FlexibleConductor
 from substation_components.insulator import GALVANIZED_STEEL_COLOR, PostInsulatorDesign
 from substation_components.live_parts import EARTH, Capsule, check_clearances
-from substation_components.switchgear import box
+from substation_components.switchgear import bar, box
 
 CONCRETE_COLOR = (0.70, 0.69, 0.66)
 PHASE_ORDER = ("L1", "L2", "L3")
@@ -57,6 +57,7 @@ class OverheadLineRequirements:
     :param slack_tension: tension of the phases and of the earth wire in the slack span.
     :param swing_factor: factor k of the phase spacing (EN 50341-1, for swing angles of 40 to 55 degrees).
     :param shielding_angle: maximum angle from the vertical between the earth wire and the phases.
+    :param maximum_deviation: largest angle of the slack span from the axis of the line bay, which its gantry takes.
     """
 
     insulation_level: InsulationLevel
@@ -69,6 +70,7 @@ class OverheadLineRequirements:
     slack_tension: float = 2.0e3
     swing_factor: float = 0.65
     shielding_angle: float = math.radians(30.0)
+    maximum_deviation: float = math.radians(45.0)
 
     @property
     def hot_tension(self) -> float:
@@ -95,6 +97,8 @@ class TowerParameters:
     :param peak_margin: height of the earth wire over the height giving the shielding angle.
     :param head_width: width of the body over its tapered part.
     :param arm_height: height of the crossarms at the body.
+    :param string_hardware: length of the hardware of the tension strings (yoke plates, extension links, clamp),
+        between the insulator and the conductor.
     """
 
     arm_reach: float
@@ -102,6 +106,7 @@ class TowerParameters:
     peak_margin: float = 0.0
     head_width: float = 1.2
     arm_height: float = 0.8
+    string_hardware: float = 0.2
 
     @classmethod
     def initial(cls, requirements: OverheadLineRequirements, string_length: float) -> "TowerParameters":
@@ -133,9 +138,10 @@ class TowerMember:
 
 class TerminalTower:
     """
-    Square lattice terminal tower, its axis on the line at a position along x.
+    Square lattice terminal tower, built in its own frame: the origin at the foot of its axis, x along the line (the
+    bisector of the slack span and of the next span), y along the crossarms, z upwards.
 
-    :param position: abscissa of the axis of the tower.
+    :param frame: frame of the tower.
     :param lower_arm_height: height of the lower crossarms, where the phases L1 and L3 are anchored.
     :param parameters: architecture parameters.
     :param shielding_angle: maximum angle between the earth wire and the phases, from the vertical.
@@ -145,8 +151,10 @@ class TerminalTower:
     brace_radius = 0.035
     panel_height = 3.0
 
-    def __init__(self, position: float, lower_arm_height: float, parameters: TowerParameters, shielding_angle: float):
-        self.position = position
+    def __init__(
+        self, frame: d3d.Frame3D, lower_arm_height: float, parameters: TowerParameters, shielding_angle: float
+    ):
+        self.frame = frame
         self.parameters = parameters
         self.lower_arm_height = lower_arm_height
         self.upper_arm_height = lower_arm_height + parameters.level_spacing
@@ -166,9 +174,13 @@ class TerminalTower:
             return self.parameters.head_width
         return self.base_width + (self.parameters.head_width - self.base_width) * z / self.head_bottom
 
+    def point(self, x: float, y: float, z: float) -> d3d.Point3D:
+        """Point of the frame of the tower, in the frame where the tower is placed."""
+        return self.frame.local_to_global_coordinates(d3d.Point3D(x, y, z))
+
     def corners(self, z: float) -> list[d3d.Point3D]:
         half = 0.5 * self.width(z)
-        return [d3d.Point3D(self.position + sx * half, sy * half, z) for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+        return [self.point(sx * half, sy * half, z) for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
 
     @property
     def levels(self) -> list[float]:
@@ -184,20 +196,23 @@ class TerminalTower:
         )
         return sorted(set(round(level, 6) for level in levels))
 
-    def arm_tip(self, side: float, z: float) -> d3d.Point3D:
-        return d3d.Point3D(self.position, side * self.parameters.arm_reach, z)
+    def arm_tips(self) -> dict[str, tuple[float, float]]:
+        """Side (along y of the tower) and height of the crossarm tips: L1 under L2 on the -y side, L3 on +y."""
+        return {
+            "L1": (-1.0, self.lower_arm_height),
+            "L2": (-1.0, self.upper_arm_height),
+            "L3": (1.0, self.lower_arm_height),
+        }
 
     def attachments(self) -> dict[str, d3d.Point3D]:
-        """Tips of the crossarms where the phases are anchored: L1 under L2 on the -y side, L3 on the +y side."""
+        """Tips of the crossarms where the phases are anchored."""
         return {
-            "L1": self.arm_tip(-1.0, self.lower_arm_height),
-            "L2": self.arm_tip(-1.0, self.upper_arm_height),
-            "L3": self.arm_tip(1.0, self.lower_arm_height),
+            phase: self.point(0.0, side * self.parameters.arm_reach, z) for phase, (side, z) in self.arm_tips().items()
         }
 
     @property
     def earth_wire_clamp(self) -> d3d.Point3D:
-        return d3d.Point3D(self.position, 0.0, self.peak_height)
+        return self.point(0.0, 0.0, self.peak_height)
 
     def _members(self) -> list[TowerMember]:
         members = []
@@ -225,15 +240,16 @@ class TerminalTower:
                     )
                 )
         # Crossarms: pyramids from the corners of a face of the body to the tip
-        for phase, tip in self.attachments().items():
-            side = 1.0 if tip.y > 0 else -1.0
-            for z in (tip.z, tip.z + self.parameters.arm_height):
+        attachments = self.attachments()
+        for phase, (side, tip_height) in self.arm_tips().items():
+            tip = attachments[phase]
+            for z in (tip_height, tip_height + self.parameters.arm_height):
                 half = 0.5 * self.width(z)
                 for sx in (-1.0, 1.0):
                     members.append(
                         TowerMember(
-                            f"Crossarm {phase} {'upper' if z > tip.z else 'lower'} {'back' if sx < 0 else 'front'}",
-                            d3d.Point3D(self.position + sx * half, side * half, z),
+                            f"Crossarm {phase} {'upper' if z > tip_height else 'lower'} {'back' if sx < 0 else 'front'}",
+                            self.point(sx * half, side * half, z),
                             tip,
                             self.brace_radius,
                         )
@@ -244,11 +260,12 @@ class TerminalTower:
         return members
 
     def foundations(self) -> list:
+        """Foundation blocks under the legs, in the frame of the tower."""
         half = 0.5 * self.base_width
         return [
             box(
-                self.position + sx * half - 0.5,
-                self.position + sx * half + 0.5,
+                sx * half - 0.5,
+                sx * half + 0.5,
                 sy * half - 0.5,
                 sy * half + 0.5,
                 0.0,
@@ -260,8 +277,10 @@ class TerminalTower:
         ]
 
     def to_design3d(self) -> Assembly:
-        components = [member.to_design3d() for member in self.members] + self.foundations()
-        return Assembly(components, [d3d.OXYZ] * len(components), name="Terminal tower")
+        foundations = self.foundations()
+        components = [member.to_design3d() for member in self.members] + foundations
+        positions = [d3d.OXYZ] * len(self.members) + [self.frame] * len(foundations)
+        return Assembly(components, positions, name="Terminal tower")
 
 
 class OverheadLineTermination:
@@ -271,6 +290,10 @@ class OverheadLineTermination:
     :param requirements: requirements of the line.
     :param bay: line bay where the line is anchored on the gantry.
     :param insulator: insulator of the tension strings.
+    :param tower_position: foot of the terminal tower in the frame of the bay, at its real place when the line is
+        known. By default, on the axis of the bay, beyond the gantry by the slack span of the requirements.
+    :param line_direction: horizontal direction in which the line goes away from the tower, in the frame of the bay.
+        By default, along the axis of the bay.
     :param maximum_iterations: maximum number of iterations.
     """
 
@@ -281,11 +304,31 @@ class OverheadLineTermination:
         requirements: OverheadLineRequirements,
         bay: LineBay,
         insulator: PostInsulatorDesign,
+        tower_position: d3d.Point3D = None,
+        line_direction: d3d.Vector3D = None,
         maximum_iterations: int = 30,
     ):
         self.requirements = requirements
         self.bay = bay
         self.insulator = insulator
+        gantry = d3d.Point3D(bay.gantry_position, 0.0, 0.0)
+        if tower_position is None:
+            tower_position = gantry + d3d.Vector3D(requirements.slack_span, 0.0, 0.0)
+        self.tower_position = tower_position
+        self.line_direction = (d3d.X3D if line_direction is None else line_direction).unit_vector()
+        slack_direction = (self.tower_position - gantry).unit_vector()
+        self.slack_span_length = (self.tower_position - gantry).norm()
+        self.deviation = math.atan2(abs(slack_direction.y), slack_direction.x)
+        # The tower faces the bisector of its two spans, its crossarms across it
+        bisector = slack_direction + self.line_direction
+        bisector = bisector.unit_vector() if bisector.norm() > 1e-6 else slack_direction
+        crossarms = d3d.Z3D.cross(bisector)
+        self.tower_frame = d3d.Frame3D(self.tower_position, bisector, crossarms, d3d.Z3D)
+        # The phases keep their order across the bay: the crossarms of the -y side of the tower take L1 and L2 when
+        # they are on the side of L1 in the bay, else L3 and L2
+        self.phase_of_tip = (
+            {"L1": "L1", "L2": "L2", "L3": "L3"} if crossarms.y >= 0.0 else {"L1": "L3", "L2": "L2", "L3": "L1"}
+        )
         self.parameters = TowerParameters.initial(requirements, insulator.height)
         self.iterations = []
         for _ in range(maximum_iterations):
@@ -299,7 +342,25 @@ class OverheadLineTermination:
             self.iterations.append(summary)
             if not violations:
                 return
-        raise ValueError(f"Overhead line: no tower found in {maximum_iterations} iterations")
+        raise ValueError(
+            f"Overhead line: no tower found in {maximum_iterations} iterations, the last ones: "
+            + "; ".join(self.iterations[-3:])
+        )
+
+    # Largest sag of the slack span, as a fraction of its length
+    maximum_slack_sag_ratio = 0.03
+
+    @property
+    def slack_tension(self) -> float:
+        """
+        Tension of the slack span: the low tension of the requirements, which spares the gantry, raised for a long
+        slack span so that its sag stays under 3 % of its length, w L / (8 x 0.03).
+        """
+        conductor = self.requirements.conductor
+        return max(
+            self.requirements.slack_tension,
+            conductor.weight_per_length * self.slack_span_length / (8.0 * self.maximum_slack_sag_ratio),
+        )
 
     @property
     def jumper_sag(self) -> float:
@@ -310,21 +371,29 @@ class OverheadLineTermination:
         requirements = self.requirements
         conductor = requirements.conductor
         lower_arm_height = requirements.ground_clearance + requirements.span_sag
-        position = self.bay.gantry_position + requirements.slack_span
-        self.tower = TerminalTower(position, lower_arm_height, self.parameters, requirements.shielding_angle)
-        string_length = self.insulator.height
+        self.tower = TerminalTower(self.tower_frame, lower_arm_height, self.parameters, requirements.shielding_angle)
+        string_length = self.insulator.height + self.parameters.string_hardware
         conductors, insulators = [], []
+        self.string_hardware = []
         self.slack_sags = {}
-        for phase, tip in self.tower.attachments().items():
-            # Tension strings on both sides of the tip, the jumper passing under the tip
-            slack_clamp = tip - d3d.Vector3D(string_length, 0.0, 0.0)
-            line_clamp = tip + d3d.Vector3D(string_length, 0.0, 0.0)
-            for side, direction in (("substation", -1.0), ("line", 1.0)):
-                insulators.append(
-                    InsulatorPlacement(f"Tower {side} string {phase}", self.insulator, tip, direction * d3d.X3D)
-                )
+        for tip_name, tip in self.tower.attachments().items():
+            phase = self.phase_of_tip[tip_name]
             gantry_clamp = self.bay.line_clamps[phase]
-            sag = conductor.sag((slack_clamp - gantry_clamp).norm(), requirements.slack_tension)
+            # Tension strings on both sides of the tip, towards the gantry and along the line, the jumper passing
+            # under the tip
+            towards_gantry = d3d.Vector3D(gantry_clamp.x - tip.x, gantry_clamp.y - tip.y, 0.0).unit_vector()
+            slack_clamp = tip + towards_gantry * string_length
+            line_clamp = tip + self.line_direction * string_length
+            for side, direction in (("substation", towards_gantry), ("line", self.line_direction)):
+                insulators.append(InsulatorPlacement(f"Tower {side} string {phase}", self.insulator, tip, direction))
+                self.string_hardware.append(
+                    (
+                        f"Tower {side} string hardware {phase}",
+                        tip + direction * self.insulator.height,
+                        tip + direction * string_length,
+                    )
+                )
+            sag = conductor.sag((slack_clamp - gantry_clamp).norm(), self.slack_tension)
             self.slack_sags[phase] = sag
             conductors.append(
                 Conductor(
@@ -339,7 +408,7 @@ class OverheadLineTermination:
                 Conductor(
                     f"Jumper {phase}",
                     phase,
-                    sagged_points(slack_clamp, line_clamp, self.jumper_sag, 6),
+                    self._jumper_points(tip, slack_clamp, line_clamp),
                     conductor.radius,
                     "jumper",
                 )
@@ -364,10 +433,27 @@ class OverheadLineTermination:
             sagged_points(
                 gantry_peak,
                 tower_peak,
-                earth_wire.sag((tower_peak - gantry_peak).norm(), requirements.slack_tension),
+                earth_wire.sag((tower_peak - gantry_peak).norm(), self.slack_tension),
             ),
             self._span_points(tower_peak, 0.8 * requirements.span_sag),
         ]
+
+    def _jumper_points(
+        self, tip: d3d.Point3D, start: d3d.Point3D, end: d3d.Point3D, number_segments: int = 8
+    ) -> list[d3d.Point3D]:
+        """
+        Jumper from the string of the slack span to the string of the line, a quadratic curve passing under the tip
+        of the crossarm by the jumper sag, and outside it by the same distance: when the line turns at the tower, the
+        chord between the strings would pass on the side of the body of the tower.
+        """
+        outwards = d3d.Vector3D(tip.x - self.tower_position.x, tip.y - self.tower_position.y, 0.0).unit_vector()
+        middle = tip + outwards * self.jumper_sag - d3d.Vector3D(0.0, 0.0, self.jumper_sag)
+        control = middle * 2.0 - (start + end) * 0.5
+        points = []
+        for index in range(number_segments + 1):
+            t = index / number_segments
+            points.append(start * (1.0 - t) ** 2 + control * (2.0 * t * (1.0 - t)) + end * t**2)
+        return points
 
     def _span_points(self, start: d3d.Point3D, sag: float, number_segments: int = 6) -> list[d3d.Point3D]:
         """Points of the beginning of a regular span of the line, on its parabola between towers at the same height."""
@@ -375,7 +461,9 @@ class OverheadLineTermination:
         points = []
         for index in range(number_segments + 1):
             x = index * self.next_span_length / number_segments
-            points.append(start + d3d.Vector3D(x, 0.0, -4.0 * sag * x / span * (1.0 - x / span)))
+            points.append(
+                start + self.line_direction * x - d3d.Vector3D(0.0, 0.0, 4.0 * sag * x / span * (1.0 - x / span))
+            )
         return points
 
     def parts(self) -> list[Capsule]:
@@ -404,6 +492,9 @@ class OverheadLineTermination:
             other_kind = violation.part2.kind
             if other_kind == "tower":
                 changes["arm_reach"] = 0.1
+                # A longer string moves the jumper away from the crossarm when the line turns at the tower
+                if violation.part1.kind == "jumper":
+                    changes["string_hardware"] = 0.1
             elif other_kind == "earth wire":
                 changes["peak_margin"] = 0.2
             elif violation.part2.is_live:
@@ -457,6 +548,14 @@ class OverheadLineTermination:
             Constraint(
                 "Next span lowest modelled point over the ground", lowest_phase, minimum=requirements.ground_clearance
             ),
+            Constraint(
+                "Slack span deviation from the axis of the bay",
+                self.deviation,
+                maximum=requirements.maximum_deviation,
+                unit="deg",
+                scale=180.0 / math.pi,
+                decimals=1,
+            ),
         ]
 
     def report(self) -> list[str]:
@@ -469,14 +568,18 @@ class OverheadLineTermination:
             f"{requirements.phase_spacing:.2f} m",
             f"terminal tower {tower.peak_height:.1f} m high, base {tower.base_width:.2f} m, crossarms at "
             f"{tower.lower_arm_height:.2f} and {tower.upper_arm_height:.2f} m reaching {self.parameters.arm_reach:.2f} m",
-            f"slack span of {requirements.slack_span:.0f} m to the gantry: sag up to "
-            f"{max(self.slack_sags.values()):.2f} m at {requirements.slack_tension / 1e3:.1f} kN",
+            f"slack span of {self.slack_span_length:.0f} m to the gantry, {math.degrees(self.deviation):.0f} deg from "
+            f"the axis of the bay: sag up to "
+            f"{max(self.slack_sags.values()):.2f} m at {self.slack_tension / 1e3:.1f} kN",
         ]
 
-    def to_design3d(self) -> Assembly:
+    def to_design3d(self, detailed: bool = True) -> Assembly:
         components = [self.tower.to_design3d()]
         components.extend(conductor.to_design3d() for conductor in self.conductors)
-        components.extend(insulator.to_design3d() for insulator in self.insulators)
+        components.extend(insulator.to_design3d(detailed) for insulator in self.insulators)
+        components.extend(
+            bar(start, end, 0.02, color=GALVANIZED_STEEL_COLOR, name=name) for name, start, end in self.string_hardware
+        )
         components.extend(
             Conductor(
                 f"Earth wire {index + 1}", EARTH, points, self.requirements.earth_wire.radius, "earth wire"

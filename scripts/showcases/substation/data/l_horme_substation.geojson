@@ -1,0 +1,175 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "id": "way/131582987",
+   "properties": {
+    "name": "Poste électrique de l'Horme",
+    "operator": "RTE",
+    "power": "substation",
+    "substation": "transmission",
+    "voltage": "63000;20000",
+    "osm_way_id": 131582987,
+    "attribution": "© OpenStreetMap contributors",
+    "license": "ODbL-1.0 (https://opendatacommons.org/licenses/odbl/1-0/)"
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       4.5515471,
+       45.4913609
+      ],
+      [
+       4.5522599,
+       45.4905539
+      ],
+      [
+       4.552339,
+       45.4905864
+      ],
+      [
+       4.5525062,
+       45.490655
+      ],
+      [
+       4.5523393,
+       45.4908534
+      ],
+      [
+       4.5526273,
+       45.4909834
+      ],
+      [
+       4.5524961,
+       45.4910841
+      ],
+      [
+       4.552266,
+       45.4912135
+      ],
+      [
+       4.5519191,
+       45.4913249
+      ],
+      [
+       4.5515471,
+       45.4913609
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Liaison 63 kV n°1 Champ-du-Geai - L'Horme",
+    "power": "line",
+    "voltage": "63000",
+    "osm_way_ids": [
+     131582984
+    ],
+    "description": "Entry into the plot, terminal tower, then the line",
+    "attribution": "© OpenStreetMap contributors",
+    "license": "ODbL-1.0 (https://opendatacommons.org/licenses/odbl/1-0/)"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      4.551826,
+      45.491213
+     ],
+     [
+      4.5507359,
+      45.4916862
+     ],
+     [
+      4.5490906,
+      45.4920146
+     ],
+     [
+      4.5474554,
+      45.491085
+     ],
+     [
+      4.5448591,
+      45.4899767
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Liaison 63 kV n°1 Les Farges - L'Horme",
+    "power": "line",
+    "voltage": "63000",
+    "osm_way_ids": [
+     131582986
+    ],
+    "description": "Entry into the plot, terminal tower, then the line",
+    "attribution": "© OpenStreetMap contributors",
+    "license": "ODbL-1.0 (https://opendatacommons.org/licenses/odbl/1-0/)"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      4.5519374,
+      45.4912816
+     ],
+     [
+      4.5509827,
+      45.4917724
+     ],
+     [
+      4.5525647,
+      45.4923893
+     ],
+     [
+      4.5528745,
+      45.4925041
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Liaison 63 kV n°1 L'Horme - Sardon",
+    "power": "line",
+    "voltage": "63000",
+    "osm_way_ids": [
+     132194389
+    ],
+    "description": "Entry into the plot, terminal tower, then the line",
+    "attribution": "© OpenStreetMap contributors",
+    "license": "ODbL-1.0 (https://opendatacommons.org/licenses/odbl/1-0/)"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      4.5519374,
+      45.4912816
+     ],
+     [
+      4.5508532,
+      45.4917275
+     ],
+     [
+      4.5511152,
+      45.4934935
+     ],
+     [
+      4.5516933,
+      45.497696
+     ]
+    ]
+   }
+  }
+ ]
+}

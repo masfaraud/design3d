@@ -108,12 +108,16 @@ class Apparatus:
         half = 0.5 * SUPPORT_WIDTH
         return box(x - half, x + half, y - half, y + half, 0.0, top, name=f"{self.name} {phase} support")
 
+    # Detail level of the insulators in the 3D model, set by to_design3d
+    detailed = True
+
     def column(self, x: float, y: float, bottom: float, phase: str, name: str = "column") -> Assembly:
-        assembly = self.insulator.to_design3d(vertical_frame(d3d.Point3D(x, y, bottom)))
+        assembly = self.insulator.to_design3d(vertical_frame(d3d.Point3D(x, y, bottom)), self.detailed)
         assembly.name = f"{self.name} {phase} {name}"
         return assembly
 
-    def to_design3d(self, is_open: bool = False) -> Assembly:
+    def to_design3d(self, is_open: bool = False, detailed: bool = True) -> Assembly:
+        self.detailed = detailed
         poles = []
         for phase, y in self.phases.items():
             primitives = self.phase_primitives(phase, y, is_open)

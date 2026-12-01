@@ -387,17 +387,31 @@ class PostInsulatorDesign:
         )
         return p3d.RevolvedProfile(PROFILE_FRAME, rectangle, d3d.O3D, d3d.Z3D, color=GALVANIZED_STEEL_COLOR, name=name)
 
-    def to_design3d(self, frame: d3d.Frame3D = d3d.OXYZ) -> Assembly:
-        """Body and flanges, the bottom of the insulator at the origin of the frame, its axis along w."""
+    def to_design3d(self, frame: d3d.Frame3D = d3d.OXYZ, detailed: bool = True) -> Assembly:
+        """
+        Body and flanges, the bottom of the insulator at the origin of the frame, its axis along w.
+
+        :param detailed: if False, the body is a plain cylinder of the mean diameter of the sheds, for the views of
+            the whole substation, which hold hundreds of insulators.
+        """
         body_frame = d3d.Frame3D(d3d.Point3D(0.0, 0.0, self.flange_height), d3d.X3D, d3d.Z3D, -d3d.Y3D)
-        body = p3d.RevolvedProfile(
-            body_frame,
-            self.profile.contour(),
-            body_frame.origin,
-            d3d.Z3D,
-            color=PORCELAIN_COLOR,
-            name=f"{self.name} body",
-        )
+        if detailed:
+            body = p3d.RevolvedProfile(
+                body_frame,
+                self.profile.contour(),
+                body_frame.origin,
+                d3d.Z3D,
+                color=PORCELAIN_COLOR,
+                name=f"{self.name} body",
+            )
+        else:
+            body = p3d.Cylinder.from_end_points(
+                body_frame.origin,
+                body_frame.origin + d3d.Vector3D(0.0, 0.0, self.profile.height),
+                0.5 * self.profile.core_diameter + 0.5 * self.technology.shed.overhang,
+                color=PORCELAIN_COLOR,
+                name=f"{self.name} body",
+            )
         flanges = [
             self._flange(0.0, f"{self.name} bottom flange"),
             self._flange(self.flange_height + self.profile.height, f"{self.name} top flange"),

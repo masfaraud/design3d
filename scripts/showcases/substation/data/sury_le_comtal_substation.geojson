@@ -1,58 +1,91 @@
 {
-  "type": "FeatureCollection",
-  "features": [
-    {
-      "type": "Feature",
-      "id": "way/131405195",
-      "properties": {
-        "name": "Poste électrique de Sury-le-Comtal",
-        "operator": "Enedis",
-        "power": "substation",
-        "substation": "distribution",
-        "voltage": "63000;20000",
-        "barrier": "fence",
-        "ref:FR:RTE": "S.COM",
-        "osm_way_id": 131405195,
-        "osm_version": 5,
-        "osm_timestamp": "2025-03-22T15:31:14Z",
-        "attribution": "© OpenStreetMap contributors",
-        "license": "ODbL-1.0 (https://opendatacommons.org/licenses/odbl/1-0/)"
-      },
-      "geometry": {
-        "type": "Polygon",
-        "coordinates": [
-          [
-            [
-              4.2008581,
-              45.5402784
-            ],
-            [
-              4.2008312,
-              45.5396747
-            ],
-            [
-              4.201719,
-              45.5396552
-            ],
-            [
-              4.2017383,
-              45.5400592
-            ],
-            [
-              4.2017399,
-              45.5400928
-            ],
-            [
-              4.2015558,
-              45.5402452
-            ],
-            [
-              4.2008581,
-              45.5402784
-            ]
-          ]
-        ]
-      }
-    }
-  ]
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "id": "way/131405195",
+   "properties": {
+    "name": "Poste électrique de Sury-le-Comtal",
+    "operator": "Enedis",
+    "power": "substation",
+    "substation": "distribution",
+    "voltage": "63000;20000",
+    "osm_way_id": 131405195,
+    "attribution": "© OpenStreetMap contributors",
+    "license": "ODbL-1.0 (https://opendatacommons.org/licenses/odbl/1-0/)"
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       4.2008581,
+       45.5402784
+      ],
+      [
+       4.2008312,
+       45.5396747
+      ],
+      [
+       4.201719,
+       45.5396552
+      ],
+      [
+       4.2017383,
+       45.5400592
+      ],
+      [
+       4.2017399,
+       45.5400928
+      ],
+      [
+       4.2015558,
+       45.5402452
+      ],
+      [
+       4.2008581,
+       45.5402784
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Liaison 63 kV n°1 Moingt - Saint-Just-sur-Loire - Sury-le-Comtal",
+    "power": "line",
+    "voltage": "63000",
+    "osm_way_ids": [
+     131405196,
+     1321465683,
+     1321465683
+    ],
+    "description": "Entry into the plot, terminal tower, then the line",
+    "attribution": "© OpenStreetMap contributors",
+    "license": "ODbL-1.0 (https://opendatacommons.org/licenses/odbl/1-0/)"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      4.2018682,
+      45.5398591
+     ],
+     [
+      4.2018682,
+      45.5398591
+     ],
+     [
+      4.2040371,
+      45.540778
+     ],
+     [
+      4.2074017,
+      45.5422065
+     ]
+    ]
+   }
+  }
+ ]
 }

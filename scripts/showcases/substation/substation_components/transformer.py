@@ -703,7 +703,7 @@ class TransformerDesign:
                     )
         return primitives
 
-    def to_design3d(self, frame: d3d.Frame3D = d3d.OXYZ) -> Assembly:
+    def to_design3d(self, frame: d3d.Frame3D = d3d.OXYZ, detailed: bool = True) -> Assembly:
         """Transformer on its plinths in its retention pit, the center of the pit at the origin of the frame."""
         primitives = []
         # Retention pit: concrete walls around the pebbles, plinths carrying the tank
@@ -809,7 +809,7 @@ class TransformerDesign:
             for index, position in enumerate(positions):
                 turret_top = position + d3d.Vector3D(0.0, 0.0, self.turret_height)
                 primitives.append(bar(position, turret_top, turret_radius, color=TANK_COLOR, name=f"{voltage} turret"))
-                insulator = bushing.to_design3d(d3d.Frame3D(turret_top, d3d.X3D, d3d.Y3D, d3d.Z3D))
+                insulator = bushing.to_design3d(d3d.Frame3D(turret_top, d3d.X3D, d3d.Y3D, d3d.Z3D), detailed)
                 insulator.name = f"{voltage} bushing {index + 1}"
                 primitives.append(insulator)
                 top = turret_top + d3d.Vector3D(0.0, 0.0, bushing.height)

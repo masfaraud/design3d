@@ -49,7 +49,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   keep their clearances. The 36 MVA HV/MV transformer is sized from its rating: voltage per turn and core section,
   the steps of the core placed on its circle by an optimization of their area, windings whose height gives the
   specified short-circuit impedance, losses, radiators along the tank (with fans when they do not fit), oil volume,
-  conservator placed clear of the bushings, masses, and retention pit
+  conservator placed clear of the bushings, masses, and retention pit. The layout of the substation makes the line
+  and transformer bays agree on the busbars running through them, compares the orders of the bays along the busbars
+  by cost (firewalls between transformers closer than the fire separation of IEC 61936-1, staggered terminal towers,
+  MV cables), adds the MV building, the road for the handling of the transformers and the cable trenches, and places
+  the whole on the plot with the largest margin by a grid search, before the fence and its gate. The insulators have
+  a simplified level of detail for the view of the whole substation. The substation is designed on three real plots
+  of OpenStreetMap (a roomy one, a cramped one and an odd shaped one) with the real overhead lines arriving at them:
+  one line bay per line, the terminal towers at the places of the real ones, oriented on the bisector of their spans,
+  and the placement turns the substation so that the slack spans stay short and within the angle the gantries take.
+  The tension strings get hardware lengths and the jumpers pass outside the crossarms when the lines turn at the
+  towers, the long slack spans are tensioned to limit their sag, the layout falls back on more compact variants when
+  it does not fit, and the placement checks the sides of the works, not only their corners, against concave plots,
+  and keeps all the structures of the bays (gantries, posts, supports) inside the fence
 
 ### Fixed
 

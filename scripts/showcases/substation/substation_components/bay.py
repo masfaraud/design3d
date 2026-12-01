@@ -48,6 +48,7 @@ from substation_components.switchgear import (
     bar,
     box,
 )
+from substation_components.transformer import TransformerDesign
 
 PHASES = ("L1", "L2", "L3")
 # Standard cantilever strength classes of the post insulators (IEC 60273)
@@ -68,9 +69,9 @@ def sagged_points(start: d3d.Point3D, end: d3d.Point3D, sag: float, number_segme
 
 
 @dataclass
-class LineBayRequirements:
+class BayRequirements:
     """
-    Requirements of a line bay.
+    Requirements of a bay.
 
     :param insulation_level: insulation level of the network.
     :param pollution: site pollution severity class.
@@ -107,8 +108,9 @@ class BayParameters:
     :param busbar_spacing: distance between the busbars of neighbouring phases, along the axis of the bay.
     :param busbar_gap: gap along the axis between the busbar of L1 and the footprint of the busbar disconnector.
     :param busbar_height: height of the axis of the busbars.
-    :param gantry_gap: gap along the axis between the footprint of the last apparatus and the gantry.
-    :param gantry_height: height of the top of the gantry beam.
+    :param end_gap: gap along the axis between the footprint of the last apparatus and the end of the bay (the
+        gantry of a line bay, the retention pit of a transformer bay).
+    :param gantry_height: height of the top of the gantry beam of a line bay.
     """
 
     phase_spacing: float
@@ -117,7 +119,7 @@ class BayParameters:
     busbar_spacing: float
     busbar_gap: float
     busbar_height: float
-    gantry_gap: float
+    end_gap: float
     gantry_height: float
 
     @classmethod
@@ -135,7 +137,7 @@ class BayParameters:
             busbar_spacing=clearance + 0.5,
             busbar_gap=0.5,
             busbar_height=SUPPORT_HEIGHT + 2.0,
-            gantry_gap=1.0,
+            end_gap=1.0,
             gantry_height=SUPPORT_HEIGHT + 3.0,
         )
 
@@ -146,6 +148,12 @@ class BayParameters:
 
     def phases(self) -> dict[str, float]:
         return {phase: (index - 1) * self.phase_spacing for index, phase in enumerate(PHASES)}
+
+    # Parameters shared by the bays of a substation, so that the busbars run straight through them
+    SHARED = ("phase_spacing", "side_clearance", "busbar_spacing", "busbar_height")
+
+    def shared(self) -> dict[str, float]:
+        return {name: getattr(self, name) for name in self.SHARED}
 
 
 @dataclass
@@ -209,33 +217,41 @@ class InsulatorPlacement:
     base: d3d.Point3D
     axis: d3d.Vector3D
 
-    def to_design3d(self) -> Assembly:
+    def to_design3d(self, detailed: bool = True) -> Assembly:
         axis = self.axis.unit_vector()
         u = axis.deterministic_unit_normal_vector()
         frame = d3d.Frame3D(self.base, u, axis.cross(u), axis)
-        assembly = self.insulator.to_design3d(frame)
+        assembly = self.insulator.to_design3d(frame, detailed)
         assembly.name = self.name
         return assembly
 
 
-class LineBay:
+class Bay:
     """
-    Line bay designed by iterations on its architecture parameters.
+    Bay designed by iterations on its architecture parameters, from the busbars to its end.
 
     :param requirements: electrical requirements of the bay.
     :param parameters: initial architecture parameters, tight by default.
+    :param busbar_order: index of the busbar of each phase L1, L2, L3, from the busbar at x = 0 towards -x. A bay
+        on the other side of the busbars, turned by 180 degrees, takes them in the reverse order.
+    :param busbar_post_sides: sides (-1 or 1 along y) of the bay where the busbar posts stand: the neighbouring bays
+        share the posts at their common boundary.
     :param maximum_iterations: maximum number of iterations.
     """
 
     def __init__(
         self,
-        requirements: LineBayRequirements,
+        requirements: BayRequirements,
         parameters: BayParameters = None,
+        busbar_order: tuple[int, int, int] = (0, 1, 2),
+        busbar_post_sides: tuple[float, ...] = (-1.0, 1.0),
         maximum_iterations: int = 40,
-        name: str = "Line bay",
+        name: str = "Bay",
     ):
         self.requirements = requirements
         self.parameters = parameters or BayParameters.initial(requirements.insulation_level)
+        self.busbar_order = busbar_order
+        self.busbar_post_sides = busbar_post_sides
         self.name = name
         self.iterations = []
         self.span = 3.0
@@ -265,27 +281,31 @@ class LineBay:
     def short_circuit_force(self) -> float:
         return self.requirements.short_circuit.force_per_length(self.parameters.phase_spacing)
 
+    def _apparatuses(self, phases: dict[str, float]) -> list[Apparatus]:
+        """Apparatuses of the bay, from the busbars to its end."""
+        raise NotImplementedError
+
+    def _termination(self, end: float):
+        """
+        Builds the end of the bay after the last apparatus, from the abscissa of the end of its footprint: adds its
+        conductors, earthed structures and insulators, and sets the abscissa of the end of the bay.
+        """
+        raise NotImplementedError
+
     def _build(self):
         parameters = self.parameters
         requirements = self.requirements
         self._design_insulator()
         phases = parameters.phases()
-        isolating_distance = requirements.isolating_distance
-        apparatuses = [
-            Disconnector("Busbar disconnector", 0.0, phases, self.insulator, isolating_distance),
-            CircuitBreaker("Circuit breaker", 0.0, phases, self.insulator),
-            CurrentTransformer("Current transformer", 0.0, phases, self.insulator),
-            Disconnector("Line disconnector", 0.0, phases, self.insulator, isolating_distance, earthing_switch=True),
-            VoltageTransformer("Voltage transformer", 0.0, phases, self.insulator),
-            SurgeArrester("Surge arrester", 0.0, phases, self.insulator),
-        ]
+        apparatuses = self._apparatuses(phases)
         cursor = parameters.busbar_gap
         for apparatus in apparatuses:
             apparatus.position = cursor + 0.5 * apparatus.length
             cursor += apparatus.length + parameters.apparatus_gap
         self.apparatuses: list[Apparatus] = apparatuses
-        self.gantry_position = cursor - parameters.apparatus_gap + parameters.gantry_gap + 0.5 * GANTRY_SECTION
-        self.busbar_positions = {phase: -index * parameters.busbar_spacing for index, phase in enumerate(PHASES)}
+        self.busbar_positions = {
+            phase: -index * parameters.busbar_spacing for phase, index in zip(PHASES, self.busbar_order)
+        }
 
         # Conductors: the busbars, the risers to the busbars, the connections between the apparatuses
         connection_spans = []
@@ -303,10 +323,9 @@ class LineBay:
         self.span = max(connection_spans)
         self.tube = choose_tube(requirements.current, self.span, self.short_circuit_force)
         self.busbar_tube = choose_tube(requirements.busbar_current, parameters.width, self.short_circuit_force)
-        self.downlead_conductor = choose_flexible_conductor(requirements.current)
 
         half_width = 0.5 * parameters.width
-        conductors = [
+        self.conductors = [
             Conductor(
                 f"Busbar {phase}",
                 phase,
@@ -319,23 +338,24 @@ class LineBay:
             )
             for phase in PHASES
         ]
-        conductors.extend(
+        self.conductors.extend(
             Conductor(f"Busbar riser {phase}", phase, points, self.tube.radius, "busbar riser")
             for phase, points in risers
         )
-        conductors.extend(
+        self.conductors.extend(
             Conductor(f"{name} {phase}", phase, points, self.tube.radius, "connection")
             for phase, name, points in connections
         )
 
         # Busbar supports: post insulators on steel posts at the boundaries of the bay
-        structures, insulators = [], []
+        self.structures, self.insulators = [], []
         insulator_base = parameters.busbar_height - self.busbar_tube.radius - self.insulator.height
         self.busbar_insulator_base = insulator_base
         for phase in PHASES:
-            for y in (-half_width, half_width):
+            for side in self.busbar_post_sides:
+                y = side * half_width
                 base = d3d.Point3D(self.busbar_positions[phase], y, insulator_base)
-                structures.append(
+                self.structures.append(
                     EarthedStructure(
                         f"Busbar post {phase} {'left' if y < 0 else 'right'}",
                         d3d.Point3D(base.x, y, 0.0),
@@ -344,66 +364,8 @@ class LineBay:
                         "busbar support",
                     )
                 )
-                insulators.append(InsulatorPlacement(f"Busbar insulator {phase}", self.insulator, base, d3d.Z3D))
-
-        # Gantry: two columns at the boundaries of the bay and a beam, the line anchored on strings on both sides
-        x_gantry = self.gantry_position
-        beam_axis = parameters.gantry_height - 0.5 * GANTRY_SECTION
-        for y in (-half_width, half_width):
-            structures.append(
-                EarthedStructure(
-                    f"Gantry column {'left' if y < 0 else 'right'}",
-                    d3d.Point3D(x_gantry, y, 0.0),
-                    d3d.Point3D(x_gantry, y, parameters.gantry_height),
-                    GANTRY_SECTION,
-                    "gantry column",
-                )
-            )
-        structures.append(
-            EarthedStructure(
-                "Gantry beam",
-                d3d.Point3D(x_gantry, -half_width, beam_axis),
-                d3d.Point3D(x_gantry, half_width, beam_axis),
-                GANTRY_SECTION,
-                "gantry beam",
-            )
-        )
-        string_length = self.insulator.height
-        self.downlead_sag = {}
-        self.line_clamps = {}
-        self.earth_wire_clamp = d3d.Point3D(x_gantry, 0.0, parameters.gantry_height + GANTRY_PEAK_HEIGHT)
-        for phase, y in phases.items():
-            for side, direction in (("bay", -1.0), ("line", 1.0)):
-                base = d3d.Point3D(x_gantry + direction * 0.5 * GANTRY_SECTION, y, beam_axis)
-                insulators.append(
-                    InsulatorPlacement(f"{side.capitalize()} string {phase}", self.insulator, base, direction * d3d.X3D)
-                )
-            bay_clamp = d3d.Point3D(x_gantry - 0.5 * GANTRY_SECTION - string_length, y, beam_axis)
-            line_clamp = d3d.Point3D(x_gantry + 0.5 * GANTRY_SECTION + string_length, y, beam_axis)
-            downlead = self._sagged_points(
-                bay_clamp, apparatuses[-1].terminals(y)[1], self.downlead_conductor, requirements.downlead_tension
-            )
-            self.downlead_sag[phase] = self.downlead_conductor.sag(
-                (apparatuses[-1].terminals(y)[1] - bay_clamp).norm(), requirements.downlead_tension
-            )
-            conductors.append(
-                Conductor(f"Downlead {phase}", phase, downlead, self.downlead_conductor.radius, "downlead")
-            )
-            # The overhead line is anchored here (see overhead_line.py)
-            self.line_clamps[phase] = line_clamp
-        # Peak on the middle of the beam, where the earth wire of the line is anchored
-        structures.append(
-            EarthedStructure(
-                "Gantry peak",
-                d3d.Point3D(x_gantry, 0.0, parameters.gantry_height),
-                self.earth_wire_clamp,
-                GANTRY_PEAK_SECTION,
-                "gantry peak",
-            )
-        )
-        self.conductors = conductors
-        self.structures = structures
-        self.insulators = insulators
+                self.insulators.append(InsulatorPlacement(f"Busbar insulator {phase}", self.insulator, base, d3d.Z3D))
+        self._termination(cursor - parameters.apparatus_gap)
 
     @staticmethod
     def _sagged_points(start, end, conductor: FlexibleConductor, tension: float, number_segments: int = 8):
@@ -429,16 +391,19 @@ class LineBay:
                 violations.setdefault(key, violation)
         return list(violations.values())
 
+    def _resolve_termination(self, violation, changes: dict) -> bool:
+        """Resolves a violated clearance at the end of the bay, returns whether it did."""
+        return False
+
     def _resolve(self, violations) -> list[str]:
         """Changes the architecture parameters to resolve the violated clearances, each parameter once."""
         changes = {}
         for violation in violations:
+            if self._resolve_termination(violation, changes):
+                continue
             live_kind = violation.part1.kind
             if violation.part2 is None:
-                if live_kind in ("downlead", "line"):
-                    changes["gantry_height"] = 0.2
-                else:
-                    changes["busbar_height"] = 0.2
+                changes["busbar_height"] = 0.2
                 continue
             other_kind = violation.part2.kind
             kinds = {live_kind, other_kind}
@@ -447,10 +412,8 @@ class LineBay:
                     changes["busbar_height"] = 0.2
                 else:
                     changes["phase_spacing"] = 0.05
-            elif other_kind in ("gantry column", "busbar support"):
+            elif other_kind == "busbar support":
                 changes["side_clearance"] = 0.1
-            elif other_kind == "gantry beam":
-                changes["gantry_gap"] = 0.2
             elif kinds & {"busbar", "busbar riser"}:
                 changes["busbar_gap"] = 0.2
             else:
@@ -472,34 +435,42 @@ class LineBay:
     # Results
     @property
     def length(self) -> float:
-        """Length of the bay, from the farthest busbar to the gantry."""
-        return self.gantry_position + 0.5 * GANTRY_SECTION - min(self.busbar_positions.values())
+        """Length of the bay, from the farthest busbar to its end."""
+        return self.end_position - min(self.busbar_positions.values())
 
     def constraints(self) -> list[Constraint]:
         level = self.requirements.insulation_level
         constraints = list(self.insulator.constraints())
         disconnector = self.apparatuses[0]
         constraints.append(
-            Constraint("Disconnector open gap", disconnector.open_gap, minimum=self.requirements.isolating_distance)
-        )
-        constraints.append(
-            Constraint("Busbar insulator base over the ground", self.busbar_insulator_base, minimum=SUPPORT_HEIGHT)
+            Constraint(
+                f"{self.name} disconnector open gap",
+                disconnector.open_gap,
+                minimum=self.requirements.isolating_distance,
+            )
         )
         constraints.append(
             Constraint(
-                "Lowest live part over the ground",
+                f"{self.name} busbar insulator base over the ground", self.busbar_insulator_base, minimum=SUPPORT_HEIGHT
+            )
+        )
+        constraints.append(
+            Constraint(
+                f"{self.name} lowest live part over the ground",
                 min(part.lowest_point for part in self.parts(True) if part.is_live),
                 minimum=level.walkway_height,
             )
         )
         for name, tube, span in (
-            ("Connection tube", self.tube, self.span),
-            ("Busbar tube", self.busbar_tube, self.parameters.width),
+            ("connection tube", self.tube, self.span),
+            ("busbar tube", self.busbar_tube, self.parameters.width),
         ):
-            constraints.append(Constraint(f"{name} deflection", tube.deflection(span), maximum=span / 200.0))
+            constraints.append(
+                Constraint(f"{self.name} {name} deflection", tube.deflection(span), maximum=span / 200.0)
+            )
             constraints.append(
                 Constraint(
-                    f"{name} short-circuit stress",
+                    f"{self.name} {name} short-circuit stress",
                     tube.short_circuit_stress(self.short_circuit_force, span),
                     maximum=1.7 * 160e6,
                     unit="MPa",
@@ -509,6 +480,9 @@ class LineBay:
             )
         return constraints
 
+    def termination_report(self) -> list[str]:
+        return []
+
     def report(self) -> list[str]:
         parameters = self.parameters
         level = self.requirements.insulation_level
@@ -517,19 +491,256 @@ class LineBay:
             *(f"iteration {index + 1}: {line}" for index, line in enumerate(self.iterations)),
             f"phase spacing {parameters.phase_spacing:.2f} m, bay width {parameters.width:.2f} m, "
             f"bay length {self.length:.2f} m",
-            f"busbars at {parameters.busbar_height:.2f} m, spaced by {parameters.busbar_spacing:.2f} m, "
-            f"gantry {parameters.gantry_height:.2f} m high",
+            f"busbars at {parameters.busbar_height:.2f} m, spaced by {parameters.busbar_spacing:.2f} m",
             f"peak short-circuit current {short_circuit.peak_current / 1e3:.1f} kA, force "
             f"{self.short_circuit_force:.0f} N/m, post insulators of class {self.cantilever_load / 1e3:g} kN",
-            f"connections: {self.tube.name} (longest span {self.span:.2f} m), busbars: {self.busbar_tube.name}, "
-            f"downlead: {self.downlead_conductor.name} (sag {max(self.downlead_sag.values()) * 1e3:.0f} mm)",
+            f"connections: {self.tube.name} (longest span {self.span:.2f} m), busbars: {self.busbar_tube.name}",
+            *self.termination_report(),
             f"isolating distance of the disconnectors {self.requirements.isolating_distance * 1e3:.0f} mm, "
             f"N = {level.phase_to_earth * 1e3:.0f} mm, H = {level.walkway_height * 1e3:.0f} mm",
         ]
 
-    def to_design3d(self, is_open: bool = False) -> Assembly:
-        components = [apparatus.to_design3d(is_open) for apparatus in self.apparatuses]
+    def to_design3d(self, is_open: bool = False, detailed: bool = True) -> Assembly:
+        components = [apparatus.to_design3d(is_open, detailed) for apparatus in self.apparatuses]
         components.extend(conductor.to_design3d() for conductor in self.conductors)
         components.extend(structure.to_design3d() for structure in self.structures)
-        components.extend(insulator.to_design3d() for insulator in self.insulators)
+        components.extend(insulator.to_design3d(detailed) for insulator in self.insulators)
         return Assembly(components, [d3d.OXYZ] * len(components), name=self.name)
+
+
+class LineBay(Bay):
+    """
+    Line bay: after the busbar disconnector, the circuit breaker and the current transformers, the line disconnector
+    with its earthing switch, the voltage transformers and the surge arresters, then the gantry where the overhead
+    line is anchored (see overhead_line.py).
+    """
+
+    def __init__(
+        self, requirements: BayRequirements, parameters: BayParameters = None, name: str = "Line bay", **kwargs
+    ):
+        super().__init__(requirements, parameters, name=name, **kwargs)
+
+    def _apparatuses(self, phases):
+        isolating_distance = self.requirements.isolating_distance
+        return [
+            Disconnector("Busbar disconnector", 0.0, phases, self.insulator, isolating_distance),
+            CircuitBreaker("Circuit breaker", 0.0, phases, self.insulator),
+            CurrentTransformer("Current transformer", 0.0, phases, self.insulator),
+            Disconnector("Line disconnector", 0.0, phases, self.insulator, isolating_distance, earthing_switch=True),
+            VoltageTransformer("Voltage transformer", 0.0, phases, self.insulator),
+            SurgeArrester("Surge arrester", 0.0, phases, self.insulator),
+        ]
+
+    @property
+    def gantry_position(self) -> float:
+        return self.end_position - 0.5 * GANTRY_SECTION
+
+    def _termination(self, end):
+        """Gantry: two columns at the boundaries of the bay and a beam, the line anchored on strings on both sides."""
+        parameters = self.parameters
+        requirements = self.requirements
+        self.end_position = end + parameters.end_gap + GANTRY_SECTION
+        self.downlead_conductor = choose_flexible_conductor(requirements.current)
+        half_width = 0.5 * parameters.width
+        x_gantry = self.gantry_position
+        beam_axis = parameters.gantry_height - 0.5 * GANTRY_SECTION
+        for y in (-half_width, half_width):
+            self.structures.append(
+                EarthedStructure(
+                    f"Gantry column {'left' if y < 0 else 'right'}",
+                    d3d.Point3D(x_gantry, y, 0.0),
+                    d3d.Point3D(x_gantry, y, parameters.gantry_height),
+                    GANTRY_SECTION,
+                    "gantry column",
+                )
+            )
+        self.structures.append(
+            EarthedStructure(
+                "Gantry beam",
+                d3d.Point3D(x_gantry, -half_width, beam_axis),
+                d3d.Point3D(x_gantry, half_width, beam_axis),
+                GANTRY_SECTION,
+                "gantry beam",
+            )
+        )
+        string_length = self.insulator.height
+        self.downlead_sag = {}
+        self.line_clamps = {}
+        self.earth_wire_clamp = d3d.Point3D(x_gantry, 0.0, parameters.gantry_height + GANTRY_PEAK_HEIGHT)
+        last = self.apparatuses[-1]
+        for phase, y in parameters.phases().items():
+            for side, direction in (("bay", -1.0), ("line", 1.0)):
+                base = d3d.Point3D(x_gantry + direction * 0.5 * GANTRY_SECTION, y, beam_axis)
+                self.insulators.append(
+                    InsulatorPlacement(f"{side.capitalize()} string {phase}", self.insulator, base, direction * d3d.X3D)
+                )
+            bay_clamp = d3d.Point3D(x_gantry - 0.5 * GANTRY_SECTION - string_length, y, beam_axis)
+            terminal = last.terminals(y)[1]
+            downlead = self._sagged_points(bay_clamp, terminal, self.downlead_conductor, requirements.downlead_tension)
+            self.downlead_sag[phase] = self.downlead_conductor.sag(
+                (terminal - bay_clamp).norm(), requirements.downlead_tension
+            )
+            self.conductors.append(
+                Conductor(f"Downlead {phase}", phase, downlead, self.downlead_conductor.radius, "downlead")
+            )
+            # The overhead line is anchored here (see overhead_line.py)
+            self.line_clamps[phase] = d3d.Point3D(x_gantry + 0.5 * GANTRY_SECTION + string_length, y, beam_axis)
+        # Peak on the middle of the beam, where the earth wire of the line is anchored
+        self.structures.append(
+            EarthedStructure(
+                "Gantry peak",
+                d3d.Point3D(x_gantry, 0.0, parameters.gantry_height),
+                self.earth_wire_clamp,
+                GANTRY_PEAK_SECTION,
+                "gantry peak",
+            )
+        )
+
+    def _resolve_termination(self, violation, changes):
+        if violation.part2 is None:
+            if violation.part1.kind == "downlead":
+                changes["gantry_height"] = 0.2
+                return True
+            return False
+        if violation.part2.kind == "gantry column":
+            changes["side_clearance"] = 0.1
+            return True
+        if violation.part2.kind in ("gantry beam", "gantry peak"):
+            changes["end_gap"] = 0.2
+            return True
+        return False
+
+    def termination_report(self):
+        return [
+            f"gantry {self.parameters.gantry_height:.2f} m high, downlead: {self.downlead_conductor.name} "
+            f"(sag {max(self.downlead_sag.values()) * 1e3:.0f} mm)"
+        ]
+
+
+class TransformerBay(Bay):
+    """
+    Transformer bay: after the busbar disconnector, the circuit breaker and the current transformers, the surge
+    arresters protect the transformer, at the end of the bay in its retention pit, its HV bushings facing the bay.
+    The connections from the surge arresters rise to the HV terminals of the transformer, over its cover and clear of
+    its conservator, whose earthed parts are checked with the parts of the bay.
+
+    :param transformer: the transformer of the bay.
+    """
+
+    def __init__(
+        self,
+        requirements: BayRequirements,
+        transformer: TransformerDesign,
+        parameters: BayParameters = None,
+        name: str = "Transformer bay",
+        **kwargs,
+    ):
+        self.transformer = transformer
+        super().__init__(requirements, parameters, name=name, **kwargs)
+
+    def _apparatuses(self, phases):
+        isolating_distance = self.requirements.isolating_distance
+        return [
+            Disconnector("Busbar disconnector", 0.0, phases, self.insulator, isolating_distance),
+            CircuitBreaker("Circuit breaker", 0.0, phases, self.insulator),
+            CurrentTransformer("Current transformer", 0.0, phases, self.insulator),
+            SurgeArrester("Surge arrester", 0.0, phases, self.insulator),
+        ]
+
+    @property
+    def transformer_frame(self) -> d3d.Frame3D:
+        """Frame of the transformer: its length across the bay, its HV side (-y of the transformer) facing the bay."""
+        return d3d.Frame3D(d3d.Point3D(self.transformer_position, 0.0, 0.0), -d3d.Y3D, d3d.X3D, d3d.Z3D)
+
+    def _termination(self, end):
+        transformer = self.transformer
+        self.transformer_position = end + self.parameters.end_gap + 0.5 * transformer.pit_width
+        self.end_position = end + self.parameters.end_gap + transformer.pit_width
+        frame = self.transformer_frame
+        terminals = [frame.local_to_global_coordinates(point) for point in transformer.hv_terminals()]
+        last = self.apparatuses[-1]
+        # The phases L1, L2, L3 go to the bushings in the order of their ordinates
+        terminals.sort(key=lambda point: point.y)
+        for (phase, y), terminal in zip(self.parameters.phases().items(), terminals):
+            self.conductors.append(
+                Conductor(
+                    f"Transformer connection {phase}",
+                    phase,
+                    [last.terminals(y)[1], terminal],
+                    self.tube.radius,
+                    "transformer connection",
+                )
+            )
+            self.conductors.append(
+                Conductor(
+                    f"Transformer terminal {phase}",
+                    phase,
+                    [terminal, terminal - d3d.Vector3D(0.0, 0.0, 0.05)],
+                    0.06,
+                    "transformer terminal",
+                )
+            )
+        self.transformer_parts = self._transformer_parts(frame)
+
+    def _transformer_parts(self, frame: d3d.Frame3D) -> list[Capsule]:
+        """Earthed parts of the transformer near the live parts: the edges of the cover, the HV turrets, the
+        conservator."""
+        transformer = self.transformer
+        half_length, half_width = 0.5 * transformer.tank_length, 0.5 * transformer.tank_width
+        z = transformer.cover_height
+        corners = [d3d.Point3D(sx * half_length, sy * half_width, z) for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+        parts = [
+            Capsule(
+                frame.local_to_global_coordinates(corners[index]),
+                frame.local_to_global_coordinates(corners[(index + 1) % 4]),
+                0.05,
+                EARTH,
+                "Transformer cover",
+                "transformer",
+            )
+            for index in range(4)
+        ]
+        for position in transformer.hv_bushing_positions():
+            parts.append(
+                Capsule(
+                    frame.local_to_global_coordinates(position),
+                    frame.local_to_global_coordinates(position + d3d.Vector3D(0.0, 0.0, transformer.turret_height)),
+                    0.18,
+                    EARTH,
+                    "Transformer HV turret",
+                    "transformer",
+                )
+            )
+        axis = transformer.conservator_axis
+        half = d3d.Vector3D(0.5 * transformer.conservator_length, 0.0, 0.0)
+        parts.append(
+            Capsule(
+                frame.local_to_global_coordinates(axis - half),
+                frame.local_to_global_coordinates(axis + half),
+                0.5 * transformer.conservator_diameter,
+                EARTH,
+                "Transformer conservator",
+                "transformer",
+            )
+        )
+        return parts
+
+    def parts(self, is_open):
+        return super().parts(is_open) + self.transformer_parts
+
+    def _resolve_termination(self, violation, changes):
+        if violation.part2 is not None and violation.part2.kind == "transformer":
+            changes["end_gap"] = 0.2
+            return True
+        return False
+
+    def termination_report(self):
+        return [
+            f"transformer {self.transformer_position - min(self.busbar_positions.values()):.2f} m from the "
+            f"farthest busbar, gap to its pit {self.parameters.end_gap:.2f} m"
+        ]
+
+    def to_design3d(self, is_open=False, detailed=True):
+        assembly = super().to_design3d(is_open, detailed)
+        transformer = self.transformer.to_design3d(self.transformer_frame, detailed)
+        return Assembly([*assembly.components, transformer], [*assembly.positions, d3d.OXYZ], name=self.name)
