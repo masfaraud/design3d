@@ -32,6 +32,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   angle by default, as for a molded part, or their own angles, for instance to keep the thickness of stamped walls.
   A symmetric extrusion spans half its length on each side of the sketch plane, which is the neutral plane of the
   draft
+- Substation showcase (scripts/showcases/substation): a 63/20 kV outdoor substation designed on a real plot, read
+  from an OpenStreetMap export and projected in a local metric frame. The insulation coordination gives the
+  clearances in air of IEC 61936-1 and the area of the plot where live parts may stand, and the post insulators are
+  sized for their insulation level, the pollution of the site and their cantilever load: the creepage distance is
+  measured on the profile of the porcelain body whose revolution builds it, and the number and spacing of the sheds
+  and the core diameter are found by iterations
 
 ### Fixed
 
