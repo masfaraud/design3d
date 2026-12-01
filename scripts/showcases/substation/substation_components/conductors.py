@@ -129,12 +129,14 @@ class FlexibleConductor:
     :param diameter: outer diameter.
     :param mass_per_length: mass per length.
     :param rated_current: permanent current.
+    :param rated_tensile_strength: breaking load of the conductor.
     """
 
     name: str
     diameter: float
     mass_per_length: float
     rated_current: float
+    rated_tensile_strength: float
 
     @property
     def radius(self) -> float:
@@ -150,11 +152,11 @@ class FlexibleConductor:
 
 
 FLEXIBLE_CONDUCTORS = [
-    FlexibleConductor("AAAC 148 mm2", 0.01575, 0.406, 450.0),
-    FlexibleConductor("AAAC 228 mm2", 0.01960, 0.627, 600.0),
-    FlexibleConductor("AAAC 288 mm2", 0.02205, 0.794, 700.0),
-    FlexibleConductor("AAAC 366 mm2", 0.02485, 1.009, 830.0),
-    FlexibleConductor("AAAC 570 mm2", 0.03105, 1.574, 1100.0),
+    FlexibleConductor("AAAC 148 mm2", 0.01575, 0.406, 450.0, 48.6e3),
+    FlexibleConductor("AAAC 228 mm2", 0.01960, 0.627, 600.0, 72.9e3),
+    FlexibleConductor("AAAC 288 mm2", 0.02205, 0.794, 700.0, 92.1e3),
+    FlexibleConductor("AAAC 366 mm2", 0.02485, 1.009, 830.0, 117.0e3),
+    FlexibleConductor("AAAC 570 mm2", 0.03105, 1.574, 1100.0, 182.0e3),
 ]
 
 

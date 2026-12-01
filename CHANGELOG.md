@@ -42,7 +42,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and earthed parts, reduced to capsules around 3D line segments, are checked for the clearances in the closed and
   open states of the disconnectors, and each violated clearance widens the phase spacing or the bay, or raises the
   busbars or the gantry. The tubes, the downlead and the post insulators are chosen for the current and the
-  short-circuit forces, and the bay is placed on the plot inside the area for the live parts
+  short-circuit forces, and the bay is placed on the plot inside the area for the live parts. The overhead line
+  enters the bay from a lattice terminal tower beyond the fence: the sag of its regular spans sets the height of the
+  crossarms, EN 50341-1 the spacing of the phases in a triangle, and the shielding angle the height of the earth wire
+  peak, and the reach of the crossarms grows by iterations until the jumpers and the slack span down to the gantry
+  keep their clearances
 
 ### Fixed
 

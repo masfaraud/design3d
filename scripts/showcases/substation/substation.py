@@ -27,9 +27,10 @@ import substation_components
 from substation_components.bay import LineBay, LineBayRequirements
 from substation_components.checks import Constraint, check_constraints
 from substation_components.clearances import InsulationLevel, PollutionClass
-from substation_components.conductors import ShortCircuit, rated_current
+from substation_components.conductors import FLEXIBLE_CONDUCTORS, ShortCircuit, rated_current
 from substation_components.insulator import PostInsulatorDesign, PostInsulatorRequirements
 from substation_components.live_parts import clearance_volumes
+from substation_components.overhead_line import OverheadLineRequirements, OverheadLineTermination
 from substation_components.site import Site
 
 import design3d as d3d
@@ -39,6 +40,7 @@ from design3d.core import Assembly, VolumeModel
 # Shows the clearance volumes around the live parts in the 3D view of the bay
 SHOW_CLEARANCE_VOLUMES = False
 GRAVEL_COLOR = (0.62, 0.60, 0.56)
+GRASS_COLOR = (0.42, 0.55, 0.30)
 
 # Next to the components, not next to __file__, which is the runner of the scripts when they are run by the CI
 DATA_FOLDER = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(substation_components.__file__))), "data")
@@ -122,6 +124,16 @@ for line in bay.report():
     print(f"  {line}")
 constraints.extend(bay.constraints())
 
+# Overhead line entering the bay: terminal tower beyond the fence, and slack span down to the gantry. The phases are
+# the conductor of the downlead of the bay, the earth wire the smallest conductor of the catalogue
+overhead_line = OverheadLineTermination(
+    OverheadLineRequirements(levels["HV"], bay.downlead_conductor, FLEXIBLE_CONDUCTORS[0]), bay, bay.insulator
+)
+print("Overhead line:")
+for text in overhead_line.report():
+    print(f"  {text}")
+constraints.extend(overhead_line.constraints())
+
 # Placement of the bay on the plot, its axis along the longest side, its center at the origin of the site frame
 angle = site.layout_angle
 bay_center = 0.5 * (min(bay.busbar_positions.values()) + bay.gantry_position)
@@ -137,6 +149,16 @@ live_points = [
 outside = [point for point in live_points if not live_area.point_inside(d3d.Point2D(point.x, point.y))]
 constraints.append(
     Constraint("Live parts of the bay outside the area for the live parts", len(outside), maximum=0, unit="", scale=1)
+)
+tower_corners = [bay_frame.local_to_global_coordinates(corner) for corner in overhead_line.tower.corners(0.0)]
+constraints.append(
+    Constraint(
+        "Legs of the terminal tower inside the plot",
+        sum(site.polygon.point_inside(d3d.Point2D(corner.x, corner.y)) for corner in tower_corners),
+        maximum=0,
+        unit="",
+        scale=1,
+    )
 )
 print("Constraints:")
 for constraint in constraints:
@@ -165,8 +187,8 @@ VolumeModel(
     name="Post insulators",
 ).babylonjs()
 
-# 3D view of the line bay on the plot, the disconnectors open, and when they are shown the clearance volumes N around
-# the live parts, which no earthed part may enter
+# 3D view of the line bay on the plot with its overhead line, the disconnectors open, and when they are shown the
+# clearance volumes N around the live parts of the bay, which no earthed part may enter
 ground = p3d.ExtrudedProfile(
     d3d.Frame3D(d3d.Point3D(0.0, 0.0, -0.1), d3d.X3D, d3d.Y3D, d3d.Z3D),
     site.polygon,
@@ -175,7 +197,17 @@ ground = p3d.ExtrudedProfile(
     color=GRAVEL_COLOR,
     name="Plot",
 )
-bay_view = [bay.to_design3d(is_open=True)]
+terrain = p3d.Block(
+    d3d.Frame3D(
+        d3d.Point3D(0.0, 0.0, -0.15), d3d.Vector3D(160.0, 0.0, 0.0), d3d.Vector3D(0.0, 160.0, 0.0), 0.1 * d3d.Z3D
+    ),
+    color=GRASS_COLOR,
+    name="Terrain",
+)
+bay_view = [bay.to_design3d(is_open=True), overhead_line.to_design3d()]
 if SHOW_CLEARANCE_VOLUMES:
     bay_view.extend(clearance_volumes(bay.parts(is_open=True), levels["HV"].phase_to_earth))
-VolumeModel([ground, Assembly(bay_view, [bay_frame] * len(bay_view), name="Line bay")], name="Substation").babylonjs()
+VolumeModel(
+    [terrain, ground, Assembly(bay_view, [bay_frame] * len(bay_view), name="Line bay and overhead line")],
+    name="Substation",
+).babylonjs()

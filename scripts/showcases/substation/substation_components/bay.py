@@ -54,6 +54,17 @@ PHASES = ("L1", "L2", "L3")
 CANTILEVER_CLASSES = (4e3, 6e3, 8e3, 10e3, 12.5e3)
 GANTRY_SECTION = 0.4
 GANTRY_RADIUS = 0.5 * GANTRY_SECTION * math.sqrt(2.0)
+GANTRY_PEAK_SECTION = 0.15
+GANTRY_PEAK_HEIGHT = 1.5
+
+
+def sagged_points(start: d3d.Point3D, end: d3d.Point3D, sag: float, number_segments: int = 8) -> list[d3d.Point3D]:
+    """Points of a parabolic conductor between two clamps, with a sag at mid span under their chord."""
+    points = []
+    for index in range(number_segments + 1):
+        t = index / number_segments
+        points.append(start + (end - start) * t - d3d.Vector3D(0.0, 0.0, 4.0 * sag * t * (1.0 - t)))
+    return points
 
 
 @dataclass
@@ -359,6 +370,8 @@ class LineBay:
         )
         string_length = self.insulator.height
         self.downlead_sag = {}
+        self.line_clamps = {}
+        self.earth_wire_clamp = d3d.Point3D(x_gantry, 0.0, parameters.gantry_height + GANTRY_PEAK_HEIGHT)
         for phase, y in phases.items():
             for side, direction in (("bay", -1.0), ("line", 1.0)):
                 base = d3d.Point3D(x_gantry + direction * 0.5 * GANTRY_SECTION, y, beam_axis)
@@ -376,15 +389,18 @@ class LineBay:
             conductors.append(
                 Conductor(f"Downlead {phase}", phase, downlead, self.downlead_conductor.radius, "downlead")
             )
-            conductors.append(
-                Conductor(
-                    f"Line {phase}",
-                    phase,
-                    [line_clamp, line_clamp + d3d.Vector3D(6.0, 0.0, 1.0)],
-                    self.downlead_conductor.radius,
-                    "line",
-                )
+            # The overhead line is anchored here (see overhead_line.py)
+            self.line_clamps[phase] = line_clamp
+        # Peak on the middle of the beam, where the earth wire of the line is anchored
+        structures.append(
+            EarthedStructure(
+                "Gantry peak",
+                d3d.Point3D(x_gantry, 0.0, parameters.gantry_height),
+                self.earth_wire_clamp,
+                GANTRY_PEAK_SECTION,
+                "gantry peak",
             )
+        )
         self.conductors = conductors
         self.structures = structures
         self.insulators = insulators
@@ -392,13 +408,7 @@ class LineBay:
     @staticmethod
     def _sagged_points(start, end, conductor: FlexibleConductor, tension: float, number_segments: int = 8):
         """Points of a parabolic conductor between two clamps."""
-        sag = conductor.sag((end - start).norm(), tension)
-        points = []
-        for index in range(number_segments + 1):
-            t = index / number_segments
-            point = start + (end - start) * t
-            points.append(point - d3d.Vector3D(0.0, 0.0, 4.0 * sag * t * (1.0 - t)))
-        return points
+        return sagged_points(start, end, conductor.sag((end - start).norm(), tension), number_segments)
 
     # Checks
     def parts(self, is_open: bool) -> list[Capsule]:
