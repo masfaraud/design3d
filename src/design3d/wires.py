@@ -3226,19 +3226,19 @@ class ClosedPolygon2D(ClosedPolygonMixin, Contour2D):
 
     def self_intersects(self):
         """
-        Determines if a polygon self intersects using the Bentley-Ottmann algorithm.
+        Determines if a polygon self intersects, by checking the intersections between its non-adjacent edges.
 
-        :return: True if the polygon self intersects, False otherwise. If True, returns two
-            intersecting line segments as LineSegment2D objects. If False, returns two None values;
-        :rtype: Tuple[bool, Union[design3d.edges.LineSegment2D, None], Union[design3d.edges.LineSegment2D, None]]
+        :return: True if the polygon self intersects, False otherwise. If True, returns the two intersecting edges
+            as tuples of point indices. If False, returns two None values.
+        :rtype: Tuple[bool, Union[Tuple[int, int], None], Union[Tuple[int, int], None]]
         """
         epsilon = 0
         segments = self._get_segments()
+        number_segments = len(segments)
 
-        for segment1 in segments:
-            for segment2 in segments:
-                if segment1 == segment2:
-                    continue
+        for i, segment1 in enumerate(segments):
+            # Skips the adjacent edges, which share a point
+            for segment2 in segments[i + 2 : number_segments - 1 if i == 0 else number_segments]:
                 if self._segments_intersect(segment1, segment2, epsilon):
                     return True, segment1, segment2
 
@@ -3246,30 +3246,13 @@ class ClosedPolygon2D(ClosedPolygonMixin, Contour2D):
 
     def _get_segments(self):
         """
-        Helper function for self_intersects that generates segments for the Bentley-Ottmann algorithm.
+        Helper function for self_intersects that generates the edges of the polygon.
 
-        :return: A list of tuples representing the segments between consecutive edges.
+        :return: A list of tuples of the indices of the start and end points of the edges.
         :rtype: List[Tuple[int, int]]
         """
-        # Sort the points along ascending x for the Sweep Line method
-        sorted_index = sorted(range(len(self.points)), key=lambda p: (self.points[p][0], self.points[p][1]))
-        number = len(sorted_index)
-        segments = []
-
-        for i, index in enumerate(sorted_index):
-            # Stock the segments between 2 consecutive edges
-            # Ex: for the ABCDE polygon, if Sweep Line is on C, the segments
-            #   will be (C,B) and (C,D)
-            if index - 1 < 0:
-                segments.append((index, number - 1))
-            else:
-                segments.append((index, sorted_index[i - 1]))
-            if index >= len(self.points) - 1:
-                segments.append((index, 0))
-            else:
-                segments.append((index, sorted_index[i + 1]))
-
-        return segments
+        number = len(self.points)
+        return [(index, (index + 1) % number) for index in range(number)]
 
     def _segments_intersect(self, segment1, segment2, epsilon):
         """

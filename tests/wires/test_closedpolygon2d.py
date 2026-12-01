@@ -111,6 +111,34 @@ class TestClosedPolygon2D(unittest.TestCase):
         for value in test:
             self.assertTrue(value)
 
+    def test_self_intersects(self):
+        self.assertFalse(self.polygon.self_intersects()[0])
+        bow_tie = d3dw.ClosedPolygon2D(
+            [design3d.Point2D(0, 0), design3d.Point2D(1, 1), design3d.Point2D(1, 0), design3d.Point2D(0, 1)]
+        )
+        self.assertTrue(bow_tie.self_intersects()[0])
+
+        # A concave polygon, whose points are not sorted along x, and its offset
+        polygon = d3dw.ClosedPolygon2D(
+            [
+                design3d.Point2D(*xy)
+                for xy in [
+                    (4.8, 32.2),
+                    (-37.1, 27.2),
+                    (-24.8, -20.9),
+                    (-0.9, -19.1),
+                    (6.0, -18.7),
+                    (10.5, -18.2),
+                    (15.4, -17.9),
+                    (12.9, 4.7),
+                    (7.8, 4.1),
+                    (5.4, 26.6),
+                ]
+            ]
+        )
+        self.assertFalse(polygon.self_intersects()[0])
+        self.assertFalse(polygon.offset(-2.13).self_intersects()[0])
+
 
 if __name__ == "__main__":
     unittest.main()
