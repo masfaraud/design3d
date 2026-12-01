@@ -32,6 +32,7 @@ from substation_components.insulator import PostInsulatorDesign, PostInsulatorRe
 from substation_components.live_parts import clearance_volumes
 from substation_components.overhead_line import OverheadLineRequirements, OverheadLineTermination
 from substation_components.site import Site
+from substation_components.transformer import TransformerDesign, TransformerSpecification
 
 import design3d as d3d
 import design3d.primitives3d as p3d
@@ -160,6 +161,52 @@ constraints.append(
         scale=1,
     )
 )
+# HV/MV transformer, at a provisional place beside the line bay before the layout of the substation: along the bay,
+# 3 m from its boundary, turned so that its HV bushings face the bay
+transformer = TransformerDesign(
+    TransformerSpecification(specification.transformer_power, levels["HV"], levels["MV"]), pollution
+)
+print("Transformer:")
+for text in transformer.report():
+    print(f"  {text}")
+constraints.extend(transformer.constraints())
+transformer_frame = d3d.Frame3D(
+    d3d.Point3D(bay_center, -(0.5 * bay.parameters.width + 3.0 + 0.5 * transformer.pit_width), 0.0),
+    -d3d.X3D,
+    -d3d.Y3D,
+    d3d.Z3D,
+)
+
+
+def to_site(frame: d3d.Frame3D, point: d3d.Point3D) -> d3d.Point3D:
+    """Point of a frame of the bay in the frame of the site."""
+    return bay_frame.local_to_global_coordinates(frame.local_to_global_coordinates(point))
+
+
+pit_corners = [
+    to_site(transformer_frame, d3d.Point3D(sx * 0.5 * transformer.pit_length, sy * 0.5 * transformer.pit_width, 0.0))
+    for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))
+]
+constraints.append(
+    Constraint(
+        "Corners of the retention pit outside the plot",
+        sum(not site.polygon.point_inside(d3d.Point2D(corner.x, corner.y)) for corner in pit_corners),
+        maximum=0,
+        unit="",
+        scale=1,
+    )
+)
+hv_terminals = [to_site(transformer_frame, terminal) for terminal in transformer.hv_terminals()]
+constraints.append(
+    Constraint(
+        "HV terminals of the transformer outside the area for the live parts",
+        sum(not live_area.point_inside(d3d.Point2D(terminal.x, terminal.y)) for terminal in hv_terminals),
+        maximum=0,
+        unit="",
+        scale=1,
+    )
+)
+
 print("Constraints:")
 for constraint in constraints:
     print(f"  {constraint}")
@@ -170,8 +217,9 @@ _, ax = plt.subplots()
 site.polygon.plot(ax=ax)
 live_area.plot(ax=ax)
 ax.plot([point.x for point in live_points], [point.y for point in live_points], ".", markersize=2)
+ax.fill([corner.x for corner in pit_corners], [corner.y for corner in pit_corners], alpha=0.3)
 ax.set_aspect("equal")
-ax.set_title(f"{site.name}: plot, area for the HV live parts and line bay")
+ax.set_title(f"{site.name}: plot, area for the HV live parts, line bay and transformer pit")
 
 # Half profiles of the insulators, whose length between the flanges is their creepage distance
 _, ax = plt.subplots()
@@ -185,6 +233,17 @@ positions = [d3d.Frame3D(d3d.Point3D(0.4 * index, 0.0, 0.0), d3d.X3D, d3d.Y3D, d
 VolumeModel(
     [insulator.to_design3d(position) for insulator, position in zip(insulators.values(), positions)],
     name="Post insulators",
+).babylonjs()
+
+# 3D view of the active part of the transformer beside the transformer in its retention pit
+VolumeModel(
+    [
+        transformer.active_part(),
+        transformer.to_design3d(
+            d3d.Frame3D(d3d.Point3D(0.0, -0.5 * transformer.pit_width - 2.0, 0.0), d3d.X3D, d3d.Y3D, d3d.Z3D)
+        ),
+    ],
+    name="Transformer",
 ).babylonjs()
 
 # 3D view of the line bay on the plot with its overhead line, the disconnectors open, and when they are shown the
@@ -204,10 +263,10 @@ terrain = p3d.Block(
     color=GRASS_COLOR,
     name="Terrain",
 )
-bay_view = [bay.to_design3d(is_open=True), overhead_line.to_design3d()]
+bay_view = [bay.to_design3d(is_open=True), overhead_line.to_design3d(), transformer.to_design3d(transformer_frame)]
 if SHOW_CLEARANCE_VOLUMES:
     bay_view.extend(clearance_volumes(bay.parts(is_open=True), levels["HV"].phase_to_earth))
 VolumeModel(
-    [terrain, ground, Assembly(bay_view, [bay_frame] * len(bay_view), name="Line bay and overhead line")],
+    [terrain, ground, Assembly(bay_view, [bay_frame] * len(bay_view), name="Line bay, overhead line and transformer")],
     name="Substation",
 ).babylonjs()
