@@ -37,7 +37,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   clearances in air of IEC 61936-1 and the area of the plot where live parts may stand, and the post insulators are
   sized for their insulation level, the pollution of the site and their cantilever load: the creepage distance is
   measured on the profile of the porcelain body whose revolution builds it, and the number and spacing of the sheds
-  and the core diameter are found by iterations
+  and the core diameter are found by iterations. A 63 kV line bay (disconnectors, circuit breaker, instrument
+  transformers, surge arresters, gantry, busbars) is laid out by iterations on its architecture parameters: its live
+  and earthed parts, reduced to capsules around 3D line segments, are checked for the clearances in the closed and
+  open states of the disconnectors, and each violated clearance widens the phase spacing or the bay, or raises the
+  busbars or the gantry. The tubes, the downlead and the post insulators are chosen for the current and the
+  short-circuit forces, and the bay is placed on the plot inside the area for the live parts
 
 ### Fixed
 
