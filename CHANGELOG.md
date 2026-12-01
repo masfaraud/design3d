@@ -64,6 +64,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- BSplineFace3D triangulation: the grid points at a vertex of the discretized boundary, up to rounding errors, are
+  no longer kept beside it, which gave triangles with two coincident vertices, drawn as edges by the viewer
 - ClosedShell3D.subtract: subtracting a disjoint shell returns the shell alone instead of both shells, and a shell
   inside the subtracted one returns an empty list instead of the subtracted shell
 - ClosedShell3D.point_inside: a ray crossing the shell at an edge or a vertex no longer decides the result with a
