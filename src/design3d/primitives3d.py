@@ -923,10 +923,9 @@ class RevolvedProfile(shells.ClosedShell3D):
         Volume from Guldin formulae.
 
         """
-        point1 = self.axis_point.plane_projection3d(self.frame.origin, self.frame.u, self.frame.v)
-        p1_2d = point1.to_2d(self.axis_point, self.frame.u, self.frame.v)
-        p2_3d = self.axis_point + design3d.Point3D(self.axis.vector)
-        p2_2d = p2_3d.to_2d(self.frame.origin, self.frame.u, self.frame.v)
+        # Revolution axis expressed in the contour frame, both points with the frame origin as reference
+        p1_2d = self.axis_point.to_2d(self.frame.origin, self.frame.u, self.frame.v)
+        p2_2d = (self.axis_point + self.axis).to_2d(self.frame.origin, self.frame.u, self.frame.v)
         axis_2d = curves.Line2D(p1_2d, p2_2d)
         com = self.contour2d.center_of_mass()
         if com is not False:

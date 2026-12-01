@@ -35,6 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- RevolvedProfile.volume: no longer raises an AttributeError (stale `Vector3D.vector` attribute), and the revolution
+  axis is expressed relative to the contour frame origin, so the volume is right when this origin is off the axis
 - ClosedShell3D.subtract: subtracting a disjoint shell returns the shell alone instead of both shells, and a shell
   inside the subtracted one returns an empty list instead of the subtracted shell
 - ClosedShell3D.point_inside: a ray crossing the shell at an edge or a vertex no longer decides the result with a
