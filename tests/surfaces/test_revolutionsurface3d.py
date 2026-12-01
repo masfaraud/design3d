@@ -201,6 +201,36 @@ class TestRevolutionSurface3D(unittest.TestCase):
         self.assertAlmostEqual(arc.radius, 0.017000000000019)
         self.assertTrue(arc.center.is_close(design3d.Point3D(0.0, 0.007299999999984744, -8.104628079745562e-19)))
 
+    def test_point_belongs(self):
+        self.assertTrue(self.surface.point_belongs(self.arc.middle_point()))
+        self.assertTrue(self.surface.point_belongs(self.arc.middle_point().rotation(self.axis_point, self.axis, 2.0)))
+        self.assertFalse(self.surface.point_belongs(design3d.Point3D(0.45, 0, 0.6)))
+        # Points turned to the profile beyond its ends: point3d_to_2d raises an error for them.
+        self.assertFalse(self.surface.point_belongs(design3d.Point3D(0.5, 0, 0)))
+        self.assertFalse(self.surface.point_belongs(design3d.Point3D(0, 0.5, 0)))
+
+    def test_is_coincident(self):
+        self.assertTrue(self.surface.is_coincident(self.surface))
+        # The same profile turned around the axis, with another point of the axis and the axis reversed.
+        rotated_arc = self.arc.rotation(design3d.O3D, design3d.Z3D, 1.0)
+        self.assertTrue(
+            self.surface.is_coincident(surfaces.RevolutionSurface3D(rotated_arc, design3d.Point3D(0, 0, 2), -self.axis))
+        )
+        # A part of the profile lies on the surface.
+        part_of_arc = self.arc.split(self.arc.middle_point())[0]
+        part_surface = surfaces.RevolutionSurface3D(part_of_arc, self.axis_point, self.axis)
+        self.assertTrue(self.surface.is_coincident(part_surface))
+        self.assertTrue(part_surface.is_coincident(self.surface))
+
+        moved_axis_point = design3d.Point3D(0.001, 0, 0)
+        self.assertFalse(
+            self.surface.is_coincident(surfaces.RevolutionSurface3D(self.arc, moved_axis_point, self.axis))
+        )
+        self.assertFalse(
+            self.surface.is_coincident(surfaces.RevolutionSurface3D(self.linesegment, self.axis_point, self.axis))
+        )
+        self.assertFalse(self.surface.is_coincident(surfaces.Plane3D(design3d.OXYZ)))
+
 
 if __name__ == "__main__":
     unittest.main()
