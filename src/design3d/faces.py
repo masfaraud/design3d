@@ -25,6 +25,7 @@ from design3d.utils.lazy_import import lazy_import
 from design3d.utils.parametric import update_face_grid_points_with_inner_polygons
 
 plt = lazy_import("matplotlib.pyplot")
+spatial = lazy_import("scipy.spatial")
 
 warnings.simplefilter("once")
 
@@ -1476,6 +1477,9 @@ class Face3D(design3d.core.Primitive3D):
             return False
         if math.isclose(self.area(), 0.0, abs_tol=1e-10):
             return False
+        if min(self.bounding_box.size) < 1e-9:
+            # A flat bounding box, of a planar face aligned with the axes, cannot be turned into a block
+            return True
         bbox_block_faces = design3d.primitives3d.Block.from_bounding_box(self.bounding_box).faces
         if not any(bbox_face.line_intersections(linesegment.line) for bbox_face in bbox_block_faces):
             return False
@@ -2701,6 +2705,14 @@ class CylindricalFace3D(PeriodicalFaceMixin, Face3D):
         """Returns a copy of the CylindricalFace3D."""
         return CylindricalFace3D(self.surface3d.copy(deep, memo), self.surface2d.copy(), self.name)
 
+    def area(self):
+        """
+        Computes the area of the face.
+
+        The surface element is radius * du * dv, u being the angle around the axis and v the height.
+        """
+        return self.surface3d.radius * self.surface2d.area()
+
     def triangulation_lines(self, angle_resolution=5):
         """
         Specifies the number of subdivision when using triangulation by lines. (Old triangulation).
@@ -3034,6 +3046,21 @@ class ConicalFace3D(PeriodicalFaceMixin, Face3D):
     def __init__(self, surface3d: surfaces.ConicalSurface3D, surface2d: surfaces.Surface2D, name: str = ""):
         Face3D.__init__(self, surface3d=surface3d, surface2d=surface2d, name=name)
         self._bbox = None
+
+    def area(self):
+        """
+        Computes the area of the face.
+
+        The surface element is abs(ref_radius + v * tan(semi_angle)) / cos(semi_angle) * du * dv, u being the angle
+        around the axis and v the height. It is linear in v on the face, which lies on a single nappe of the cone,
+        so its integral is its value at the center of mass of the 2D surface times the area of the 2D surface.
+        """
+        surface = self.surface3d
+        area2d = self.surface2d.area()
+        if area2d == 0.0:
+            return 0.0
+        v_center = self.surface2d.center_of_mass().y
+        return area2d * abs(surface.ref_radius + v_center * math.tan(surface.semi_angle)) / math.cos(surface.semi_angle)
 
     def triangulation_lines(self, angle_resolution=5):
         """
@@ -3647,13 +3674,21 @@ class BSplineFace3D(Face3D):
 
     @staticmethod
     def _update_grid_points_with_outer_polygon(outer_polygon, grid_points):
-        """Helper function to grid_points."""
-        # Find the indices where points_in_polygon is True (i.e., points inside the polygon)
+        """
+        Helper function to grid_points: keeps the grid points inside the outer polygon or on its edges, except the
+        ones at a vertex of the polygon. A grid point on the boundary is often at the same parameters as a point of the
+        discretized boundary, up to rounding errors: keeping both would give triangles with two coincident vertices.
+        """
+        # Find the indices where points_in_polygon is False (i.e., points outside the polygon)
         indices = np.where(outer_polygon.points_in_polygon(grid_points, include_edge_points=True) == 0)[0]
-        grid_points = np.delete(grid_points, indices, axis=0)
-        polygon_points = set(outer_polygon.points)
-        points = [design3d.Point2D(*point) for point in grid_points if design3d.Point2D(*point) not in polygon_points]
-        return points
+        grid_points = np.delete(np.asarray(grid_points, dtype=np.float64), indices, axis=0)
+        if not len(grid_points):
+            return []
+        polygon_points = np.array([[point.x, point.y] for point in outer_polygon.points])
+        u_min, u_max, v_min, v_max = outer_polygon.bounding_rectangle.bounds()
+        tolerance = 1e-6 * math.hypot(u_max - u_min, v_max - v_min)
+        distances, _ = spatial.cKDTree(polygon_points).query(grid_points)
+        return [design3d.Point2D(*point) for point in grid_points[distances > tolerance]]
 
     def pair_with(self, other_bspline_face3d):
         """

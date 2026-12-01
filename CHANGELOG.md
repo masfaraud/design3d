@@ -41,6 +41,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   non-planar faces instead of projecting them on the frame of the surface, which B-spline surfaces don't have
 - RevolutionSurface3D.point_belongs returns False instead of raising an error for a point beyond the ends of the
   profile
+- BSplineFace3D triangulation: the grid points at a vertex of the discretized boundary, up to rounding errors, are
+  no longer kept beside it, which gave triangles with two coincident vertices, drawn as edges by the viewer
 - ClosedShell3D.subtract: subtracting a disjoint shell returns the shell alone instead of both shells, and a shell
   inside the subtracted one returns an empty list instead of the subtracted shell
 - ClosedShell3D.point_inside: a ray crossing the shell at an edge or a vertex no longer decides the result with a
@@ -110,6 +112,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - RoundedLineSegments2D.offset_lines: a single line is offset, instead of being left in place, adjacent sides
   parallel to each other and the closing line of a closed contour no longer make it fail, and a free end of an
   opened wire moves along the normal of the lines
+- ConicalFace3D.area and CylindricalFace3D.area: the area of the face, instead of the area of its 2D parametric
+  surface, which was in radians times meters
+- BSplineFace3D: line segment intersections, used by ray casting in `ClosedShell3D.point_inside`, no longer fail
+  with a `ZeroDivisionError` on planar faces aligned with the axes, such as the sides of a loft between identical
+  sections
 - ConicalSurface3D: line and plane intersections of cones narrowing along their axis (negative `semi_angle`, as the
   rounded corners of drafted extrusions) are computed on the cone instead of its other nappe. Planes parallel to a
   generator give their parabola when their frame origin is off the cone axis, and planes perpendicular to the axis
