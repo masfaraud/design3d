@@ -384,6 +384,19 @@ class TestClosedShell3D(unittest.TestCase):
         self.assertEqual(len(boxes), 3)
         self.assertEqual([block.faces for block in boxes], boxes_faces)
 
+    def test_get_coincident_faces_bspline(self):
+        # A box whose top face is a B-spline face: B-spline surfaces have no frame to project the faces on.
+        box1 = box(0, 0, 0, 1, 1, 1)
+        control_points = [
+            design3d.Point3D(x, y, 0.5 + (0.2 if x == y == 0 else 0)) for x in (-0.5, 0, 0.5) for y in (-0.5, 0, 0.5)
+        ]
+        surface = surfaces.BSplineSurface3D(2, 2, control_points, 3, 3, [3, 3], [3, 3], [0, 1], [0, 1])
+        top_face = faces.BSplineFace3D.from_surface_rectangular_cut(surface, 0, 1, 0, 1)
+        shell = shells.ClosedShell3D([face for face in box1.faces if face.bounding_box.center.z < 0.49] + [top_face])
+        coincident_faces = shell.get_coincident_faces(shell)
+        self.assertIn((top_face, top_face), coincident_faces)
+        self.assertEqual(len(coincident_faces), 6)
+
     def test_merge_faces(self):
         union_faces = box(0, 0, 0, 2, 2, 2).union(box(2, 0, 0, 2, 2, 2))[0].faces
         shell = shells.ClosedShell3D(union_faces)

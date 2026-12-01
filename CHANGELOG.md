@@ -64,6 +64,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Boolean operations of closed shells with spherical, extrusion, revolution or B-spline faces no longer fail at once:
+  these surfaces implement `is_coincident`. Extrusion, revolution and B-spline surfaces are coincident when one lies
+  on the other, whatever their parametrizations. `ClosedShell3D.get_coincident_faces` compares the bounding boxes of
+  non-planar faces instead of projecting them on the frame of the surface, which B-spline surfaces don't have
+- RevolutionSurface3D.point_belongs returns False instead of raising an error for a point beyond the ends of the
+  profile
 - BSplineFace3D triangulation: the grid points at a vertex of the discretized boundary, up to rounding errors, are
   no longer kept beside it, which gave triangles with two coincident vertices, drawn as edges by the viewer
 - ClosedShell3D.subtract: subtracting a disjoint shell returns the shell alone instead of both shells, and a shell

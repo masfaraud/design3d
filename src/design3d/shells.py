@@ -1361,6 +1361,11 @@ class ClosedShell3D(Shell3D):
         for face1 in self.faces:
             for face2 in shell2.faces:
                 if face1.surface3d.is_coincident(face2.surface3d, abs_tol):
+                    if not isinstance(face1.surface3d, surfaces.Plane3D):
+                        # The faces can't be projected on a plane: B-spline surfaces have no frame.
+                        if face1.bounding_box.is_intersecting(face2.bounding_box, abs_tol):
+                            list_coincident_faces.append((face1, face2))
+                        continue
                     contour1 = face1.outer_contour3d.to_2d(
                         face1.surface3d.frame.origin, face1.surface3d.frame.u, face1.surface3d.frame.v
                     )

@@ -1354,6 +1354,22 @@ class Surface3D(DataEqualityObject):
             return True
         return False
 
+    def _is_coincident_by_sampling(self, self_points, other_surface, other_points, abs_tol: float = 1e-6):
+        """
+        Verifies if one of two surfaces lies on the other one, from points sampled on each surface.
+
+        One surface may be a part of the other one: the points of either surface must all lie on the other one.
+
+        :param self_points: points sampled on this surface.
+        :param other_surface: other surface 3d.
+        :param other_points: points sampled on the other surface.
+        :param abs_tol: tolerance.
+        :return: True if one surface lies on the other one, False otherwise.
+        """
+        return all(other_surface.point_belongs(point, abs_tol) for point in self_points) or all(
+            self.point_belongs(point, abs_tol) for point in other_points
+        )
+
 
 class Plane3D(Surface3D):
     """
@@ -5190,6 +5206,20 @@ class SphericalSurface3D(UVPeriodicalSurface):
             return True
         return False
 
+    def is_coincident(self, surface3d, abs_tol: float = 1e-6):
+        """
+        Verifies if two spherical surfaces are coincident: they have the same center and radius.
+
+        :param surface3d: other surface 3d.
+        :param abs_tol: tolerance.
+        :return: True if they are coincident, False otherwise.
+        """
+        if not isinstance(surface3d, SphericalSurface3D):
+            return False
+        return self.frame.origin.is_close(surface3d.frame.origin, abs_tol) and math.isclose(
+            self.radius, surface3d.radius, abs_tol=abs_tol
+        )
+
     @property
     def domain_u(self):
         """The parametric domain of the surface in the U direction."""
@@ -6337,6 +6367,28 @@ class ExtrusionSurface3D(Surface3D):
             return True
         return False
 
+    def is_coincident(self, surface3d, abs_tol: float = 1e-6):
+        """
+        Verifies if two extrusion surfaces are coincident.
+
+        Their directions are parallel and the profile of one surface lies on the other one: the profiles may be
+        translated along the direction, and one may be a part of the other.
+
+        :param surface3d: other surface 3d.
+        :param abs_tol: tolerance.
+        :return: True if they are coincident, False otherwise.
+        """
+        if not isinstance(surface3d, ExtrusionSurface3D):
+            return False
+        if not self.direction.is_colinear_to(surface3d.direction, abs_tol):
+            return False
+        return self._is_coincident_by_sampling(
+            self.edge.discretization_points(number_points=10),
+            surface3d,
+            surface3d.edge.discretization_points(number_points=10),
+            abs_tol,
+        )
+
     @property
     def x_periodicity(self):
         """Returns the periodicity in x direction."""
@@ -6798,6 +6850,31 @@ class RevolutionSurface3D(UPeriodicalSurface):
             return True
         return False
 
+    def is_coincident(self, surface3d, abs_tol: float = 1e-6):
+        """
+        Verifies if two revolution surfaces are coincident.
+
+        Their axes are the same line and the profile of one surface lies on the other one: the profiles may be
+        turned around the axis, and one may be a part of the other.
+
+        :param surface3d: other surface 3d.
+        :param abs_tol: tolerance.
+        :return: True if they are coincident, False otherwise.
+        """
+        if not isinstance(surface3d, RevolutionSurface3D):
+            return False
+        axis_line = curves.Line3D.from_point_and_vector(self.axis_point, self.axis)
+        if not self.axis.is_colinear_to(surface3d.axis, abs_tol) or not math.isclose(
+            axis_line.point_distance(surface3d.axis_point), 0.0, abs_tol=abs_tol
+        ):
+            return False
+        return self._is_coincident_by_sampling(
+            self.edge.discretization_points(number_points=10),
+            surface3d,
+            surface3d.edge.discretization_points(number_points=10),
+            abs_tol,
+        )
+
     @property
     def y_periodicity(self):
         """
@@ -6859,6 +6936,21 @@ class RevolutionSurface3D(UPeriodicalSurface):
         point_at_curve = point3d.rotation(self.axis_point, self.axis, -u)
         v = self.edge.abscissa(point_at_curve)
         return design3d.Point2D(u, v)
+
+    def point_belongs(self, point3d, abs_tol: float = 1e-6):
+        """
+        Verifies if a point is on the revolution surface: turned around the axis to the profile, it is on the profile.
+
+        point3d_to_2d raises an error for a point which is not on the surface, so the generic point_distance can't
+        be used.
+
+        :param point3d: point to verify.
+        :param abs_tol: tolerance.
+        :return: True if the point is on the surface, False otherwise.
+        """
+        x, y, _ = self.frame.global_to_local_coordinates(point3d)
+        point_at_curve = point3d.rotation(self.axis_point, self.axis, -math.atan2(y, x))
+        return self.edge.point_belongs(point_at_curve, abs_tol)
 
     def parametric_points_to_3d(self, points: NDArray[np.float64]) -> NDArray[np.float64]:
         """
@@ -7425,6 +7517,33 @@ class BSplineSurface3D(Surface3D):
         Defines dessia common object equality.
         """
         return self == other_object
+
+    def _sample_points(self, number_points: int = 5):
+        """Points of the surface evaluated on a regular grid of its parametric domain."""
+        u_min, u_max, v_min, v_max = self.domain
+        return [
+            self.point2d_to_3d(design3d.Point2D(u_value, v_value))
+            for u_value in np.linspace(u_min, u_max, number_points)
+            for v_value in np.linspace(v_min, v_max, number_points)
+        ]
+
+    def is_coincident(self, surface3d, abs_tol: float = 1e-6):
+        """
+        Verifies if two B-spline surfaces are coincident.
+
+        One surface lies on the other one: their parametrizations may differ, and one may be a part of the other.
+
+        :param surface3d: other surface 3d.
+        :param abs_tol: tolerance.
+        :return: True if they are coincident, False otherwise.
+        """
+        if not isinstance(surface3d, BSplineSurface3D):
+            return False
+        if self == surface3d:
+            return True
+        if not self.bounding_box.is_intersecting(surface3d.bounding_box, abs_tol):
+            return False
+        return self._is_coincident_by_sampling(self._sample_points(), surface3d, surface3d._sample_points(), abs_tol)
 
     @property
     def data(self):
