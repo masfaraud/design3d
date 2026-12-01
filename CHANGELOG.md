@@ -35,6 +35,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `ClosedPolygon2D.points_convex_hull` returns a valid convex hull: the gift wrapping could miss hull vertices or
+  order them so that the polygon crossed itself, leaving points of the cloud outside of it, mostly with duplicated
+  or aligned points. It now uses the monotone chain algorithm, giving the counterclockwise hull vertices from the
+  highest point
 - `ClosedPolygon2D.self_intersects` checks the intersections between the non-adjacent edges of the polygon, instead
   of segments between points sorted along x, which raised an `IndexError` on most polygons
 - Boolean operations of closed shells with spherical, extrusion, revolution or B-spline faces no longer fail at once:

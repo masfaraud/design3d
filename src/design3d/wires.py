@@ -3277,71 +3277,48 @@ class ClosedPolygon2D(ClosedPolygonMixin, Contour2D):
     @classmethod
     def points_convex_hull(cls, points, name: str = ""):
         """
-        Creates a convex hull from a collection of 2D points.
+        Creates a convex hull from a collection of 2D points, with Andrew's monotone chain algorithm.
+
+        Duplicated points and points lying on the hull edges are not hull vertices. The hull vertices are ordered
+        counterclockwise, starting from the highest point (the leftmost one if several points share the highest y).
+
+        :param points: the 2D points.
+        :param name: the name of the polygon.
+        :return: the convex hull as a ClosedPolygon2D, or None if there are less than 3 points.
         """
         if len(points) < 3:
             return None
 
-        points_hull = [point.copy() for point in points]
+        sorted_points = sorted(points, key=lambda point: (point.x, point.y))
+        # Tolerance on the cross product, relative to the size of the cloud, to drop points that are aligned with a
+        # hull edge up to floating point errors
+        span = max(
+            sorted_points[-1].x - sorted_points[0].x,
+            max(point.y for point in points) - min(point.y for point in points),
+        )
+        tolerance = 1e-12 * span**2
 
-        _, pos_ymax = argmax([point.y for point in points_hull])
-        point_start = points_hull[pos_ymax]
-        hull = [point_start]
+        def cross(origin, point1, point2):
+            return (point1.x - origin.x) * (point2.y - origin.y) - (point1.y - origin.y) * (point2.x - origin.x)
 
-        barycenter = points_hull[0]
-        for point in points_hull[1:]:
-            barycenter += point
-        barycenter = barycenter / (len(points_hull))
-        # second point of hull
-        theta = []
-        remaining_points = points_hull
-        del remaining_points[pos_ymax]
+        def half_hull(ordered_points):
+            chain = []
+            for point in ordered_points:
+                while len(chain) >= 2 and cross(chain[-2], chain[-1], point) <= tolerance:
+                    chain.pop()
+                chain.append(point)
+            return chain[:-1]
 
-        vec1 = point_start - barycenter
-        for point in remaining_points:
-            vec2 = point - point_start
-            theta_i = -design3d.geometry.clockwise_angle(vec1, vec2)
-            theta.append(theta_i)
+        hull = half_hull(sorted_points) + half_hull(reversed(sorted_points))
+        if len(hull) < 3:
+            # All the points are aligned
+            return None
 
-        min_theta, posmin_theta = argmin(theta)
-        next_point = remaining_points[posmin_theta]
-        hull.append(next_point)
-        del remaining_points[posmin_theta]
-        # Adding first point to close the loop at the end
-        remaining_points.append(hull[0])
+        # Starts from the highest point, as before
+        i_start = max(range(len(hull)), key=lambda i: (hull[i].y, -hull[i].x))
+        hull = hull[i_start:] + hull[:i_start]
 
-        initial_vector = vec1.copy()
-        total_angle = 0
-        while not next_point.is_close(point_start):
-            vec1 = next_point - hull[-2]
-            theta = []
-            for point in remaining_points:
-                vec2 = point - next_point
-                theta_i = -design3d.geometry.clockwise_angle(vec1, vec2)
-                theta.append(theta_i)
-
-            min_theta, posmin_theta = argmin(theta)
-            if math.isclose(min_theta, -2 * math.pi, abs_tol=1e-6) or math.isclose(min_theta, 0, abs_tol=1e-6):
-                if remaining_points[posmin_theta] == point_start:
-                    break
-
-            else:
-                next_point = remaining_points[posmin_theta]
-
-                vec_next_point = next_point - barycenter
-                total_angle += 2 * math.pi - design3d.geometry.clockwise_angle(initial_vector, vec_next_point)
-
-                if total_angle > 2 * math.pi:
-                    break
-                initial_vector = vec_next_point
-
-                hull.append(next_point)
-
-            del remaining_points[posmin_theta]
-
-        hull.pop()
-
-        return cls(hull, name=name)
+        return cls([point.copy() for point in hull], name=name)
 
     @classmethod
     def concave_hull(cls, points, concavity, scale_factor, name: str = ""):
