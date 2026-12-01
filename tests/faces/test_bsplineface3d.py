@@ -1582,6 +1582,30 @@ class TestBSplineFace3D(unittest.TestCase):
         radial_gaps = cone_radii - np.hypot(centroids[:, 0], centroids[:, 1])
         self.assertLess(radial_gaps.max(), 0.03 * radius1)
 
+    def test_triangulation_without_degenerate_triangles(self):
+        # Half cylinder with 41 control points in u: the grid of the mesh has points on the boundary of the face, at
+        # the same parameters as the points of the discretized boundary, up to rounding errors. They must be merged,
+        # otherwise the mesh has triangles with two coincident vertices, which the viewer draws as edges.
+        number_points_u, number_points_v = 41, 10
+        points = []
+        for i in range(number_points_u):
+            angle = np.pi * i / (number_points_u - 1)
+            for j in range(number_points_v):
+                points.append(design3d.Point3D(np.cos(angle), np.sin(angle), 0.5 * j))
+        surface = surfaces.BSplineSurface3D.from_points_interpolation(points, number_points_u, number_points_v, 3, 3)
+        face = faces.BSplineFace3D.from_surface_rectangular_cut(surface, 0.0, 1.0, 0.0, 1.0)
+        mesh = face.triangulation()
+        vertices = np.array(mesh.vertices)
+        triangles = np.array(mesh.triangles)
+        areas = np.linalg.norm(
+            np.cross(
+                vertices[triangles[:, 1]] - vertices[triangles[:, 0]],
+                vertices[triangles[:, 2]] - vertices[triangles[:, 0]],
+            ),
+            axis=1,
+        )
+        self.assertGreater(areas.min(), 1e-10)
+
     def test_linesegment_intersections_planar_face(self):
         # A planar B-spline face, as the side of a loft between identical sections: its bounding box is flat
         points = [design3d.Point3D(x, 0.0, z) for x in (0.0, 0.5, 1.0) for z in (0.0, 0.5, 1.0)]

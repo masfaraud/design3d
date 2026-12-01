@@ -25,6 +25,7 @@ from design3d.utils.lazy_import import lazy_import
 from design3d.utils.parametric import update_face_grid_points_with_inner_polygons
 
 plt = lazy_import("matplotlib.pyplot")
+spatial = lazy_import("scipy.spatial")
 
 warnings.simplefilter("once")
 
@@ -3673,13 +3674,21 @@ class BSplineFace3D(Face3D):
 
     @staticmethod
     def _update_grid_points_with_outer_polygon(outer_polygon, grid_points):
-        """Helper function to grid_points."""
-        # Find the indices where points_in_polygon is True (i.e., points inside the polygon)
+        """
+        Helper function to grid_points: keeps the grid points inside the outer polygon or on its edges, except the
+        ones at a vertex of the polygon. A grid point on the boundary is often at the same parameters as a point of the
+        discretized boundary, up to rounding errors: keeping both would give triangles with two coincident vertices.
+        """
+        # Find the indices where points_in_polygon is False (i.e., points outside the polygon)
         indices = np.where(outer_polygon.points_in_polygon(grid_points, include_edge_points=True) == 0)[0]
-        grid_points = np.delete(grid_points, indices, axis=0)
-        polygon_points = set(outer_polygon.points)
-        points = [design3d.Point2D(*point) for point in grid_points if design3d.Point2D(*point) not in polygon_points]
-        return points
+        grid_points = np.delete(np.asarray(grid_points, dtype=np.float64), indices, axis=0)
+        if not len(grid_points):
+            return []
+        polygon_points = np.array([[point.x, point.y] for point in outer_polygon.points])
+        u_min, u_max, v_min, v_max = outer_polygon.bounding_rectangle.bounds()
+        tolerance = 1e-6 * math.hypot(u_max - u_min, v_max - v_min)
+        distances, _ = spatial.cKDTree(polygon_points).query(grid_points)
+        return [design3d.Point2D(*point) for point in grid_points[distances > tolerance]]
 
     def pair_with(self, other_bspline_face3d):
         """

@@ -2584,6 +2584,16 @@ class TestBSplineSurface3D(unittest.TestCase):
         _, distance = surface.point_inversion_grid_search(point, 5e-5, 2)
         self.assertLess(distance, 5e-5)
 
+    def test_is_coincident(self):
+        self.assertTrue(self.spline_surf.is_coincident(self.spline_surf))
+        # A part of the surface, with another parametrization.
+        part_surface = self.spline_surf.split_surface_v(0.66)[0]
+        self.assertTrue(self.spline_surf.is_coincident(part_surface))
+        self.assertTrue(part_surface.is_coincident(self.spline_surf))
+
+        self.assertFalse(self.spline_surf.is_coincident(self.spline_surf.translation(design3d.Vector3D(0, 0, 0.01))))
+        self.assertFalse(self.spline_surf.is_coincident(surfaces.Plane3D(design3d.OXYZ)))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=0)
