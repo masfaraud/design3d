@@ -229,7 +229,11 @@ class WireMixin(DataEqualityObject):
             length += primitive_length
         # In case we did not find yet, ask last primitive its end
         if math.isclose(curvilinear_abscissa, length, abs_tol=1e-6):
-            return self.primitives[-1].end  # point_at_abscissa(primitive_length)
+            last_primitive = self.primitives[-1]
+            if isinstance(last_primitive, curves.ClosedCurve):
+                # A closed curve (circle, ellipse) has no end attribute: it ends at its start point
+                return last_primitive.point_at_abscissa(0.0)
+            return last_primitive.end
         raise ValueError("abscissa out of contour length")
 
     def split_with_two_points(self, point1, point2, abs_tol: float = 1e-6):

@@ -41,6 +41,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `BSplineFace3D.bounding_box` contains the whole face: it was computed from a 5 by 3 grid of points, which could
+  miss the interior of the face, such as the top and bottom of a circle swept along a curve. It now samples the
+  same grid as the triangulation, adapted to the control points of the surface
+- `Wire.point_at_abscissa` at the full length of a wire ending with a closed curve (a `Contour2D` made of a single
+  `Circle2D`, for instance) returns the start point of this curve instead of raising an AttributeError. Sweeping
+  such a contour along a B-spline curve works
 - RevolvedProfile.volume: no longer raises an AttributeError (stale `Vector3D.vector` attribute), and the revolution
   axis is expressed relative to the contour frame origin, so the volume is right when this origin is off the axis
 - `ClosedPolygon2D.points_convex_hull` returns a valid convex hull: the gift wrapping could miss hull vertices or
@@ -163,6 +169,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Reading STEP files, building faces from 3D contours, face intersections, Boolean operations and minimum distances
   of shells limit BLAS libraries to a single thread, which is 4 to 14 times faster on STEP files of B-spline faces.
   `design3d.utils.blas_threads.single_threaded_blas` applies the same limit to other computations
+- The triangulation of B-spline faces with many control points, such as sweeps along a BSplineCurve3D, is up to
+  25 times faster: `BSplineSurface3D.extract_curves` slices the control net instead of rebuilding the list of all its
+  control points for each point of a boundary curve. `control_points_matrix` and `simplify_surface` also build the
+  control points once
 
 ### Removed
 
