@@ -3721,44 +3721,27 @@ class ClosedPolygon2D(ClosedPolygonMixin, Contour2D):
 
     def point_in_polygon(self):
         """
-        In case the barycenter of the polygon is outside, this method finds another point inside the polygon.
+        Returns a point strictly inside the polygon: its barycenter when it is inside, another point otherwise.
 
         """
         barycenter = self.barycenter()
         if self.point_inside(barycenter):
             return barycenter
-        intersetions1 = {}
-        linex_pos = design3d.edges.LineSegment2D(design3d.O2D, design3d.X2D * 5)
-        linex_neg = design3d.edges.LineSegment2D(design3d.O2D, -design3d.X2D * 5)
-        liney_pos = design3d.edges.LineSegment2D(design3d.O2D, design3d.Y2D * 5)
-        liney_neg = design3d.edges.LineSegment2D(design3d.O2D, -design3d.Y2D * 5)
-        for line in [linex_pos, linex_neg, liney_pos, liney_neg]:
-            intersections = []
-            for line_segment in self.line_segments:
-                point_intersection = line_segment.linesegment_intersections(line)
-                intersections.extend(point_intersection)
-                if not point_intersection:
-                    if line.point_belongs(line_segment.start):
-                        intersections.append(line_segment.start)
-                    if line.point_belongs(line_segment.end):
-                        intersections.append(line_segment.end)
-            intersetions1[line] = intersections[:]
-        for i, value in enumerate(intersetions1.values()):
-            if not value:
-                if i % 2 == 0:
-                    if len(list(intersetions1.values())[i + 1]) == 2:
-                        translation1 = (
-                            list(intersetions1.values())[i + 1][0] + list(intersetions1.values())[i + 1][1]
-                        ) * 0.5
-                        break
-                if i % 2 != 0:
-                    if len(list(intersetions1.values())[i - 1]) == 2:
-                        translation1 = (
-                            list(intersetions1.values())[i - 1][0] + list(intersetions1.values())[i - 1][1]
-                        ) * 0.5
-                        break
-
-        return translation1
+        # Scan the polygon along a horizontal line through no vertex: the middle of the widest gap between the
+        # ordinates of the vertices. The line crosses the border an even number of times, and the segments between
+        # the crossings 0-1, 2-3... are inside the polygon.
+        ordinates = sorted({point.y for point in self.points})
+        _, y_low, y_high = max((y_high - y_low, y_low, y_high) for y_low, y_high in zip(ordinates[:-1], ordinates[1:]))
+        scan_y = 0.5 * (y_low + y_high)
+        crossings = []
+        for point1, point2 in zip(self.points, self.points[1:] + self.points[:1]):
+            if (point1.y - scan_y) * (point2.y - scan_y) < 0:
+                crossings.append(point1.x + (scan_y - point1.y) * (point2.x - point1.x) / (point2.y - point1.y))
+        crossings.sort()
+        _, x_start, x_end = max(
+            (x_end - x_start, x_start, x_end) for x_start, x_end in zip(crossings[::2], crossings[1::2])
+        )
+        return design3d.Point2D(0.5 * (x_start + x_end), scan_y)
 
     def get_possible_sewing_closing_points(self, polygon2, polygon_primitive, line_segment1: None, line_segment2: None):
         """
