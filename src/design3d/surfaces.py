@@ -7881,18 +7881,22 @@ class BSplineSurface3D(Surface3D):
         """
         umin, umax, d3din, d3dax = self.domain
 
+        # The control points of a boundary curve are a row or a column of the control net, sliced from the arrays:
+        # the control_points and weights properties rebuild the lists of the whole net at each call.
         def extract_from_surface_boundary_u(u_pos):
             weights = None
-            control_points = [self.control_points[j + (self.nb_v * u_pos)] for j in range(self.nb_v)]
+            row = slice(self.nb_v * u_pos, self.nb_v * (u_pos + 1))
+            control_points = self.ctrlpts[row].copy()
             if self.rational:
-                weights = [self.weights[j + (self.nb_v * u_pos)] for j in range(self.nb_v)]
+                weights = self._weights[row].tolist()
             return edges.BSplineCurve3D(self.degree_v, control_points, self.v_multiplicities, self.v_knots, weights)
 
         def extract_from_surface_boundary_v(v_pos):
             weights = None
-            control_points = [self.control_points[v_pos + (self.nb_v * i)] for i in range(self.nb_u)]
+            column = slice(v_pos, None, self.nb_v)
+            control_points = self.ctrlpts[column].copy()
             if self.rational:
-                weights = [self.weights[v_pos + (self.nb_v * i)] for i in range(self.nb_u)]
+                weights = self._weights[column].tolist()
             return edges.BSplineCurve3D(self.degree_u, control_points, self.u_multiplicities, self.u_knots, weights)
 
         # v-direction
@@ -8136,11 +8140,7 @@ class BSplineSurface3D(Surface3D):
         Define control points like a matrix, for each coordinate: x:0, y:1, z:2.
         """
 
-        points = np.empty((self.nb_u, self.nb_v))
-        for i in range(0, self.nb_u):
-            for j in range(0, self.nb_v):
-                points[i][j] = self.control_points_table[i][j][coordinates]
-        return points
+        return np.array(self.ctrlpts[:, coordinates], dtype=np.float64).reshape(self.nb_u, self.nb_v)
 
     def basis_functions_u(self, u, k, i):
         """
@@ -9254,9 +9254,10 @@ class BSplineSurface3D(Surface3D):
 
         :return: A planar surface if possible, otherwise, returns self.
         """
-        points = [self.control_points[0]]
+        control_points = self.control_points
+        points = [control_points[0]]
         vector_list = []
-        for point in self.control_points[1:]:
+        for point in control_points[1:]:
             vector = point - points[0]
             is_colinear = any(vector.is_colinear_to(other_vector) for other_vector in vector_list)
             if not point.in_list(points) and not is_colinear:
@@ -9264,7 +9265,7 @@ class BSplineSurface3D(Surface3D):
                 vector_list.append(vector)
                 if len(points) == 3:
                     plane3d = Plane3D.from_3_points(*points)
-                    if all(plane3d.point_belongs(point) for point in self.control_points):
+                    if all(plane3d.point_belongs(point) for point in control_points):
                         return plane3d
                     break
         return self

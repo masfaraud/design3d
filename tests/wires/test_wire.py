@@ -5,10 +5,20 @@ Unit tests for design3d.wires.Wire
 import unittest
 
 import design3d
-from design3d import edges, wires
+from design3d import curves, edges, wires
 
 
 class TestWire(unittest.TestCase):
+    def test_point_at_abscissa_closed_curve(self):
+        circle = curves.Circle2D(design3d.OXY, 0.05)
+        contour = wires.Contour2D([circle])
+        start = circle.point_at_abscissa(0.0)
+        self.assertTrue(contour.point_at_abscissa(0.0).is_close(start))
+        self.assertTrue(contour.point_at_abscissa(contour.length()).is_close(start))
+        points = contour.discretization_points(number_points=5)
+        self.assertEqual(len(points), 5)
+        self.assertTrue(points[-1].is_close(start))
+
     def test_from_edge(self):
         lns2d = edges.LineSegment2D(design3d.Point2D(0.2, 0.1), design3d.Point2D(0.5, 0.8))
         wire = wires.Wire2D.from_edge(lns2d, 2)

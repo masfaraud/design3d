@@ -11,7 +11,7 @@ function design3dViewer(ctx) {
    var HIGHLIGHT = new BABYLON.Color3(0.15, 0.3, 0.6);
    var nodes = [];             // every tree node, in display order
    var meshToNode = new Map(); // babylon mesh uniqueId -> deepest node owning it
-   var selected = null;
+   var selection = [];         // selected nodes, the last one being the active one
 
    // ---------------------------------------------------------------- tree model
    function makeNode(name, type, parent) {
@@ -125,7 +125,7 @@ function design3dViewer(ctx) {
       var row = el("div", {"class": "d3d-row"});
       row.style.paddingLeft = (4 + 14 * depth) + "px";
       var caret = el("span", {"class": "d3d-caret"}, node.children.length ? (node.expanded ? "▾" : "▸") : "");
-      var checkbox = el("input", {type: "checkbox", title: "Show / hide (H)"});
+      var checkbox = el("input", {type: "checkbox", title: "Show / hide (Space or H)"});
       checkbox.checked = node.visible;
       row.appendChild(caret);
       row.appendChild(checkbox);
@@ -140,12 +140,13 @@ function design3dViewer(ctx) {
       if (node.type !== node.name && node.parent) row.appendChild(el("span", {"class": "d3d-type"}, node.type));
       caret.addEventListener("click", function (e) { e.stopPropagation(); toggleExpanded(node); });
       checkbox.addEventListener("click", function (e) { e.stopPropagation(); setVisible(node, checkbox.checked); });
-      row.addEventListener("click", function () { select(node); });
+      row.addEventListener("click", function (e) { select(node, e.ctrlKey || e.metaKey); });
       row.addEventListener("dblclick", function () { focus(node); });
       node.row = row;
       node.caret = caret;
       node.checkbox = checkbox;
       updateRowState(node);
+      if (selection.indexOf(node) >= 0) row.classList.add("d3d-selected");
       return row;
    }
 
@@ -172,7 +173,6 @@ function design3dViewer(ctx) {
       treeEl.textContent = "";
       treeEl.appendChild(renderRow(root, 0));
       treeEl.appendChild(renderChildren(root, 0));
-      if (selected && selected.row) selected.row.classList.add("d3d-selected");
    }
 
    function toggleExpanded(node, expanded) {
@@ -194,14 +194,23 @@ function design3dViewer(ctx) {
       if (node.row) node.row.scrollIntoView({block: "nearest"});
    }
 
+   // Number of nodes with geometry shown and in total among a node and its descendants
+   function visibilityCount(node) {
+      var count = {shown: 0, total: 0};
+      walk(node, function (n) { if (n.meshes.length || n.lines.length) { count.total++; if (n.visible) count.shown++; } });
+      return count;
+   }
+
+   // A node is shown when part of it is
+   function isShown(node) { return visibilityCount(node).shown > 0; }
+
    // Checkbox state: checked, unchecked or indeterminate when descendants are mixed
    function updateRowState(node) {
       if (!node.checkbox) return;
-      var shown = 0, total = 0;
-      walk(node, function (n) { if (n.meshes.length || n.lines.length) { total++; if (n.visible) shown++; } });
-      node.checkbox.checked = shown > 0;
-      node.checkbox.indeterminate = shown > 0 && shown < total;
-      node.row.classList.toggle("d3d-hidden", shown === 0);
+      var count = visibilityCount(node);
+      node.checkbox.checked = count.shown > 0;
+      node.checkbox.indeterminate = count.shown > 0 && count.shown < count.total;
+      node.row.classList.toggle("d3d-hidden", count.shown === 0);
    }
 
    function updateAncestorsState(node) {
@@ -219,14 +228,28 @@ function design3dViewer(ctx) {
       // A shell mesh with face children: the faces follow the shell
       nodeMeshes(node).forEach(function (m) { m.isVisible = visible; });
       updateAncestorsState(node);
-      if (node === selected) renderProps();
+      if (selection.some(function (n) { return isInside(node, n) || isInside(n, node); })) renderProps();
+   }
+
+   // Whether a node is the given ancestor or one of its descendants
+   function isInside(node, ancestor) {
+      for (var n = node; n; n = n.parent) if (n === ancestor) return true;
+      return false;
+   }
+
+   // Hides the nodes when one of them is shown, shows them otherwise
+   function toggleVisible(nodesToToggle) {
+      if (!nodesToToggle.length) return;
+      var visible = !nodesToToggle.some(isShown);
+      nodesToToggle.forEach(function (n) { setVisible(n, visible); });
    }
 
    function showAll() { setVisible(root, true); }
 
-   function isolate(node) {
+   // Shows only the given node or nodes
+   function isolate(nodesToShow) {
       setVisible(root, false);
-      setVisible(node, true);
+      [].concat(nodesToShow).forEach(function (n) { setVisible(n, true); });
    }
 
    function setAlpha(node, alpha) {
@@ -252,7 +275,6 @@ function design3dViewer(ctx) {
          if (m.edgesColor) m.edgesColor.a = orig.edgesAlpha;
       });
       walk(node, function (n) { if (n.swatch) n.swatch.style.background = nodeColor(n); });
-      renderProps();
    }
 
    function highlight(node, on) {
@@ -262,23 +284,32 @@ function design3dViewer(ctx) {
       });
    }
 
-   function select(node) {
-      if (selected) {
-         highlight(selected, false);
-         if (selected.row) selected.row.classList.remove("d3d-selected");
-      }
-      selected = node;
-      if (node) {
-         if (node !== root) highlight(node, true);
-         reveal(node);
-         if (node.row) node.row.classList.add("d3d-selected");
-      }
+   // Selects a node, or clears the selection when node is null. With additive (Ctrl or Cmd click), the node is
+   // added to the selection, or removed from it when it was already selected.
+   function select(node, additive) {
+      var previous = selection;
+      if (!additive) selection = node ? [node] : [];
+      else if (node && selection.indexOf(node) >= 0) selection = selection.filter(function (n) { return n !== node; });
+      else if (node) selection = selection.concat([node]);
+      previous.forEach(function (n) {
+         highlight(n, false);
+         if (n.row) n.row.classList.remove("d3d-selected");
+      });
+      // Highlighted again after the removed nodes: a selected node may share meshes with them
+      selection.forEach(function (n) {
+         if (n !== root) highlight(n, true);
+         if (n.row) n.row.classList.add("d3d-selected");
+      });
+      if (node && selection.indexOf(node) >= 0) reveal(node);
       renderProps();
    }
 
+   // Bounding box of a node or a list of nodes
    function boundingBox(node, visibleOnly) {
       var min = null, max = null;
-      geometryMeshes(node).concat(nodeLines(node)).forEach(function (m) {
+      var objects = [];
+      [].concat(node).forEach(function (n) { objects.push.apply(objects, geometryMeshes(n).concat(nodeLines(n))); });
+      objects.forEach(function (m) {
          if (visibleOnly && !m.isVisible) return;
          m.computeWorldMatrix(true);
          var box = m.getBoundingInfo().boundingBox;
@@ -288,8 +319,10 @@ function design3dViewer(ctx) {
       return min ? {min: min, max: max} : null;
    }
 
+   // Zooms on a node or a list of nodes, the whole model by default
    function focus(node) {
-      var box = boundingBox(node || root, true) || boundingBox(node || root, false);
+      if (!node || (Array.isArray(node) && !node.length)) node = root;
+      var box = boundingBox(node, true) || boundingBox(node, false);
       if (!box) return;
       var center = box.min.add(box.max).scale(0.5);
       var radius = Math.max(box.max.subtract(box.min).length() / 2, 1e-6 * data.max_length);
@@ -362,6 +395,85 @@ function design3dViewer(ctx) {
       return camera.mode === BABYLON.Camera.PERSPECTIVE_CAMERA;
    }
    setOrthographic(true);
+
+   // ---------------------------------------------------------------- orbit pivot
+   // Dragging in the 3D view orbits around the point of the model under the cursor, or around the camera target
+   // when the cursor is in the void, and a marker shows this pivot during the rotation. The babylonjs camera turns
+   // around its target: after each rotation of the camera, its target is moved so that the pivot stays still.
+   var orbitAtCursor = true;
+   var pivot = null; // {point, alpha, beta} while the left button is down in the 3D view
+   var pivotMarker = BABYLON.MeshBuilder.CreateSphere("d3dPivot", {diameter: 1, segments: 12}, scene);
+   var pivotMaterial = new BABYLON.StandardMaterial("d3dPivotMaterial", scene);
+   pivotMaterial.disableLighting = true;
+   pivotMaterial.emissiveColor = BABYLON.Color3.FromHexString(data.dark_mode ? "#6ea0ff" : "#2f6fde");
+   pivotMaterial.alpha = 0.85;
+   pivotMarker.material = pivotMaterial;
+   // Outlined to stand out from parts of the same color
+   pivotMarker.renderOutline = true;
+   pivotMarker.outlineColor = data.dark_mode ? BABYLON.Color3.Black() : BABYLON.Color3.White();
+   pivotMarker.outlineWidth = 0.12;
+   pivotMarker.isPickable = false;
+   // Second rendering group, drawn after clearing the depth buffer: the marker stays visible inside the model
+   pivotMarker.renderingGroupId = 1;
+   pivotMarker.setEnabled(false);
+
+   // Orthonormal frame of the camera for the angles alpha and beta: the derivatives of its direction from the
+   // target with respect to alpha and beta, and this direction, as computed by the babylonjs ArcRotateCamera
+   function orbitFrame(alpha, beta) {
+      var ca = Math.cos(alpha), sa = Math.sin(alpha), cb = Math.cos(beta), sb = Math.sin(beta);
+      return [new BABYLON.Vector3(-sa, 0, ca), new BABYLON.Vector3(ca * cb, -sb, sa * cb),
+              new BABYLON.Vector3(ca * sb, cb, sa * sb)].map(function (v) {
+         return BABYLON.Vector3.TransformNormal(v, camera._YToUpMatrix);
+      });
+   }
+
+   // Point of the visible model under the pointer, or null
+   function pointUnderCursor() {
+      var pick = scene.pick(scene.pointerX, scene.pointerY, function (m) {
+         return m.isPickable && m.isVisible && m.isEnabled() && m !== pivotMarker;
+      });
+      return pick && pick.hit ? pick.pickedPoint : null;
+   }
+
+   function startOrbit() {
+      stopViewAnimation();
+      var point = orbitAtCursor ? pointUnderCursor() : null;
+      pivot = {point: point || camera.target.clone(), alpha: camera.alpha, beta: camera.beta};
+   }
+
+   function endOrbit() {
+      pivot = null;
+      pivotMarker.setEnabled(false);
+   }
+
+   // The rotation of the camera since the last frame, applied to its target around the pivot
+   camera.onAfterCheckInputsObservable.add(function () {
+      if (!pivot || (camera.alpha === pivot.alpha && camera.beta === pivot.beta)) return;
+      var f0 = orbitFrame(pivot.alpha, pivot.beta), f1 = orbitFrame(camera.alpha, camera.beta);
+      var offset = camera.target.subtract(pivot.point), rotated = BABYLON.Vector3.Zero();
+      for (var i = 0; i < 3; i++) rotated.addInPlace(f1[i].scale(BABYLON.Vector3.Dot(offset, f0[i])));
+      camera.target.copyFrom(pivot.point.add(rotated));
+      pivot.alpha = camera.alpha;
+      pivot.beta = camera.beta;
+      pivotMarker.position.copyFrom(pivot.point);
+      pivotMarker.setEnabled(true);
+   });
+
+   // Constant size of the marker on the screen: 2.5% of the height of the view
+   scene.onBeforeRenderObservable.add(function () {
+      if (!pivotMarker.isEnabled()) return;
+      var depth = camera.radius;
+      if (camera.mode === BABYLON.Camera.PERSPECTIVE_CAMERA) {
+         var forward = camera.target.subtract(camera.position).normalize();
+         depth = Math.max(BABYLON.Vector3.Dot(pivotMarker.position.subtract(camera.position), forward), camera.minZ);
+      }
+      pivotMarker.scaling.setAll(0.05 * depth * Math.tan(camera.fov / 2));
+   });
+
+   function toggleOrbitAtCursor() {
+      orbitAtCursor = !orbitAtCursor;
+      return orbitAtCursor;
+   }
 
    // ---------------------------------------------------------------- view cube
    // Chamfered cube oriented as the model, in its own small canvas: its 6 faces, 12 edges and 8 corners align the
@@ -565,21 +677,25 @@ function design3dViewer(ctx) {
    // ---------------------------------------------------------------- properties of the selection
    function renderProps() {
       props.textContent = "";
-      if (!selected) { props.hidden = true; return; }
+      if (!selection.length) { props.hidden = true; return; }
       props.hidden = false;
-      var node = selected;
-      props.appendChild(el("div", {"class": "d3d-prop-name", title: node.name}, node.name));
-      var info = [node.type];
-      var triangles = geometryMeshes(node).reduce(function (sum, m) { return sum + m.getTotalIndices() / 3; }, 0);
+      var nodesSel = selection.slice(), single = nodesSel.length === 1;
+      var name = single ? nodesSel[0].name : nodesSel.length + " selected nodes";
+      props.appendChild(el("div", {"class": "d3d-prop-name", title: name}, name));
+      var info = single ? [nodesSel[0].type] : [];
+      var meshes = [];
+      nodesSel.forEach(function (n) {
+         geometryMeshes(n).forEach(function (m) { if (meshes.indexOf(m) < 0) meshes.push(m); });
+      });
+      var triangles = meshes.reduce(function (sum, m) { return sum + m.getTotalIndices() / 3; }, 0);
       if (triangles) info.push(triangles + " triangles");
-      var box = boundingBox(node, false);
+      var box = boundingBox(nodesSel, false);
       if (box) {
          var size = box.max.subtract(box.min);
          info.push("size " + [size.x, size.y, size.z].map(function (v) { return +v.toPrecision(4); }).join(" × "));
       }
       props.appendChild(el("div", {"class": "d3d-prop-info"}, info.join(" · ")));
 
-      var meshes = geometryMeshes(node);
       if (meshes.length && meshes[0].material) {
          var alphaLabel = el("label");
          alphaLabel.appendChild(el("span", {}, "Opacity"));
@@ -587,7 +703,7 @@ function design3dViewer(ctx) {
          slider.value = meshes[0].material.alpha;
          var value = el("output", {}, Math.round(slider.value * 100) + "%");
          slider.addEventListener("input", function () {
-            setAlpha(node, parseFloat(slider.value));
+            nodesSel.forEach(function (n) { setAlpha(n, parseFloat(slider.value)); });
             value.textContent = Math.round(slider.value * 100) + "%";
          });
          alphaLabel.appendChild(slider);
@@ -598,7 +714,9 @@ function design3dViewer(ctx) {
          colorLabel.appendChild(el("span", {}, "Color"));
          var picker = el("input", {type: "color"});
          picker.value = meshes[0].material.diffuseColor.toHexString().toLowerCase();
-         picker.addEventListener("input", function () { setColor(node, picker.value); });
+         picker.addEventListener("input", function () {
+            nodesSel.forEach(function (n) { setColor(n, picker.value); });
+         });
          colorLabel.appendChild(picker);
          props.appendChild(colorLabel);
       }
@@ -606,14 +724,17 @@ function design3dViewer(ctx) {
       var buttons = el("div", {"class": "d3d-buttons"});
       function button(text, title, action) {
          var b = el("button", {type: "button", title: title}, text);
-         b.addEventListener("click", action);
+         // Blurred once clicked, so that the Space key toggles the visibility instead of clicking it again
+         b.addEventListener("click", function () { b.blur(); action(); });
          buttons.appendChild(b);
       }
-      var visible = node.checkbox ? node.checkbox.checked : node.visible;
-      button("Focus", "Zoom on this node (F)", function () { focus(node); });
-      button(visible ? "Hide" : "Show", "Show / hide (H)", function () { setVisible(node, !visible); });
-      button("Isolate", "Show only this node (I)", function () { isolate(node); });
-      button("Reset", "Restore the original color and opacity", function () { resetAppearance(node); });
+      var visible = nodesSel.some(isShown);
+      button("Focus", "Zoom on the selection (F)", function () { focus(nodesSel); });
+      button(visible ? "Hide" : "Show", "Show / hide the selection (Space or H)",
+             function () { toggleVisible(nodesSel); });
+      button("Isolate", "Show only the selection (I)", function () { isolate(nodesSel); });
+      button("Reset", "Restore the original color and opacity",
+             function () { nodesSel.forEach(resetAppearance); renderProps(); });
       props.appendChild(buttons);
    }
 
@@ -642,6 +763,8 @@ function design3dViewer(ctx) {
       var b = el("button", {type: "button", title: title}, text);
       if (active !== undefined) b.classList.toggle("d3d-active", active);
       b.addEventListener("click", function () {
+         // Blurred once clicked, so that the Space key toggles the visibility instead of clicking it again
+         b.blur();
          var state = action();
          if (active !== undefined) b.classList.toggle("d3d-active", state);
       });
@@ -653,6 +776,9 @@ function design3dViewer(ctx) {
    toolButton("Show all", "Show all nodes (A)", showAll);
    var perspectiveButton = toolButton("Perspective", "Perspective / orthographic projection (P)",
                                       togglePerspective, false);
+   var orbitButton = toolButton("Orbit at cursor",
+                                "Orbit around the point under the cursor, or around the center of the view (O)",
+                                toggleOrbitAtCursor, true);
    toolbar.appendChild(el("span", {"class": "d3d-sep"}));
    var edgesButton = toolButton("Edges", "Show / hide the edges (E)", toggleEdges, true);
    var wireframeButton = toolButton("Wireframe", "Wireframe display (W)", toggleWireframe, false);
@@ -661,7 +787,8 @@ function design3dViewer(ctx) {
    document.body.appendChild(corner);
    var viewCube = createViewCube(corner);
    document.body.appendChild(el("div", {id: "d3d-help"},
-      "Click: select · double click: focus · F focus · H hide · I isolate · A show all · P perspective · Esc deselect"));
+      "Click: select · Ctrl+click: multiple selection · double click: focus · F focus · Space/H show/hide · " +
+      "I isolate · A show all · P perspective · O orbit at cursor · Esc deselect"));
 
    // ---------------------------------------------------------------- picking and keyboard
    function pickedNode(pick) {
@@ -669,11 +796,19 @@ function design3dViewer(ctx) {
       return meshToNode.get(pick.pickedMesh.uniqueId) || null;
    }
 
+   // Orbit with the left button, Ctrl + left button panning the view
+   scene.onPointerObservable.add(function (info) {
+      if (info.type === BABYLON.PointerEventTypes.POINTERUP) endOrbit();
+      else if (info.event.button === 0 && !info.event.ctrlKey && !info.event.metaKey) startOrbit();
+   }, BABYLON.PointerEventTypes.POINTERDOWN | BABYLON.PointerEventTypes.POINTERUP);
+
    scene.onPointerObservable.add(function (info) {
       if (info.event.button !== 0) return;
       var node = pickedNode(info.pickInfo);
       if (info.type === BABYLON.PointerEventTypes.POINTERTAP) {
-         select(node);
+         var additive = info.event.ctrlKey || info.event.metaKey;
+         // Ctrl click in the void keeps the selection
+         if (node || !additive) select(node, additive);
       } else if (info.type === BABYLON.PointerEventTypes.POINTERDOUBLETAP && node) {
          focus(node);
       }
@@ -683,14 +818,15 @@ function design3dViewer(ctx) {
       if (e.target.tagName === "INPUT" || e.ctrlKey || e.metaKey || e.altKey) return;
       var key = e.key.toLowerCase();
       if (key === "escape") select(null);
-      else if (key === "f") focus(selected || root);
-      else if (key === "h" && selected) setVisible(selected, !(selected.checkbox ? selected.checkbox.checked : selected.visible));
-      else if (key === "i" && selected) isolate(selected);
+      else if (key === "f") focus(selection);
+      else if ((key === " " || key === "h") && selection.length) toggleVisible(selection);
+      else if (key === "i" && selection.length) isolate(selection);
       else if (key === "a") showAll();
       else if (key === "t") treeButton.click();
       else if (key === "e") edgesButton.click();
       else if (key === "w") wireframeButton.click();
       else if (key === "p") perspectiveButton.click();
+      else if (key === "o") orbitButton.click();
       else return;
       e.preventDefault();
    });
@@ -703,7 +839,8 @@ function design3dViewer(ctx) {
       inspectorButton.classList.add("d3d-active");
    }
 
-   return {root: root, nodes: nodes, select: select, setVisible: setVisible, setAlpha: setAlpha,
+   return {root: root, nodes: nodes, select: select, selection: function () { return selection.slice(); },
+           setVisible: setVisible, toggleVisible: toggleVisible, setAlpha: setAlpha,
            setColor: setColor, isolate: isolate, focus: focus, setView: setView,
            setOrthographic: setOrthographic, viewCube: viewCube};
 }

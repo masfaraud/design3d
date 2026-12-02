@@ -28,6 +28,41 @@ class TestRevolvedProfile(unittest.TestCase):
         frame = design3d.Frame3D(design3d.O3D, design3d.X3D, design3d.Z3D, -design3d.Y3D)
         self.profile = RevolvedProfile(frame, contour, design3d.O3D, design3d.X3D, angle=math.pi)
 
+    @staticmethod
+    def _rectangle(u_min, u_max, v_min, v_max):
+        return wires.ClosedPolygon2D(
+            [
+                design3d.Point2D(u_min, v_min),
+                design3d.Point2D(u_max, v_min),
+                design3d.Point2D(u_max, v_max),
+                design3d.Point2D(u_min, v_max),
+            ]
+        )
+
+    def test_volume_cylinder(self):
+        radius, height = 0.05, 0.1
+        frame = design3d.Frame3D(design3d.O3D, design3d.X3D, design3d.Z3D, -design3d.Y3D)
+        profile = RevolvedProfile(frame, self._rectangle(0.0, radius, 0.0, height), design3d.O3D, design3d.Z3D)
+        self.assertAlmostEqual(profile.volume(), math.pi * radius**2 * height)
+
+    def test_volume_ring(self):
+        # Section away from the axis: Pappus theorem, volume = angle * centroid radius * section area
+        r_in, r_out, height = 0.1, 0.15, 0.1
+        frame = design3d.Frame3D(design3d.O3D, design3d.X3D, design3d.Z3D, -design3d.Y3D)
+        contour = self._rectangle(r_in, r_out, 0.0, height)
+        profile = RevolvedProfile(frame, contour, design3d.O3D, design3d.Z3D)
+        self.assertAlmostEqual(profile.volume(), math.pi * (r_out**2 - r_in**2) * height)
+        half_profile = RevolvedProfile(frame, contour, design3d.O3D, design3d.Z3D, angle=math.pi)
+        self.assertAlmostEqual(half_profile.volume(), 0.5 * math.pi * (r_out**2 - r_in**2) * height)
+
+    def test_volume_frame_origin_off_axis(self):
+        # The contour frame origin is not on the revolution axis: the section spans radii 0.2 to 0.25
+        r_in, r_out, height = 0.2, 0.25, 0.1
+        frame = design3d.Frame3D(design3d.Point3D(r_in, 0.0, 0.3), design3d.X3D, design3d.Z3D, -design3d.Y3D)
+        axis_point = design3d.Point3D(0.0, 0.0, -0.4)
+        profile = RevolvedProfile(frame, self._rectangle(0.0, r_out - r_in, 0.0, height), axis_point, design3d.Z3D)
+        self.assertAlmostEqual(profile.volume(), math.pi * (r_out**2 - r_in**2) * height)
+
     def test_step_round_trip_conical_faces(self):
         stream = io.StringIO()
         VolumeModel([self.profile]).to_step_stream(stream)

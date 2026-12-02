@@ -25,6 +25,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - babylonjs viewer: orthographic projection by default, the perspective projection being available from the
   toolbar (P key), and a chamfered view cube in the top right corner replacing the standard view buttons: its faces,
   edges and corners align the view on 26 directions with a short animation, and dragging it orbits the camera
+- babylonjs viewer: multiple selection with Ctrl+click (Cmd+click on macOS), in the 3D view and in the scene tree,
+  and the Space key to show or hide the selected nodes. Focus, isolate, show / hide, opacity, color and reset apply
+  to the whole selection
+- babylonjs viewer: the camera orbits around the point of the model under the cursor, shown by a marker during the
+  rotation, instead of the center of the view. The toolbar (O key) switches back to orbiting around the center of
+  the view, also shown by the marker
 - `babylon_data` of volume models, assemblies and compounds has a `tree` entry describing the hierarchy of the
   primitives
 - ExtrudedProfile: `draft_angle`, `inner_draft_angles` and `symmetric` options. A draft shrinks the section away
@@ -65,6 +71,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `BSplineFace3D.bounding_box` contains the whole face: it was computed from a 5 by 3 grid of points, which could
+  miss the interior of the face, such as the top and bottom of a circle swept along a curve. It now samples the
+  same grid as the triangulation, adapted to the control points of the surface
+- `Wire.point_at_abscissa` at the full length of a wire ending with a closed curve (a `Contour2D` made of a single
+  `Circle2D`, for instance) returns the start point of this curve instead of raising an AttributeError. Sweeping
+  such a contour along a B-spline curve works
+- RevolvedProfile.volume: no longer raises an AttributeError (stale `Vector3D.vector` attribute), and the revolution
+  axis is expressed relative to the contour frame origin, so the volume is right when this origin is off the axis
+- `ClosedPolygon2D.points_convex_hull` returns a valid convex hull: the gift wrapping could miss hull vertices or
+  order them so that the polygon crossed itself, leaving points of the cloud outside of it, mostly with duplicated
+  or aligned points. It now uses the monotone chain algorithm, giving the counterclockwise hull vertices from the
+  highest point
+- `ClosedPolygon2D.self_intersects` checks the intersections between the non-adjacent edges of the polygon, instead
+  of segments between points sorted along x, which raised an `IndexError` on most polygons
 - Boolean operations of closed shells with spherical, extrusion, revolution or B-spline faces no longer fail at once:
   these surfaces implement `is_coincident`. Extrusion, revolution and B-spline surfaces are coincident when one lies
   on the other, whatever their parametrizations. `ClosedShell3D.get_coincident_faces` compares the bounding boxes of
@@ -176,6 +196,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Reading STEP files, building faces from 3D contours, face intersections, Boolean operations and minimum distances
   of shells limit BLAS libraries to a single thread, which is 4 to 14 times faster on STEP files of B-spline faces.
   `design3d.utils.blas_threads.single_threaded_blas` applies the same limit to other computations
+- The triangulation of B-spline faces with many control points, such as sweeps along a BSplineCurve3D, is up to
+  25 times faster: `BSplineSurface3D.extract_curves` slices the control net instead of rebuilding the list of all its
+  control points for each point of a boundary curve. `control_points_matrix` and `simplify_surface` also build the
+  control points once
 
 ### Removed
 
