@@ -160,6 +160,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Reading STEP files, building faces from 3D contours, face intersections, Boolean operations and minimum distances
   of shells limit BLAS libraries to a single thread, which is 4 to 14 times faster on STEP files of B-spline faces.
   `design3d.utils.blas_threads.single_threaded_blas` applies the same limit to other computations
+- The triangulation of B-spline faces with many control points, such as sweeps along a BSplineCurve3D, is up to
+  25 times faster: `BSplineSurface3D.extract_curves` slices the control net instead of rebuilding the list of all its
+  control points for each point of a boundary curve. `control_points_matrix` and `simplify_surface` also build the
+  control points once
 
 ### Removed
 
