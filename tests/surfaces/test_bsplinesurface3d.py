@@ -1380,6 +1380,42 @@ class TestBSplineSurface3D(unittest.TestCase):
             self.assertTrue(curve.start.is_close(expected_result[0]))
             self.assertTrue(curve.end.is_close(expected_result[1]))
 
+    def test_extract_boundary_curves_control_points(self):
+        for surface in (self.spline_surf, self.nurbs_surf):
+            control_points = surface.control_points
+            nb_u, nb_v = surface.nb_u, surface.nb_v
+            curves = surface.extract_curves(u=[0.0, 1.0], v=[0.0, 1.0])
+            for curve, u_pos in zip(curves["u"], [0, nb_u - 1]):
+                indices = [j + nb_v * u_pos for j in range(nb_v)]
+                self.assertEqual(curve.degree, surface.degree_v)
+                self.assertTrue(np.array_equal(curve.ctrlpts, [[*control_points[i]] for i in indices]))
+                if surface.rational:
+                    self.assertEqual(curve.weights.tolist(), [surface.weights[i] for i in indices])
+            for curve, v_pos in zip(curves["v"], [0, nb_v - 1]):
+                indices = [v_pos + nb_v * i for i in range(nb_u)]
+                self.assertEqual(curve.degree, surface.degree_u)
+                self.assertTrue(np.array_equal(curve.ctrlpts, [[*control_points[i]] for i in indices]))
+                if surface.rational:
+                    self.assertEqual(curve.weights.tolist(), [surface.weights[i] for i in indices])
+            # The curves do not share memory with the surface
+            curves["u"][0].ctrlpts[0, 0] += 1.0
+            self.assertTrue(control_points[0].is_close(surface.control_points[0]))
+
+    def test_control_points_matrix(self):
+        table = self.spline_surf.control_points_table
+        for coordinate in range(3):
+            matrix = self.spline_surf.control_points_matrix(coordinate)
+            self.assertEqual(matrix.shape, (self.spline_surf.nb_u, self.spline_surf.nb_v))
+            self.assertTrue(np.array_equal(matrix, [[point[coordinate] for point in row] for row in table]))
+
+    def test_simplify_surface(self):
+        points = [design3d.Point3D(x, y, 0.5 * x + 0.2 * y) for x in range(4) for y in range(4)]
+        planar_surface = surfaces.BSplineSurface3D.from_points_interpolation(points, 4, 4, 3, 3)
+        plane = planar_surface.simplify_surface()
+        self.assertIsInstance(plane, surfaces.Plane3D)
+        self.assertTrue(all(plane.point_belongs(point) for point in points))
+        self.assertIs(self.spline_surf.simplify_surface(), self.spline_surf)
+
     def test_extract_curves_rational(self):
         u = [0.0, 0.25, 0.5, 0.75, 1.0]
         v = [0.0, 0.25, 0.5, 0.75, 1.0]
