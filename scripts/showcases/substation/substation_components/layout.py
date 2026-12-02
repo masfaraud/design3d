@@ -31,6 +31,8 @@ import itertools
 import math
 from dataclasses import dataclass, replace
 
+import numpy as np
+
 import design3d as d3d
 import design3d.primitives3d as p3d
 import design3d.wires as d3dw
@@ -450,8 +452,11 @@ class SubstationLayout:
         )
 
     # Points of the layout for the placement
-    def _bay_hull(self, live_only: bool) -> list[d3d.Point2D]:
-        """Sampled convex hull of the parts of the bays in the layout frame, live ones only or all of them."""
+    def _bay_hull(self, live_only: bool, sampled: bool = True) -> list[d3d.Point2D]:
+        """
+        Convex hull of the parts of the bays in the layout frame, live ones only or all of them, sampled along its
+        sides or reduced to its vertices.
+        """
         points = []
         for bay, frame in zip(self.bays, self.frames):
             for part in bay.parts(is_open=True):
@@ -460,15 +465,16 @@ class SubstationLayout:
                         global_point = frame.local_to_global_coordinates(point)
                         points.append(d3d.Point2D(global_point.x, global_point.y))
         # ClosedPolygon2D.points_convex_hull gives its vertices in an order that may cross itself: convex_hull_points
-        return sampled_outline(d3dw.ClosedPolygon2D.convex_hull_points(points).points)
+        vertices = d3dw.ClosedPolygon2D.convex_hull_points(points).points
+        return sampled_outline(vertices) if sampled else list(vertices)
 
-    def live_hull(self) -> list[d3d.Point2D]:
+    def live_hull(self, sampled: bool = True) -> list[d3d.Point2D]:
         """Outline of the live parts, which must stay in the area for the live parts."""
-        return self._bay_hull(live_only=True)
+        return self._bay_hull(live_only=True, sampled=sampled)
 
-    def structures_hull(self) -> list[d3d.Point2D]:
+    def structures_hull(self, sampled: bool = True) -> list[d3d.Point2D]:
         """Outline of all the parts of the bays (gantries, posts, supports...), which must stay inside the fence."""
-        return self._bay_hull(live_only=False)
+        return self._bay_hull(live_only=False, sampled=sampled)
 
     def tower_points(self) -> list[d3d.Point2D]:
         points = []
@@ -478,47 +484,78 @@ class SubstationLayout:
                 points.append(d3d.Point2D(point.x, point.y))
         return points
 
-    def footprint_points(self) -> list[d3d.Point2D]:
+    def footprint_points(self, sampled: bool = True) -> list[d3d.Point2D]:
+        """Outlines of the works that must stay inside the fence, sampled along their sides or reduced to corners."""
+        half_road = 0.5 * self.specification.road_width
+        # The road behind the transformers, before it goes on to the gate
+        road = Rectangle("Road", self.road_axis - half_road, self.road_axis + half_road, *self.road_extent)
         points = [
             point
-            for rectangle in [*self.pits, self.building, *self.firewalls]
-            for point in sampled_outline(rectangle.corners())
+            for rectangle in [*self.pits, self.building, *self.firewalls, road]
+            for point in (sampled_outline(rectangle.corners()) if sampled else rectangle.corners())
         ]
-        points.extend(self.structures_hull())
-        # The road behind the transformers, before it goes on to the gate
-        half_road = 0.5 * self.specification.road_width
-        points.extend(
-            sampled_outline(
-                Rectangle("Road", self.road_axis - half_road, self.road_axis + half_road, *self.road_extent).corners()
-            )
-        )
+        points.extend(self.structures_hull(sampled))
         return points
 
+    def _placement_points(self):
+        """
+        Points checked for a placement, as arrays of the layout frame: the sampled outlines of the live parts and of
+        the works, and their vertices for a quick rejection.
+        """
+
+        def array(points):
+            return np.array([[point.x, point.y] for point in points])
+
+        quick = (array(self.live_hull(sampled=False)), array(self.footprint_points(sampled=False)))
+        return array(self.live_hull()), array(self.footprint_points()), quick
+
+    @staticmethod
+    def _border_distance(points: np.ndarray, polygon: d3dw.ClosedPolygon2D) -> np.ndarray:
+        """Distances of points to the sides of a polygon, vectorized over the points and the sides."""
+        vertices = np.array([[point.x, point.y] for point in polygon.points])
+        starts, ends = vertices, np.roll(vertices, -1, axis=0)
+        sides = ends - starts
+        relative = points[:, np.newaxis, :] - starts[np.newaxis, :, :]
+        t = np.clip(np.einsum("psk,sk->ps", relative, sides) / np.einsum("sk,sk->s", sides, sides), 0.0, 1.0)
+        closest = starts[np.newaxis, :, :] + t[:, :, np.newaxis] * sides[np.newaxis, :, :]
+        return np.linalg.norm(points[:, np.newaxis, :] - closest, axis=2).min(axis=1)
+
     # 4. Placement
-    def _placement_margin(self, angle: float, offset: tuple[float, float], live, footprint, towers) -> float:
-        cos, sin = math.cos(angle), math.sin(angle)
+    def _placement_margin(
+        self, angle: float, offset: tuple[float, float], live, footprint, towers, quick=None
+    ) -> float:
+        """
+        Smallest distance of the live outline to the border of the area for the live parts and of the works to the
+        fence, or -inf when a point is out or a tower in. The vertices of the outlines (quick), a subset of their
+        sampled points, are checked first: they reject most placements without computing distances. The points are
+        arrays of the layout frame, turned and moved at once, and tested by ClosedPolygon2D.points_in_polygon.
+        """
+        rotation = np.array([[math.cos(angle), -math.sin(angle)], [math.sin(angle), math.cos(angle)]])
 
-        def to_site(point):
-            return d3d.Point2D(offset[0] + cos * point.x - sin * point.y, offset[1] + sin * point.x + cos * point.y)
+        def to_site(points):
+            return np.asarray(points, dtype=float).reshape(-1, 2) @ rotation.T + np.asarray(offset)
 
-        margins = []
-        for points, polygon, inside in ((live, self.live_area, True), (footprint, self.site.polygon, True)):
-            for point in points:
-                site_point = to_site(point)
-                if polygon.point_inside(site_point) != inside:
+        polygons = (self.live_area, self.site.polygon)
+        if quick is not None:
+            for points, polygon in zip(quick, polygons):
+                if not np.all(polygon.points_in_polygon(to_site(points))):
                     return -math.inf
-                margins.append(polygon.point_border_distance(site_point))
-        for point in towers:
-            if self.site.polygon.point_inside(to_site(point)):
+        margins = []
+        for points, polygon in zip((live, footprint), polygons):
+            site_points = to_site(points)
+            if not np.all(polygon.points_in_polygon(site_points)):
                 return -math.inf
-        return min(margins)
+            margins.append(self._border_distance(site_points, polygon).min())
+        if len(towers) and np.any(self.site.polygon.points_in_polygon(to_site([[p.x, p.y] for p in towers]))):
+            return -math.inf
+        return float(min(margins))
 
     def _place(self, step: float = 2.0, extent: float = 16.0):
         """Grid search of the placement giving the largest margin, the lines towards each side of the plot."""
-        live, footprint, towers = self.live_hull(), self.footprint_points(), self.tower_points()
-        xs = [point.x for point in live + footprint]
-        ys = [point.y for point in live + footprint]
-        center = d3d.Point2D(0.5 * (min(xs) + max(xs)), 0.5 * (min(ys) + max(ys)))
+        live, footprint, quick = self._placement_points()
+        towers = self.tower_points()
+        all_points = np.vstack((live, footprint))
+        center = d3d.Point2D(*(0.5 * (all_points.min(axis=0) + all_points.max(axis=0))))
         site_center = self.site.polygon.center_of_mass()
         best = (-math.inf, None, None)
         number_steps = int(extent / step)
@@ -532,7 +569,7 @@ class SubstationLayout:
             for i in range(-number_steps, number_steps + 1):
                 for j in range(-number_steps, number_steps + 1):
                     offset = (base[0] + i * step, base[1] + j * step)
-                    margin = self._placement_margin(angle, offset, live, footprint, towers)
+                    margin = self._placement_margin(angle, offset, live, footprint, towers, quick)
                     if margin > best[0]:
                         best = (margin, angle, offset)
         if best[1] is None:
@@ -564,7 +601,7 @@ class SubstationLayout:
             for slot, (x, y, arrival) in zip(line_slots, towers)
         ]
 
-    def _arrival_score(self, angle: float, offset: tuple[float, float], live, footprint) -> float:
+    def _arrival_score(self, angle: float, offset: tuple[float, float], live, footprint, quick=None) -> float:
         """
         Margin on the plot, capped at 5 m, less 0.1 m per degree of the largest deviation of the slack spans and
         0.01 m per meter of slack span: long slack spans cost conductor and load the gantries.
@@ -580,17 +617,16 @@ class SubstationLayout:
                 return -math.inf
             worst_deviation = max(worst_deviation, deviation)
             total_length += length
-        margin = self._placement_margin(angle, offset, live, footprint, [])
+        margin = self._placement_margin(angle, offset, live, footprint, [], quick)
         return min(margin, 5.0) - 0.1 * math.degrees(worst_deviation) - 0.01 * total_length
 
     def _place_on_arrivals(self):
         """
         Coarse then fine grid search of the placement, the axis of the line bays turned towards the real towers.
         """
-        live, footprint = self.live_hull(), self.footprint_points()
-        xs = [point.x for point in live + footprint]
-        ys = [point.y for point in live + footprint]
-        center = d3d.Point2D(0.5 * (min(xs) + max(xs)), 0.5 * (min(ys) + max(ys)))
+        live, footprint, quick = self._placement_points()
+        all_points = np.vstack((live, footprint))
+        center = d3d.Point2D(*(0.5 * (all_points.min(axis=0) + all_points.max(axis=0))))
         site_center = self.site.polygon.center_of_mass()
         towards = [arrival.tower - site_center for arrival in self.arrivals]
         mean_angle = math.atan2(
@@ -611,7 +647,7 @@ class SubstationLayout:
             for i in range(-5, 6):
                 for j in range(-5, 6):
                     offset = (origin[0] + 3.0 * i, origin[1] + 3.0 * j)
-                    score = self._arrival_score(angle, offset, live, footprint)
+                    score = self._arrival_score(angle, offset, live, footprint, quick)
                     if score > best[0]:
                         best = (score, angle, offset)
         if best[1] is None:
@@ -626,7 +662,7 @@ class SubstationLayout:
             for i in range(-3, 4):
                 for j in range(-3, 4):
                     offset = (coarse_offset[0] + 0.75 * i, coarse_offset[1] + 0.75 * j)
-                    score = self._arrival_score(angle, offset, live, footprint)
+                    score = self._arrival_score(angle, offset, live, footprint, quick)
                     if score > best[0]:
                         best = (score, angle, offset)
         _, self.angle, offset = best
