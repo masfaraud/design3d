@@ -41,6 +41,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `BSplineFace3D.bounding_box` contains the whole face: it was computed from a 5 by 3 grid of points, which could
+  miss the interior of the face, such as the top and bottom of a circle swept along a curve. It now samples the
+  same grid as the triangulation, adapted to the control points of the surface
 - `Wire.point_at_abscissa` at the full length of a wire ending with a closed curve (a `Contour2D` made of a single
   `Circle2D`, for instance) returns the start point of this curve instead of raising an AttributeError. Sweeping
   such a contour along a B-spline curve works

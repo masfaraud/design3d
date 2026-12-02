@@ -1396,6 +1396,26 @@ class TestBSplineFace3D(unittest.TestCase):
         bbox = face.bounding_box
         self.assertAlmostEqual(bbox.volume(), 0.00018, 5)
 
+    def test_bounding_box_of_swept_circle(self):
+        # Lateral face of a circle of radius 0.05 swept along a B-spline curve: v is the angle on the circle. A coarse
+        # sampling grid only takes v = 0, 0.5 and 1, at the points of the circle in the plane of the path, and the box
+        # misses the interior of the face, 0.05 above and below.
+        points = [design3d.Point3D(0.5 * i, 0.1 * i**2, 0.05 * (i - 2) ** 2) for i in range(5)]
+        path = wires.Wire3D([edges.BSplineCurve3D.from_points_interpolation(points, 3)])
+        circle = design3d.curves.Circle2D(design3d.OXY, 0.05)
+        sweep = design3d.primitives3d.Sweep(wires.Contour2D.from_circle(circle), path)
+        face = sweep.faces[1]
+        self.assertIsInstance(face, faces.BSplineFace3D)
+        bbox = face.bounding_box
+        vertices = np.array(face.triangulation().vertices)
+        for axis, (minimum, maximum) in enumerate(
+            ((bbox.xmin, bbox.xmax), (bbox.ymin, bbox.ymax), (bbox.zmin, bbox.zmax))
+        ):
+            self.assertLessEqual(minimum, vertices[:, axis].min())
+            self.assertGreaterEqual(maximum, vertices[:, axis].max())
+        # The lowest point of the face is the bottom of the circle at the lowest point of the path, at z = 0
+        self.assertAlmostEqual(bbox.zmin, -0.05, 3)
+
     def test_is_linesegment_crossing(self):
         linesegment = edges.LineSegment3D(design3d.Point3D(4, 0, 0), design3d.Point3D(4, 2, 2))
         self.assertTrue(self.bspline_face.is_linesegment_crossing(linesegment=linesegment))
