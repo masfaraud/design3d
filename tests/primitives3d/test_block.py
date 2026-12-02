@@ -36,3 +36,21 @@ class TestBlock(unittest.TestCase):
         frame = design3d.Frame3D(design3d.O3D, design3d.Vector3D(1, 1, 0), design3d.Vector3D(-1, 1, 0), design3d.Z3D)
         block = Block(frame)
         self.assertTrue(block.bounding_box.is_close(BoundingBox(-1.0, 1.0, -1.0, 1.0, -0.5, 0.5)))
+
+    def test_subdivide_block(self):
+        blocks = Block(design3d.OXYZ).subdivide_block(2, 2, 2)
+        self.assertEqual(len(blocks), 8)
+        for block in blocks:
+            self.assertAlmostEqual(block.volume(), 0.125)
+
+    def test_minimum_distance_points(self):
+        block1 = Block(design3d.OXYZ)
+        block2 = Block(design3d.OXYZ.translation(3 * design3d.X3D))
+        point1, point2 = block1.minimum_distance_points(block2)
+        self.assertAlmostEqual(point1.point_distance(point2), 2.0)
+
+    def test_point_on_shell(self):
+        block = Block(design3d.OXYZ)
+        self.assertTrue(block.point_on_shell(design3d.Point3D(0.5, 0, 0)))
+        self.assertFalse(block.point_on_shell(design3d.O3D))
+        self.assertFalse(block.point_on_shell(design3d.Point3D(2, 0, 0)))

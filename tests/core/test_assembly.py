@@ -1,5 +1,7 @@
 import unittest
 
+import matplotlib.pyplot as plt
+
 import design3d
 import design3d.core
 import design3d.primitives3d as p3d
@@ -15,6 +17,14 @@ class TestAssembly(unittest.TestCase):
         ]
         assembly = design3d.core.Assembly(components, positions)
         self.assertAlmostEqual(assembly.bounding_box.volume(), 2.0)  # add assertion here
+
+    def test_plot(self):
+        self.addCleanup(plt.close, "all")
+        assembly = design3d.core.Assembly(
+            [p3d.Block(design3d.OXYZ), p3d.Block(design3d.OXYZ.translation(2 * design3d.X3D))],
+            [design3d.OXYZ, design3d.OXYZ],
+        )
+        self.assertIsNotNone(assembly.plot())
 
 
 if __name__ == "__main__":

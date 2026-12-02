@@ -220,6 +220,19 @@ class TestClosedPolygon2D(unittest.TestCase):
         self.assertFalse(polygon.self_intersects()[0])
         self.assertFalse(polygon.offset(-2.13).self_intersects()[0])
 
+    def test_offset(self):
+        polygon = d3dw.ClosedPolygon2D(
+            [
+                design3d.Point2D(0, 0),
+                design3d.Point2D(2, 0),
+                design3d.Point2D(2, 1),
+                design3d.Point2D(1, 0.5),
+                design3d.Point2D(0, 1),
+            ]
+        )
+        self.assertAlmostEqual(polygon.area(), 1.5)
+        self.assertGreater(polygon.offset(0.1).area(), polygon.area())
+        self.assertLess(polygon.offset(-0.1).area(), polygon.area())
 
 
 if __name__ == "__main__":

@@ -96,6 +96,14 @@ class TestRevolvedProfile(unittest.TestCase):
                 self.assertGreater(radius, 0.15 - 1e-6)
                 self.assertLess(radius, 0.25 + 1e-6)
 
+    def test_volume(self):
+        # Pappus theorem: a unit square whose center is at 1.5 from the axis, revolved by a full turn
+        square = wires.Contour2D.from_points(
+            [design3d.Point2D(1, 0), design3d.Point2D(2, 0), design3d.Point2D(2, 1), design3d.Point2D(1, 1)]
+        )
+        profile = RevolvedProfile(design3d.OXYZ, square, design3d.O3D, design3d.Y3D)
+        self.assertAlmostEqual(profile.volume(), 3 * math.pi)
+
 
 if __name__ == "__main__":
     unittest.main()

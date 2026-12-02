@@ -2,6 +2,7 @@ import math
 import os
 import unittest
 
+import matplotlib.pyplot as plt
 import numpy as np
 
 import design3d
@@ -338,6 +339,10 @@ class TestSphericalSurface3D(unittest.TestCase):
         shifted_frame = design3d.Frame3D(design3d.Point3D(0, 0, 0.1), design3d.X3D, design3d.Y3D, design3d.Z3D)
         self.assertFalse(self.surface3d.is_coincident(surfaces.SphericalSurface3D(shifted_frame, 1)))
         self.assertFalse(self.surface3d.is_coincident(surfaces.Plane3D(design3d.OXYZ)))
+
+    def test_plot(self):
+        self.addCleanup(plt.close, "all")
+        self.assertIsNotNone(surfaces.SphericalSurface3D(design3d.OXYZ, 1).plot())
 
 
 if __name__ == "__main__":
