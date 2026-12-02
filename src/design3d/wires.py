@@ -11,7 +11,6 @@ from collections import deque
 from functools import cached_property
 from statistics import mean
 
-import matplotlib.pyplot as plt
 import numpy as np
 from scipy.spatial.qhull import ConvexHull, Delaunay
 from triangle import triangulate
@@ -24,6 +23,9 @@ from design3d import PATH_ROOT, curves, edges
 from design3d.base import DataEqualityObject
 from design3d.core import EdgeStyle
 from design3d.core_compiled import points_in_polygon, polygon_point_belongs
+from design3d.utils.lazy_import import lazy_import
+
+plt = lazy_import("matplotlib.pyplot")
 
 
 def argmax(list_of_numbers):
@@ -2096,6 +2098,7 @@ class Contour2D(ContourMixin, Wire2D):
         self._edge_polygon = None
         self._polygon_100_points = None
         self._area = None
+        self._center_of_mass = None
 
     def copy(self, deep=True, memo=None):
         """
@@ -2185,11 +2188,10 @@ class Contour2D(ContourMixin, Wire2D):
                     return True
         if not self._polygon_100_points:
             self._polygon_100_points = self.to_polygon(100)
-        if point.is_close(self.center_of_mass()) and self._polygon_100_points.is_convex():
-            return True
         if self._polygon_100_points.point_inside(point):
             return True
-        return False
+        # The center of mass of a convex contour is inside it, even when the polygon test misses it
+        return point.is_close(self.center_of_mass()) and self._polygon_100_points.is_convex()
 
     def bounding_points(self):
         """Bounding points (x_min, y_min) (x_max, y_max), the corners of the bounding rectangle."""
@@ -2217,19 +2219,18 @@ class Contour2D(ContourMixin, Wire2D):
 
         :return: Contour's center of mass.
         """
-        signed_area = self.edge_polygon.area()
-        center = signed_area * self.edge_polygon.center_of_mass()
-        if self.edge_polygon.is_trigo:
-            trigo = 1
-        else:
-            trigo = -1
-        for edge in self.primitives:
-            edge_area = trigo * edge.straight_line_area()
-            signed_area += edge_area
-            center += edge_area * edge.straight_line_center_of_mass()
+        if self._center_of_mass is None:
+            signed_area = self.edge_polygon.area()
+            center = signed_area * self.edge_polygon.center_of_mass()
+            trigo = 1 if self.edge_polygon.is_trigo else -1
+            for edge in self.primitives:
+                edge_area = trigo * edge.straight_line_area()
+                signed_area += edge_area
+                center += edge_area * edge.straight_line_center_of_mass()
 
-        # Dividing by the signed area keeps the sign consistent with the moments above
-        return center / signed_area
+            # Dividing by the signed area keeps the sign consistent with the moments above
+            self._center_of_mass = center / signed_area
+        return self._center_of_mass
 
     def second_moment_area(self, point):
         """Returns the second moment of are of the contour."""
@@ -2997,18 +2998,15 @@ class ClosedPolygon2D(ClosedPolygonMixin, Contour2D):
         if lngth_points == 2:
             return 0.5 * (self.points[0] + self.points[1])
 
-        x = [point.x for point in self.points]
-        y = [point.y for point in self.points]
+        x, y = np.array([(point.x, point.y) for point in self.points]).T
+        x1 = np.roll(x, -1)
+        y1 = np.roll(y, -1)
+        cross = x * y1 - x1 * y
 
-        xi_xi1 = x + np.roll(x, -1)
-        yi_yi1 = y + np.roll(y, -1)
-        xi_yi1 = np.multiply(x, np.roll(y, -1))
-        xi1_yi = np.multiply(np.roll(x, -1), y)
-
-        signed_area = 0.5 * np.sum(xi_yi1 - xi1_yi)  # signed area!
+        signed_area = 0.5 * float(cross.sum())  # signed area!
         if not math.isclose(signed_area, 0, abs_tol=1e-12):
-            center_x = np.sum(np.multiply(xi_xi1, (xi_yi1 - xi1_yi))) / 6.0 / signed_area
-            center_y = np.sum(np.multiply(yi_yi1, (xi_yi1 - xi1_yi))) / 6.0 / signed_area
+            center_x = float(((x + x1) * cross).sum()) / 6.0 / signed_area
+            center_y = float(((y + y1) * cross).sum()) / 6.0 / signed_area
             return design3d.Point2D(center_x, center_y)
 
         self.plot()
@@ -3228,19 +3226,19 @@ class ClosedPolygon2D(ClosedPolygonMixin, Contour2D):
 
     def self_intersects(self):
         """
-        Determines if a polygon self intersects using the Bentley-Ottmann algorithm.
+        Determines if a polygon self intersects, by checking the intersections between its non-adjacent edges.
 
-        :return: True if the polygon self intersects, False otherwise. If True, returns two
-            intersecting line segments as LineSegment2D objects. If False, returns two None values;
-        :rtype: Tuple[bool, Union[design3d.edges.LineSegment2D, None], Union[design3d.edges.LineSegment2D, None]]
+        :return: True if the polygon self intersects, False otherwise. If True, returns the two intersecting edges
+            as tuples of point indices. If False, returns two None values.
+        :rtype: Tuple[bool, Union[Tuple[int, int], None], Union[Tuple[int, int], None]]
         """
         epsilon = 0
         segments = self._get_segments()
+        number_segments = len(segments)
 
-        for segment1 in segments:
-            for segment2 in segments:
-                if segment1 == segment2:
-                    continue
+        for i, segment1 in enumerate(segments):
+            # Skips the adjacent edges, which share a point
+            for segment2 in segments[i + 2 : number_segments - 1 if i == 0 else number_segments]:
                 if self._segments_intersect(segment1, segment2, epsilon):
                     return True, segment1, segment2
 
@@ -3248,30 +3246,13 @@ class ClosedPolygon2D(ClosedPolygonMixin, Contour2D):
 
     def _get_segments(self):
         """
-        Helper function for self_intersects that generates segments for the Bentley-Ottmann algorithm.
+        Helper function for self_intersects that generates the edges of the polygon.
 
-        :return: A list of tuples representing the segments between consecutive edges.
+        :return: A list of tuples of the indices of the start and end points of the edges.
         :rtype: List[Tuple[int, int]]
         """
-        # Sort the points along ascending x for the Sweep Line method
-        sorted_index = sorted(range(len(self.points)), key=lambda p: (self.points[p][0], self.points[p][1]))
-        number = len(sorted_index)
-        segments = []
-
-        for i, index in enumerate(sorted_index):
-            # Stock the segments between 2 consecutive edges
-            # Ex: for the ABCDE polygon, if Sweep Line is on C, the segments
-            #   will be (C,B) and (C,D)
-            if index - 1 < 0:
-                segments.append((index, number - 1))
-            else:
-                segments.append((index, sorted_index[i - 1]))
-            if index >= len(self.points) - 1:
-                segments.append((index, 0))
-            else:
-                segments.append((index, sorted_index[i + 1]))
-
-        return segments
+        number = len(self.points)
+        return [(index, (index + 1) % number) for index in range(number)]
 
     def _segments_intersect(self, segment1, segment2, epsilon):
         """
@@ -3296,71 +3277,48 @@ class ClosedPolygon2D(ClosedPolygonMixin, Contour2D):
     @classmethod
     def points_convex_hull(cls, points, name: str = ""):
         """
-        Creates a convex hull from a collection of 2D points.
+        Creates a convex hull from a collection of 2D points, with Andrew's monotone chain algorithm.
+
+        Duplicated points and points lying on the hull edges are not hull vertices. The hull vertices are ordered
+        counterclockwise, starting from the highest point (the leftmost one if several points share the highest y).
+
+        :param points: the 2D points.
+        :param name: the name of the polygon.
+        :return: the convex hull as a ClosedPolygon2D, or None if there are less than 3 points.
         """
         if len(points) < 3:
             return None
 
-        points_hull = [point.copy() for point in points]
+        sorted_points = sorted(points, key=lambda point: (point.x, point.y))
+        # Tolerance on the cross product, relative to the size of the cloud, to drop points that are aligned with a
+        # hull edge up to floating point errors
+        span = max(
+            sorted_points[-1].x - sorted_points[0].x,
+            max(point.y for point in points) - min(point.y for point in points),
+        )
+        tolerance = 1e-12 * span**2
 
-        _, pos_ymax = argmax([point.y for point in points_hull])
-        point_start = points_hull[pos_ymax]
-        hull = [point_start]
+        def cross(origin, point1, point2):
+            return (point1.x - origin.x) * (point2.y - origin.y) - (point1.y - origin.y) * (point2.x - origin.x)
 
-        barycenter = points_hull[0]
-        for point in points_hull[1:]:
-            barycenter += point
-        barycenter = barycenter / (len(points_hull))
-        # second point of hull
-        theta = []
-        remaining_points = points_hull
-        del remaining_points[pos_ymax]
+        def half_hull(ordered_points):
+            chain = []
+            for point in ordered_points:
+                while len(chain) >= 2 and cross(chain[-2], chain[-1], point) <= tolerance:
+                    chain.pop()
+                chain.append(point)
+            return chain[:-1]
 
-        vec1 = point_start - barycenter
-        for point in remaining_points:
-            vec2 = point - point_start
-            theta_i = -design3d.geometry.clockwise_angle(vec1, vec2)
-            theta.append(theta_i)
+        hull = half_hull(sorted_points) + half_hull(reversed(sorted_points))
+        if len(hull) < 3:
+            # All the points are aligned
+            return None
 
-        min_theta, posmin_theta = argmin(theta)
-        next_point = remaining_points[posmin_theta]
-        hull.append(next_point)
-        del remaining_points[posmin_theta]
-        # Adding first point to close the loop at the end
-        remaining_points.append(hull[0])
+        # Starts from the highest point, as before
+        i_start = max(range(len(hull)), key=lambda i: (hull[i].y, -hull[i].x))
+        hull = hull[i_start:] + hull[:i_start]
 
-        initial_vector = vec1.copy()
-        total_angle = 0
-        while not next_point.is_close(point_start):
-            vec1 = next_point - hull[-2]
-            theta = []
-            for point in remaining_points:
-                vec2 = point - next_point
-                theta_i = -design3d.geometry.clockwise_angle(vec1, vec2)
-                theta.append(theta_i)
-
-            min_theta, posmin_theta = argmin(theta)
-            if math.isclose(min_theta, -2 * math.pi, abs_tol=1e-6) or math.isclose(min_theta, 0, abs_tol=1e-6):
-                if remaining_points[posmin_theta] == point_start:
-                    break
-
-            else:
-                next_point = remaining_points[posmin_theta]
-
-                vec_next_point = next_point - barycenter
-                total_angle += 2 * math.pi - design3d.geometry.clockwise_angle(initial_vector, vec_next_point)
-
-                if total_angle > 2 * math.pi:
-                    break
-                initial_vector = vec_next_point
-
-                hull.append(next_point)
-
-            del remaining_points[posmin_theta]
-
-        hull.pop()
-
-        return cls(hull, name=name)
+        return cls([point.copy() for point in hull], name=name)
 
     @classmethod
     def concave_hull(cls, points, concavity, scale_factor, name: str = ""):

@@ -2527,6 +2527,35 @@ class TestBSplineSurface3D(unittest.TestCase):
             self.assertLess(distance, 1e-7)
             self.assertAlmostEqual(uv[1], 0.006419627118992597, 6)
 
+    def test_point_inversion_newton_step(self):
+        surface = surfaces.BSplineSurface3D.from_json(os.path.join(folder, "periodic_surface_smallbsplinecurve3d.json"))
+        u_min, u_max, v_min, v_max = surface.domain
+        x = [0.5 * (u_min + u_max), 0.5 * (v_min + v_max)]
+        delta = 0.01 * min(u_max - u_min, v_max - v_min)
+        jacobian = np.array([[2.0, 1.0], [1.0, 3.0]])
+        k = jacobian @ np.array([[delta], [-delta]])
+        new_x = surface._point_inversion_newton_step(list(x), jacobian, k)
+        self.assertAlmostEqual(new_x[0], x[0] + delta)
+        self.assertAlmostEqual(new_x[1], x[1] - delta)
+        # A step outside the domain is clamped to its bounds
+        new_x = surface._point_inversion_newton_step(list(x), jacobian, 1e3 * k)
+        self.assertEqual(new_x, [u_max, v_min])
+        # Singular systems give no step
+        for singular_jacobian in (np.array([[1.0, 2.0], [2.0, 4.0]]), np.array([[1.0, 0.0], [0.0, 0.0]])):
+            self.assertEqual(surface._point_inversion_newton_step(x, singular_jacobian, k), x)
+
+    def test_point_inversion_max_iterations(self):
+        surface = surfaces.BSplineSurface3D.from_json(os.path.join(folder, "periodic_surface_smallbsplinecurve3d.json"))
+        curve = d3de.BSplineCurve3D.from_json(os.path.join(folder, "periodic_surface_smallbsplinecurve3d_curve.json"))
+        # The iterations stop at maxiter, also when it is lower than one
+        for maxiter in (1, 0):
+            uv, converged, _ = surface.point_inversion([0.0, 0.0], curve.start, 1e-7, maxiter=maxiter)
+            self.assertFalse(converged)
+            self.assertEqual(uv, [0.0, 0.0])
+        _, converged, distance = surface.point_inversion([0.0, 0.0], curve.start, 1e-7, maxiter=1000)
+        self.assertTrue(converged)
+        self.assertLess(distance, 1e-7)
+
     def test_point_inversion_grid_search(self):
         surface = surfaces.BSplineSurface3D.from_json(
             os.path.join(folder, "bsplinesurface_point3d_to_2d_grid_search_1.json")
@@ -2554,6 +2583,16 @@ class TestBSplineSurface3D(unittest.TestCase):
         point = design3d.Point3D(-0.02494082957642294, 0.03166087761892587, -0.07334489785111517)
         _, distance = surface.point_inversion_grid_search(point, 5e-5, 2)
         self.assertLess(distance, 5e-5)
+
+    def test_is_coincident(self):
+        self.assertTrue(self.spline_surf.is_coincident(self.spline_surf))
+        # A part of the surface, with another parametrization.
+        part_surface = self.spline_surf.split_surface_v(0.66)[0]
+        self.assertTrue(self.spline_surf.is_coincident(part_surface))
+        self.assertTrue(part_surface.is_coincident(self.spline_surf))
+
+        self.assertFalse(self.spline_surf.is_coincident(self.spline_surf.translation(design3d.Vector3D(0, 0, 0.01))))
+        self.assertFalse(self.spline_surf.is_coincident(surfaces.Plane3D(design3d.OXYZ)))
 
 
 if __name__ == "__main__":

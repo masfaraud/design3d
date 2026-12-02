@@ -7,10 +7,8 @@ import math
 import warnings
 from random import uniform
 
-import matplotlib.pyplot as plt
 import numpy as np
 from scipy.optimize import Bounds, NonlinearConstraint, minimize
-from scipy.stats import qmc
 
 import design3d
 import design3d.core
@@ -19,6 +17,10 @@ import design3d.faces
 import design3d.primitives
 import design3d.wires
 from design3d import curves, shells, surfaces
+from design3d.utils.lazy_import import lazy_import
+
+plt = lazy_import("matplotlib.pyplot")
+qmc = lazy_import("scipy.stats.qmc")
 
 np.seterr(divide="raise")
 

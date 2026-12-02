@@ -41,6 +41,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `ClosedPolygon2D.points_convex_hull` returns a valid convex hull: the gift wrapping could miss hull vertices or
+  order them so that the polygon crossed itself, leaving points of the cloud outside of it, mostly with duplicated
+  or aligned points. It now uses the monotone chain algorithm, giving the counterclockwise hull vertices from the
+  highest point
+- `ClosedPolygon2D.self_intersects` checks the intersections between the non-adjacent edges of the polygon, instead
+  of segments between points sorted along x, which raised an `IndexError` on most polygons
+- Boolean operations of closed shells with spherical, extrusion, revolution or B-spline faces no longer fail at once:
+  these surfaces implement `is_coincident`. Extrusion, revolution and B-spline surfaces are coincident when one lies
+  on the other, whatever their parametrizations. `ClosedShell3D.get_coincident_faces` compares the bounding boxes of
+  non-planar faces instead of projecting them on the frame of the surface, which B-spline surfaces don't have
+- RevolutionSurface3D.point_belongs returns False instead of raising an error for a point beyond the ends of the
+  profile
+- BSplineFace3D triangulation: the grid points at a vertex of the discretized boundary, up to rounding errors, are
+  no longer kept beside it, which gave triangles with two coincident vertices, drawn as edges by the viewer
 - ClosedShell3D.subtract: subtracting a disjoint shell returns the shell alone instead of both shells, and a shell
   inside the subtracted one returns an empty list instead of the subtracted shell
 - ClosedShell3D.point_inside: a ray crossing the shell at an edge or a vertex no longer decides the result with a
@@ -110,6 +124,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - RoundedLineSegments2D.offset_lines: a single line is offset, instead of being left in place, adjacent sides
   parallel to each other and the closing line of a closed contour no longer make it fail, and a free end of an
   opened wire moves along the normal of the lines
+- ConicalFace3D.area and CylindricalFace3D.area: the area of the face, instead of the area of its 2D parametric
+  surface, which was in radians times meters
+- BSplineFace3D: line segment intersections, used by ray casting in `ClosedShell3D.point_inside`, no longer fail
+  with a `ZeroDivisionError` on planar faces aligned with the axes, such as the sides of a loft between identical
+  sections
 - ConicalSurface3D: line and plane intersections of cones narrowing along their axis (negative `semi_angle`, as the
   rounded corners of drafted extrusions) are computed on the cone instead of its other nappe. Planes parallel to a
   generator give their parabola when their frame origin is off the cone axis, and planes perpendicular to the axis
@@ -129,6 +148,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - design3d requires Python 3.12 or later
 - Library messages go through `warnings` or `logging` instead of `print`, and warnings point to the calling code
 - FlatElementError gives the element area in its message instead of printing it and plotting the element
+- Contour2D.point_inside is faster: the center of mass of the contour is only computed when the polygon test fails,
+  and it is cached
+- BSplineSurface3D.point_inversion solves its 2x2 Newton systems directly instead of calling LAPACK, and iterates
+  in a loop instead of recursing
+- Importing design3d is about 2 s faster: matplotlib, trimesh, networkx, scikit-learn, `scipy.stats` and
+  `scipy.integrate` are imported at their first use. `Arrow3D` moved from `design3d.core_compiled` to
+  `design3d.utils.arrow3d`
+- Reading STEP files, building faces from 3D contours, face intersections, Boolean operations and minimum distances
+  of shells limit BLAS libraries to a single thread, which is 4 to 14 times faster on STEP files of B-spline faces.
+  `design3d.utils.blas_threads.single_threaded_blas` applies the same limit to other computations
 
 ### Removed
 
@@ -141,3 +170,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - moved source to src folder
 - package metadata moved from setup.py to pyproject.toml, version computed from git tags by setuptools-scm
 - ruff replaces black and pylint for formatting and linting, configured in pyproject.toml
+- threadpoolctl is a dependency

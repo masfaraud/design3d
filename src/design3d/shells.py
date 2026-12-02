@@ -7,12 +7,9 @@ from collections.abc import Iterable
 from itertools import chain, product
 from typing import Union
 
-import matplotlib.pyplot as plt
-import networkx as nx
 import numpy as np
 import pyfqmr
 from numpy.typing import NDArray
-from trimesh import Trimesh
 
 import design3d.core
 import design3d.core_compiled
@@ -20,7 +17,13 @@ import design3d.faces
 import design3d.geometry
 from design3d import curves, display, edges, surfaces, wires
 from design3d.core import edge_in_list, get_edge_index_in_list, get_point_index_in_list, point_in_list
+from design3d.utils.blas_threads import single_threaded_blas
+from design3d.utils.lazy_import import lazy_import
 from design3d.utils.step_writer import geometric_context_writer, product_writer, step_ids_to_str
+
+plt = lazy_import("matplotlib.pyplot")
+nx = lazy_import("networkx")
+trimesh = lazy_import("trimesh")
 
 
 def union_list_of_shells(list_shells, abs_tol: float = 1e-6):
@@ -683,6 +686,7 @@ class Shell3D(design3d.core.CompositePrimitive3D):
         faces2 = list(shell_decomposition2.values())[index2]
         return faces1, faces2
 
+    @single_threaded_blas()
     def minimum_distance(self, other_shell, return_points=False):
         """
         Calculates the minimum distance between two shells 3D.
@@ -1357,6 +1361,11 @@ class ClosedShell3D(Shell3D):
         for face1 in self.faces:
             for face2 in shell2.faces:
                 if face1.surface3d.is_coincident(face2.surface3d, abs_tol):
+                    if not isinstance(face1.surface3d, surfaces.Plane3D):
+                        # The faces can't be projected on a plane: B-spline surfaces have no frame.
+                        if face1.bounding_box.is_intersecting(face2.bounding_box, abs_tol):
+                            list_coincident_faces.append((face1, face2))
+                        continue
                     contour1 = face1.outer_contour3d.to_2d(
                         face1.surface3d.frame.origin, face1.surface3d.frame.u, face1.surface3d.frame.v
                     )
@@ -1759,6 +1768,7 @@ class ClosedShell3D(Shell3D):
             return [self, shell2]
         return [ClosedShell3D(faces1 + faces2)]
 
+    @single_threaded_blas()
     def union(self, shell2: "ClosedShell3D", tol: float = 1e-6):
         """
         Given Two closed shells, it returns a new united ClosedShell3D object.
@@ -1857,6 +1867,7 @@ class ClosedShell3D(Shell3D):
         self._vertices_points = None
         self._shell_octree_decomposition = None
 
+    @single_threaded_blas()
     def subtract(self, shell2, tol=1e-6):
         """
         Given Two closed shells, it returns the faces of self outside shell2, as OpenShell3D.
@@ -1889,6 +1900,7 @@ class ClosedShell3D(Shell3D):
         faces += new_valid_faces
         return OpenShell3D.from_faces(faces)
 
+    @single_threaded_blas()
     def subtract_to_closed_shell(self, shell2: "ClosedShell3D", tol: float = 1e-6):
         """
         Subtracts shell2's volume from self.
@@ -1946,6 +1958,7 @@ class ClosedShell3D(Shell3D):
             return [shell2]
         return []
 
+    @single_threaded_blas()
     def intersection(self, shell2, tol=1e-6):
         """
         Given two ClosedShell3D, it returns the new object resulting from the intersection of the two.
@@ -2155,7 +2168,7 @@ class OpenTriangleShell3D(OpenShell3D):
 
     def to_trimesh(self):
         """Creates a Trimesh from a TriangleShell3D."""
-        return Trimesh(*self.to_mesh_data(round_vertices=True))
+        return trimesh.Trimesh(*self.to_mesh_data(round_vertices=True))
 
     @classmethod
     def from_trimesh(cls, trimesh, name: str = ""):

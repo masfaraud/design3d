@@ -7,7 +7,6 @@ from collections import deque
 from functools import cached_property
 from itertools import chain
 
-import matplotlib.pyplot as plt
 import numpy as np
 import triangle as triangle_lib
 from geomdl import NURBS, BSpline
@@ -34,6 +33,8 @@ from design3d.nurbs.operations import (
     split_surface_u,
     split_surface_v,
 )
+from design3d.utils.blas_threads import single_threaded_blas
+from design3d.utils.lazy_import import lazy_import
 from design3d.utils.parametric import (
     angle_discontinuity,
     array_range_search,
@@ -44,6 +45,8 @@ from design3d.utils.parametric import (
     verify_repeated_parametric_points,
 )
 from design3d.utils.step_writer import step_values_to_str
+
+plt = lazy_import("matplotlib.pyplot")
 
 
 def knots_vector_inv(knots_vector):
@@ -1350,6 +1353,22 @@ class Surface3D(DataEqualityObject):
         if self.point_distance(point3d) < abs_tol:
             return True
         return False
+
+    def _is_coincident_by_sampling(self, self_points, other_surface, other_points, abs_tol: float = 1e-6):
+        """
+        Verifies if one of two surfaces lies on the other one, from points sampled on each surface.
+
+        One surface may be a part of the other one: the points of either surface must all lie on the other one.
+
+        :param self_points: points sampled on this surface.
+        :param other_surface: other surface 3d.
+        :param other_points: points sampled on the other surface.
+        :param abs_tol: tolerance.
+        :return: True if one surface lies on the other one, False otherwise.
+        """
+        return all(other_surface.point_belongs(point, abs_tol) for point in self_points) or all(
+            self.point_belongs(point, abs_tol) for point in other_points
+        )
 
 
 class Plane3D(Surface3D):
@@ -5187,6 +5206,20 @@ class SphericalSurface3D(UVPeriodicalSurface):
             return True
         return False
 
+    def is_coincident(self, surface3d, abs_tol: float = 1e-6):
+        """
+        Verifies if two spherical surfaces are coincident: they have the same center and radius.
+
+        :param surface3d: other surface 3d.
+        :param abs_tol: tolerance.
+        :return: True if they are coincident, False otherwise.
+        """
+        if not isinstance(surface3d, SphericalSurface3D):
+            return False
+        return self.frame.origin.is_close(surface3d.frame.origin, abs_tol) and math.isclose(
+            self.radius, surface3d.radius, abs_tol=abs_tol
+        )
+
     @property
     def domain_u(self):
         """The parametric domain of the surface in the U direction."""
@@ -6334,6 +6367,28 @@ class ExtrusionSurface3D(Surface3D):
             return True
         return False
 
+    def is_coincident(self, surface3d, abs_tol: float = 1e-6):
+        """
+        Verifies if two extrusion surfaces are coincident.
+
+        Their directions are parallel and the profile of one surface lies on the other one: the profiles may be
+        translated along the direction, and one may be a part of the other.
+
+        :param surface3d: other surface 3d.
+        :param abs_tol: tolerance.
+        :return: True if they are coincident, False otherwise.
+        """
+        if not isinstance(surface3d, ExtrusionSurface3D):
+            return False
+        if not self.direction.is_colinear_to(surface3d.direction, abs_tol):
+            return False
+        return self._is_coincident_by_sampling(
+            self.edge.discretization_points(number_points=10),
+            surface3d,
+            surface3d.edge.discretization_points(number_points=10),
+            abs_tol,
+        )
+
     @property
     def x_periodicity(self):
         """Returns the periodicity in x direction."""
@@ -6795,6 +6850,31 @@ class RevolutionSurface3D(UPeriodicalSurface):
             return True
         return False
 
+    def is_coincident(self, surface3d, abs_tol: float = 1e-6):
+        """
+        Verifies if two revolution surfaces are coincident.
+
+        Their axes are the same line and the profile of one surface lies on the other one: the profiles may be
+        turned around the axis, and one may be a part of the other.
+
+        :param surface3d: other surface 3d.
+        :param abs_tol: tolerance.
+        :return: True if they are coincident, False otherwise.
+        """
+        if not isinstance(surface3d, RevolutionSurface3D):
+            return False
+        axis_line = curves.Line3D.from_point_and_vector(self.axis_point, self.axis)
+        if not self.axis.is_colinear_to(surface3d.axis, abs_tol) or not math.isclose(
+            axis_line.point_distance(surface3d.axis_point), 0.0, abs_tol=abs_tol
+        ):
+            return False
+        return self._is_coincident_by_sampling(
+            self.edge.discretization_points(number_points=10),
+            surface3d,
+            surface3d.edge.discretization_points(number_points=10),
+            abs_tol,
+        )
+
     @property
     def y_periodicity(self):
         """
@@ -6856,6 +6936,21 @@ class RevolutionSurface3D(UPeriodicalSurface):
         point_at_curve = point3d.rotation(self.axis_point, self.axis, -u)
         v = self.edge.abscissa(point_at_curve)
         return design3d.Point2D(u, v)
+
+    def point_belongs(self, point3d, abs_tol: float = 1e-6):
+        """
+        Verifies if a point is on the revolution surface: turned around the axis to the profile, it is on the profile.
+
+        point3d_to_2d raises an error for a point which is not on the surface, so the generic point_distance can't
+        be used.
+
+        :param point3d: point to verify.
+        :param abs_tol: tolerance.
+        :return: True if the point is on the surface, False otherwise.
+        """
+        x, y, _ = self.frame.global_to_local_coordinates(point3d)
+        point_at_curve = point3d.rotation(self.axis_point, self.axis, -math.atan2(y, x))
+        return self.edge.point_belongs(point_at_curve, abs_tol)
 
     def parametric_points_to_3d(self, points: NDArray[np.float64]) -> NDArray[np.float64]:
         """
@@ -7422,6 +7517,33 @@ class BSplineSurface3D(Surface3D):
         Defines dessia common object equality.
         """
         return self == other_object
+
+    def _sample_points(self, number_points: int = 5):
+        """Points of the surface evaluated on a regular grid of its parametric domain."""
+        u_min, u_max, v_min, v_max = self.domain
+        return [
+            self.point2d_to_3d(design3d.Point2D(u_value, v_value))
+            for u_value in np.linspace(u_min, u_max, number_points)
+            for v_value in np.linspace(v_min, v_max, number_points)
+        ]
+
+    def is_coincident(self, surface3d, abs_tol: float = 1e-6):
+        """
+        Verifies if two B-spline surfaces are coincident.
+
+        One surface lies on the other one: their parametrizations may differ, and one may be a part of the other.
+
+        :param surface3d: other surface 3d.
+        :param abs_tol: tolerance.
+        :return: True if they are coincident, False otherwise.
+        """
+        if not isinstance(surface3d, BSplineSurface3D):
+            return False
+        if self == surface3d:
+            return True
+        if not self.bounding_box.is_intersecting(surface3d.bounding_box, abs_tol):
+            return False
+        return self._is_coincident_by_sampling(self._sample_points(), surface3d, surface3d._sample_points(), abs_tol)
 
     @property
     def data(self):
@@ -8417,6 +8539,7 @@ class BSplineSurface3D(Surface3D):
             return design3d.Point2D(*x1)
         return self.point3d_to_2d_minimize(point3d, x0, distance, tol)
 
+    @single_threaded_blas()
     def point3d_to_2d_minimize(self, point3d, initial_guess, point_inversion_result, tol):
         """Auxiliary function for point3d_to_2d in case the point inversion does not converge."""
 
@@ -8539,32 +8662,42 @@ class BSplineSurface3D(Surface3D):
 
         Given a point P = (x, y, z) assumed to lie on the NURBS surface S(u, v), point inversion is
         the problem of finding the corresponding parameters u, v that S(u, v) = P.
+
+        :return: The parameters, whether the inversion converged, and the distance from the point to S(u, v).
         """
-        jacobian, k, surface_derivatives, distance_vector = self.point_inversion_funcs(x, point3d)
-        dist, check = self.check_convergence(surface_derivatives, distance_vector, tol1=tol)
-        if maxiter == 1:
-            return x, False, dist
-        if check:
-            return x, True, dist
-        if maxiter == 1:
-            return x, False, dist
-        if jacobian[1][1]:
-            lu, piv = lu_factor(jacobian)
-            delta = lu_solve((lu, piv), k)
-            new_x = [delta[0][0] + x[0], delta[1][0] + x[1]]
-            new_x = self.check_bounds(new_x)
-        else:
-            new_x = x
-        residual = (new_x[0] - x[0]) * surface_derivatives[1][0] + (new_x[1] - x[1]) * surface_derivatives[0][1]
-        if residual.norm() <= 1e-12:
-            # The step is blocked by the domain bounds. On the seam of a periodic direction, the same 3D point is
-            # also at the opposite bound, from where the step may be possible: try once from there.
-            switched_x = None if seam_switched else self._switch_seam_side(x)
-            if switched_x is not None:
-                return self.point_inversion(switched_x, point3d, tol, maxiter=maxiter - 1, seam_switched=True)
-            return x, False, dist
-        x = new_x
-        return self.point_inversion(x, point3d, tol, maxiter=maxiter - 1, seam_switched=seam_switched)
+        while True:
+            jacobian, k, surface_derivatives, distance_vector = self.point_inversion_funcs(x, point3d)
+            dist, check = self.check_convergence(surface_derivatives, distance_vector, tol1=tol)
+            if maxiter <= 1:
+                return x, False, dist
+            if check:
+                return x, True, dist
+            new_x = self._point_inversion_newton_step(x, jacobian, k)
+            residual = (new_x[0] - x[0]) * surface_derivatives[1][0] + (new_x[1] - x[1]) * surface_derivatives[0][1]
+            if residual.norm() <= 1e-12:
+                # The step is blocked by the domain bounds. On the seam of a periodic direction, the same 3D point is
+                # also at the opposite bound, from where the step may be possible: try once from there.
+                switched_x = None if seam_switched else self._switch_seam_side(x)
+                if switched_x is None:
+                    return x, False, dist
+                new_x = switched_x
+                seam_switched = True
+            x = new_x
+            maxiter -= 1
+
+    def _point_inversion_newton_step(self, x, jacobian, k):
+        """
+        Returns the parameters after one Newton step of the point inversion, clamped to the surface domain.
+
+        The 2x2 system is solved by Cramer's rule: calling LAPACK on such a small system costs much more than
+        solving it. A singular system gives no step.
+        """
+        (a, b), (c, d) = jacobian.tolist()
+        (k_u,), (k_v,) = k.tolist()
+        determinant = a * d - b * c
+        if not d or not determinant:
+            return x
+        return self.check_bounds([x[0] + (k_u * d - b * k_v) / determinant, x[1] + (a * k_v - c * k_u) / determinant])
 
     def _switch_seam_side(self, x):
         """
@@ -9904,6 +10037,7 @@ class BSplineSurface3D(Surface3D):
         return cls.from_points_interpolation(points_3d, size_u, size_v, degree_u, degree_v, name)
 
     @classmethod
+    @single_threaded_blas()
     def from_points_interpolation(
         cls, points_3d: list[design3d.Point3D], size_u: int, size_v: int, degree_u: int, degree_v: int, name: str = ""
     ):

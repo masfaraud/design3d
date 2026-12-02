@@ -14,13 +14,13 @@ try:
     import gmsh
 except (TypeError, OSError):
     pass
-import matplotlib.pyplot as plt
 import numpy as np
 
 import design3d
 import design3d.templates
 from design3d.base import DataEqualityObject
 from design3d.core_compiled import bbox_is_intersecting
+from design3d.utils.lazy_import import lazy_import
 from design3d.utils.step_writer import (
     STEP_FOOTER,
     STEP_HEADER,
@@ -29,6 +29,8 @@ from design3d.utils.step_writer import (
     product_writer,
     step_ids_to_str,
 )
+
+plt = lazy_import("matplotlib.pyplot")
 
 np.seterr(divide="raise")
 

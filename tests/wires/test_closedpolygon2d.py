@@ -21,6 +21,14 @@ class TestClosedPolygon2D(unittest.TestCase):
         self.assertEqual(polygon.name, "square")
         self.assertEqual(polygon.reference_path, design3d.PATH_ROOT)
 
+    def test_center_of_mass(self):
+        triangle_points = [design3d.Point2D(0, 0), design3d.Point2D(3, 0), design3d.Point2D(0, 3)]
+        for points in (triangle_points, triangle_points[::-1]):
+            center_of_mass = d3dw.ClosedPolygon2D(points).center_of_mass()
+            self.assertAlmostEqual(center_of_mass.x, 1.0)
+            self.assertAlmostEqual(center_of_mass.y, 1.0)
+        self.assertTrue(d3dw.ClosedPolygon2D(self.points[:2]).center_of_mass().is_close(design3d.Point2D(0.5, 0)))
+
     def test_triangulation(self):
 
         # Call the triangulation method with different options
@@ -102,6 +110,83 @@ class TestClosedPolygon2D(unittest.TestCase):
         test = self.polygon.points_in_polygon(grid_points, include_edge_points=True)
         for value in test:
             self.assertTrue(value)
+
+    def assert_valid_convex_hull(self, points, hull, expected_vertices):
+        """Checks that hull is the counterclockwise convex hull of points, with the expected vertices."""
+        self.assertEqual(len(hull.points), len(expected_vertices))
+        for vertex in expected_vertices:
+            self.assertTrue(any(vertex.is_close(hull_point) for hull_point in hull.points))
+        self.assertFalse(hull.self_intersects()[0])
+        self.assertTrue(hull.is_trigo)
+        for point in points:
+            self.assertTrue(hull.point_inside(point, include_edge_points=True))
+
+    def test_points_convex_hull(self):
+        # A grid with duplicated points, collinear points on the hull edges and points sharing x or y
+        grid = [design3d.Point2D(0.5 * i, 0.5 * j) for i in range(5) for j in range(4)]
+        points = grid + [point.copy() for point in grid[:5]] + [grid[-1].copy()]
+        corners = [
+            design3d.Point2D(0, 0),
+            design3d.Point2D(2, 0),
+            design3d.Point2D(2, 1.5),
+            design3d.Point2D(0, 1.5),
+        ]
+        hull = d3dw.ClosedPolygon2D.points_convex_hull(points)
+        self.assert_valid_convex_hull(points, hull, corners)
+        self.assertAlmostEqual(hull.area(), 3.0)
+
+        # An octagon with points inside, duplicated vertices and points on its edges
+        octagon = [
+            design3d.Point2D(1, 0),
+            design3d.Point2D(2, 0),
+            design3d.Point2D(3, 1),
+            design3d.Point2D(3, 2),
+            design3d.Point2D(2, 3),
+            design3d.Point2D(1, 3),
+            design3d.Point2D(0, 2),
+            design3d.Point2D(0, 1),
+        ]
+        points = (
+            [design3d.Point2D(1.5, 1.5), design3d.Point2D(1, 1), design3d.Point2D(2, 2), design3d.Point2D(1, 2)]
+            + octagon[::-1]
+            + [design3d.Point2D(1.5, 0), design3d.Point2D(3, 1.5), design3d.Point2D(0.5, 2.5)]
+            + [point.copy() for point in octagon[::3]]
+        )
+        hull = d3dw.ClosedPolygon2D.points_convex_hull(points)
+        self.assert_valid_convex_hull(points, hull, octagon)
+        self.assertAlmostEqual(hull.area(), 7.0)
+
+        self.assertIsNone(d3dw.ClosedPolygon2D.points_convex_hull(octagon[:2]))
+        aligned_points = [design3d.Point2D(0.1 * i, 0.2 * i) for i in range(5)]
+        self.assertIsNone(d3dw.ClosedPolygon2D.points_convex_hull(aligned_points + aligned_points[:2]))
+
+    def test_self_intersects(self):
+        self.assertFalse(self.polygon.self_intersects()[0])
+        bow_tie = d3dw.ClosedPolygon2D(
+            [design3d.Point2D(0, 0), design3d.Point2D(1, 1), design3d.Point2D(1, 0), design3d.Point2D(0, 1)]
+        )
+        self.assertTrue(bow_tie.self_intersects()[0])
+
+        # A concave polygon, whose points are not sorted along x, and its offset
+        polygon = d3dw.ClosedPolygon2D(
+            [
+                design3d.Point2D(*xy)
+                for xy in [
+                    (4.8, 32.2),
+                    (-37.1, 27.2),
+                    (-24.8, -20.9),
+                    (-0.9, -19.1),
+                    (6.0, -18.7),
+                    (10.5, -18.2),
+                    (15.4, -17.9),
+                    (12.9, 4.7),
+                    (7.8, 4.1),
+                    (5.4, 26.6),
+                ]
+            ]
+        )
+        self.assertFalse(polygon.self_intersects()[0])
+        self.assertFalse(polygon.offset(-2.13).self_intersects()[0])
 
 
 if __name__ == "__main__":
