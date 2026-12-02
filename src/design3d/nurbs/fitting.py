@@ -108,7 +108,8 @@ def interpolate_surface(
     # The coefficient matrix only depends on the parameters and the knot vector: it is the same for all the curves of
     # a direction. It is factorized once, and the curves of a direction are solved together as columns of the right-hand
     # side, which gives the same values as solving them one by one.
-    grid = np.asarray(points, dtype=np.float64).reshape(size_u, size_v, -1)
+    # Only the first size_u * size_v points are used, as by the loops of the previous implementation
+    grid = np.asarray(points, dtype=np.float64)[: size_u * size_v].reshape(size_u, size_v, -1)
     dim: cython.Py_ssize_t = grid.shape[2]
 
     # Do global interpolation on the u-direction
@@ -541,7 +542,7 @@ def compute_params_surface(
     :return: :math:`\\overline{u}_{k}` and :math:`\\overline{u}_{l}` parameter arrays as a tuple
     :rtype: tuple
     """
-    grid = np.asarray(points, dtype=np.float64).reshape(size_u, size_v, -1)
+    grid = np.asarray(points, dtype=np.float64)[: size_u * size_v].reshape(size_u, size_v, -1)
 
     # Compute for each curve on the v-direction, then do averaging on the u-direction. The averages use the builtin sum,
     # whose compensated summation (Python >= 3.12) differs from np.sum in the last bits.

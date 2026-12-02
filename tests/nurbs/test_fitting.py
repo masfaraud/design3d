@@ -92,6 +92,17 @@ class TestInterpolateSurface(unittest.TestCase):
     def test_random_grid(self):
         self.check_against_reference(random_grid(7, 11), 7, 11, 3, 2)
 
+    def test_extra_points_are_ignored(self):
+        # As before the vectorization, only the first size_u * size_v points are used (BSplineSurface3D.merge_with
+        # gives one more row of points than size_u when the surfaces do not share an edge)
+        points = tube_grid(10, 8)
+        size_u, size_v = 9, 8
+        result = fitting.interpolate_surface(points, size_u, size_v, 3, 3)
+        expected = fitting.interpolate_surface(points[: size_u * size_v].copy(), size_u, size_v, 3, 3)
+        self.assertTrue(np.array_equal(result[0], expected[0]))
+        np.testing.assert_array_equal(result[1], expected[1])
+        np.testing.assert_array_equal(result[3], expected[3])
+
     def test_interpolates_the_points(self):
         size_u, size_v = 9, 6
         points = tube_grid(size_u, size_v)
