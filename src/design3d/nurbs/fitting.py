@@ -16,7 +16,6 @@ code for any particular purpose.
 """
 
 import cython
-import cython.cimports.libc.math as math_c
 import numpy as np
 from cython.cimports.libcpp.vector import vector
 from scipy.linalg import lu_factor, lu_solve
@@ -106,31 +105,22 @@ def interpolate_surface(
     kv_u: cython.double[:] = compute_knot_vector(degree_u, size_u, u_k)
     kv_v: cython.double[:] = compute_knot_vector(degree_v, size_v, v_l)
 
-    j: cython.int
-    u: cython.int
-    v: cython.int
-    dim: cython.size_t = len(points[0])
+    # The coefficient matrix only depends on the parameters and the knot vector: it is the same for all the curves of
+    # a direction. It is factorized once, and the curves of a direction are solved together as columns of the right-hand
+    # side, which gives the same values as solving them one by one.
+    grid = np.asarray(points, dtype=np.float64).reshape(size_u, size_v, -1)
+    dim: cython.Py_ssize_t = grid.shape[2]
+
     # Do global interpolation on the u-direction
-    ctrlpts_r: cython.double[:, :] = np.zeros((size_u * size_v, dim), dtype=np.double)
-    temp: cython.double[:, :]
-    matrix_a: cython.double[:, :]
-    for v in range(size_v):
-        pts = np.asarray([points[v + (size_v * u)] for u in range(size_u)], dtype=np.float64)
-        matrix_a = _build_coeff_matrix(degree_u, kv_u, u_k, pts.shape[0])
-        temp = lu_solve(lu_factor(matrix_a), pts)
-        for u in range(size_u):
-            for j in range(dim):
-                ctrlpts_r[u + (size_u * v)][j] = temp[u][j]
+    lu_u = lu_factor(_build_coeff_matrix(degree_u, kv_u, u_k, size_u))
+    ctrlpts_r = lu_solve(lu_u, grid.reshape(size_u, size_v * dim)).reshape(size_u, size_v, dim)
 
     # Do global interpolation on the v-direction
-    ctrlpts: np.ndarray[np.double_t, ndim == 2] = np.zeros((size_u * size_v, dim), dtype=np.float64)
-    for u in range(size_u):
-        pts = np.asarray([ctrlpts_r[u + (size_u * v)] for v in range(size_v)], dtype=np.float64)
-        matrix_a = _build_coeff_matrix(degree_v, kv_v, v_l, pts.shape[0])
-        temp = lu_solve(lu_factor(matrix_a), pts)
-        for v in range(size_v):
-            for j in range(dim):
-                ctrlpts[v + (size_v * u)][j] = temp[v][j]
+    lu_v = lu_factor(_build_coeff_matrix(degree_v, kv_v, v_l, size_v))
+    ctrlpts_v = lu_solve(lu_v, ctrlpts_r.transpose(1, 0, 2).reshape(size_v, size_u * dim))
+    ctrlpts: np.ndarray[np.double_t, ndim == 2] = (
+        ctrlpts_v.reshape(size_v, size_u, dim).transpose(1, 0, 2).reshape(size_u * size_v, dim)
+    )
 
     knots_u = np.unique(kv_u)
     knot_multiplicities_u = [core.find_multiplicity(knot, kv_u) for knot in knots_u]
@@ -479,24 +469,46 @@ def compute_params_curve(
     :return: parameter array, ū_k
     :rtype: np.array
     """
-    # Length of the points array
-    num_points: cython.Py_ssize_t = points.shape[0]
+    return compute_params_curves(np.asarray(points, dtype=np.float64)[np.newaxis], centripetal)[0]
+
+
+def compute_params_curves(curves, centripetal: cython.bint = False):
+    """
+    Computes ū_k for several curves having the same number of points, all at once.
+
+    Same computation as compute_params_curve, vectorized over the curves. The arithmetic is kept identical, so that the
+    parameters are the same to the last bit:
+
+    * a chord length is computed as ``sqrt(d.dot(d))``, as ``np.linalg.norm`` does for a single vector. A batched
+      ``np.matmul`` gives the same dot products, while ``np.linalg.norm(axis=...)`` or ``np.einsum`` can differ by
+      one ulp;
+    * the cumulated chord lengths are computed with ``np.sum`` on rows (pairwise summation), not with ``np.cumsum``.
+
+    :param curves: data points of the curves, of shape (number of curves, number of points, dimension)
+    :type curves: np.ndarray
+    :param centripetal: activates centripetal parametrization method
+    :type centripetal: bool
+    :return: parameter arrays, of shape (number of curves, number of points)
+    :rtype: np.ndarray
+    """
+    num_curves: cython.Py_ssize_t = curves.shape[0]
+    num_points: cython.Py_ssize_t = curves.shape[1]
 
     # Calculate chord lengths
-    cds: cython.double[:] = np.zeros(num_points + 1, dtype=np.double)
-    cds[num_points] = 1.0
-    i: cython.Py_ssize_t
-    for i in range(1, num_points):
-        distance: cython.double = np.linalg.norm(points[i] - points[i - 1])
-        cds[i] = math_c.sqrt(distance) if centripetal else distance
+    chords = curves[:, 1:] - curves[:, :-1]
+    distances = np.sqrt(np.matmul(chords[..., np.newaxis, :], chords[..., :, np.newaxis])[..., 0, 0])
+    cds = np.zeros((num_curves, num_points + 1), dtype=np.double)
+    cds[:, 1:num_points] = np.sqrt(distances) if centripetal else distances
+    cds[:, num_points] = 1.0
 
     # Find the total chord length
-    d: cython.double = np.sum(cds[1:num_points])
+    d = np.sum(cds[:, 1:num_points], axis=1)
 
     # Divide individual chord lengths by the total chord length
-    u_k: cython.double[:] = np.zeros(num_points, dtype=np.double)
+    u_k = np.zeros((num_curves, num_points), dtype=np.double)
+    i: cython.Py_ssize_t
     for i in range(num_points):
-        u_k[i] = np.sum(cds[0 : i + 1]) / d
+        u_k[:, i] = np.sum(cds[:, 0 : i + 1], axis=1) / d
 
     return u_k
 
@@ -529,40 +541,16 @@ def compute_params_surface(
     :return: :math:`\\overline{u}_{k}` and :math:`\\overline{u}_{l}` parameter arrays as a tuple
     :rtype: tuple
     """
-    u_k: cython.double[:] = np.zeros(size_u, dtype=np.double)
+    grid = np.asarray(points, dtype=np.float64).reshape(size_u, size_v, -1)
 
-    # Compute for each curve on the v-direction
-    uk_temp: cython.double[:] = np.zeros(size_u * size_v, dtype=np.double)
-    pts_u: np.ndarray[np.double_t, ndim == 2]
-    temp: cython.double[:]
-    u: cython.int
-    v: cython.int
-    for v in range(size_v):
-        pts_u = np.asarray([points[v + (size_v * u)] for u in range(size_u)], dtype=np.float64)
-        temp = compute_params_curve(pts_u, centripetal)
-        for u in range(size_u):
-            uk_temp[u + (size_u * v)] = temp[u]
+    # Compute for each curve on the v-direction, then do averaging on the u-direction. The averages use the builtin sum,
+    # whose compensated summation (Python >= 3.12) differs from np.sum in the last bits.
+    uk_temp = compute_params_curves(grid.transpose(1, 0, 2), centripetal)
+    u_k = np.array([sum(params) for params in uk_temp.T.tolist()], dtype=np.double) / size_v
 
-    # Do averaging on the u-direction
-    for u in range(size_u):
-        knots_v = [uk_temp[u + (size_u * v)] for v in range(size_v)]
-        u_k[u] = sum(knots_v) / size_v
-
-    v_l: cython.double[:] = np.zeros(size_v, dtype=np.double)
-
-    # Compute for each curve on the u-direction
-    vl_temp: cython.double[:] = np.zeros(size_u * size_v, dtype=np.double)
-    pts_u: np.ndarray[np.double_t, ndim == 2]
-    for u in range(size_u):
-        pts_v = np.asarray([points[v + (size_v * u)] for v in range(size_v)], dtype=np.float64)
-        temp = compute_params_curve(pts_v, centripetal)
-        for v in range(size_v):
-            vl_temp[v + (size_v * u)] = temp[v]
-
-    # Do averaging on the v-direction
-    for v in range(size_v):
-        knots_u = [vl_temp[v + (size_v * u)] for u in range(size_u)]
-        v_l[v] = sum(knots_u) / size_u
+    # Compute for each curve on the u-direction, then do averaging on the v-direction
+    vl_temp = compute_params_curves(grid, centripetal)
+    v_l = np.array([sum(params) for params in vl_temp.T.tolist()], dtype=np.double) / size_u
 
     return u_k, v_l
 

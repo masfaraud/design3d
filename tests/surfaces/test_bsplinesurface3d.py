@@ -3,6 +3,7 @@ Unit tests for design3d.faces.BSplineSurface3D
 """
 
 import gc
+import math
 import os
 import unittest
 import weakref
@@ -1737,6 +1738,20 @@ class TestBSplineSurface3D(unittest.TestCase):
 
         for point in [point1, point2, point3, point4, point5]:
             self.assertAlmostEqual(point.point_distance(design3d.Point3D(0.0, 0.0, point.z)), 1.0)
+
+    def test_from_points_interpolation_array_input(self):
+        size_u, size_v = 6, 5
+        points = [
+            design3d.Point3D(u, math.cos(v) + 0.1 * u * u, math.sin(v)) for u in range(size_u) for v in range(size_v)
+        ]
+        surface = surfaces.BSplineSurface3D.from_points_interpolation(points, size_u, size_v, 3, 3)
+        surface_from_array = surfaces.BSplineSurface3D.from_points_interpolation(
+            np.array([[*point] for point in points]), size_u, size_v, 3, 3
+        )
+        self.assertIsInstance(surface.ctrlpts, np.ndarray)
+        self.assertTrue(np.array_equal(surface.ctrlpts, surface_from_array.ctrlpts))
+        self.assertTrue(np.array_equal(surface.knots_vector_u, surface_from_array.knots_vector_u))
+        self.assertTrue(np.array_equal(surface.knots_vector_v, surface_from_array.knots_vector_v))
 
     def test_from_parametrized_points_interpolation(self):
         params_u = [0.0, 0.2, 0.6, 1.0]
