@@ -3613,14 +3613,14 @@ class BSplineFace3D(Face3D):
         self._bbox = None
 
     def get_bounding_box(self):
-        """Creates a bounding box from the face mesh."""
+        """
+        Creates a bounding box from the points of the face mesh: its boundary and the grid of its interior points.
+
+        The grid is the one of the triangulation, adapted to the number of control points of the surface: a coarser
+        grid can miss the extrema of the surface between its points, like the top and bottom of a swept circle.
+        """
         try:
-            number_points_x, number_points_y = self.grid_size()
-            if number_points_x >= number_points_y:
-                number_points_x, number_points_y = 5, 3
-            else:
-                number_points_x, number_points_y = 3, 5
-            points_grid = self.grid_points([number_points_x, number_points_y])
+            points_grid = self.grid_points(self.grid_size())
             points3d = [self.surface3d.point2d_to_3d(point) for point in points_grid]
         except ZeroDivisionError:
             points3d = []
