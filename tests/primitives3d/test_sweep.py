@@ -91,6 +91,21 @@ class TestSweep(unittest.TestCase):
         self.assertGreater(mesh.n_triangles, 0)
         for vertex in mesh.vertices[:: max(1, len(mesh.vertices) // 40)]:
             self.assertAlmostEqual(path.primitives[0].point_distance(design3d.Point3D(*vertex)), 0.05, delta=1e-3)
+ 
+    def test_circle_section_along_bspline(self):
+        # The section is a contour made of a single closed curve (Circle2D), swept along a B-spline curve
+        bspline = edges.BSplineCurve3D.from_points_interpolation(
+            [
+                design3d.Point3D(0.0, 0.0, 0.0),
+                design3d.Point3D(0.3, 0.1, 0.0),
+                design3d.Point3D(0.6, 0.0, 0.1),
+                design3d.Point3D(1.0, 0.2, 0.2),
+            ],
+            degree=3,
+        )
+        sweep = Sweep(circular_section(), wires.Wire3D([bspline]))
+        self.assertEqual(len(sweep.faces), 3)
+        self.assertIsInstance(sweep.faces[1], faces.BSplineFace3D)
 
 
 if __name__ == "__main__":

@@ -41,6 +41,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `Wire.point_at_abscissa` at the full length of a wire ending with a closed curve (a `Contour2D` made of a single
+  `Circle2D`, for instance) returns the start point of this curve instead of raising an AttributeError. Sweeping
+  such a contour along a B-spline curve works
 - RevolvedProfile.volume: no longer raises an AttributeError (stale `Vector3D.vector` attribute), and the revolution
   axis is expressed relative to the contour frame origin, so the volume is right when this origin is off the axis
 - `ClosedPolygon2D.points_convex_hull` returns a valid convex hull: the gift wrapping could miss hull vertices or
