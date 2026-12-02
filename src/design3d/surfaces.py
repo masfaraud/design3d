@@ -10040,13 +10040,20 @@ class BSplineSurface3D(Surface3D):
     @classmethod
     @single_threaded_blas()
     def from_points_interpolation(
-        cls, points_3d: list[design3d.Point3D], size_u: int, size_v: int, degree_u: int, degree_v: int, name: str = ""
+        cls,
+        points_3d: list[design3d.Point3D] | np.ndarray,
+        size_u: int,
+        size_v: int,
+        degree_u: int,
+        degree_v: int,
+        name: str = "",
     ):
         """
         Bspline Surface interpolation through 3d points.
 
-        :param points_3d: data points.
-        :type points_3d: List[design3d.Point3D]
+        :param points_3d: data points, as a list of Point3D or an array of shape (size_u * size_v, 3). The point of
+            index (i, j) of the grid is points_3d[i * size_v + j].
+        :type points_3d: List[design3d.Point3D] | np.ndarray
         :param size_u: number of data points on the u-direction.
         :type size_u: int
         :param size_v: number of data points on the v-direction.
@@ -10060,12 +10067,16 @@ class BSplineSurface3D(Surface3D):
         :return: B-spline surface.
         :rtype: BSplineSurface3D
         """
-        points = np.asarray(points_3d)
+        if isinstance(points_3d, np.ndarray):
+            points = np.asarray(points_3d, dtype=np.float64)
+        else:
+            # Faster than np.asarray on a list of Point3D
+            points = np.array([[point.x, point.y, point.z] for point in points_3d], dtype=np.float64)
 
         ctrlpts, knots_u, knot_multiplicities_u, knots_v, knot_multiplicities_v = interpolate_surface(
             points, size_u, size_v, degree_u, degree_v
         )
-        ctrlpts = [design3d.Point3D(*point) for point in ctrlpts]
+        # The control points array is given as is: __init__ would convert a list of Point3D back to an array
         return cls(
             degree_u,
             degree_v,

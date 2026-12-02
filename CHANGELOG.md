@@ -148,6 +148,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- BSplineSurface3D.from_points_interpolation and the NURBS interpolation and approximation functions are faster
+  (a 100 x 36 grid, as in a sweep along a B-spline curve: 0.17 s to 0.01 s), with the same results. The points can
+  also be given as an array
 - Matplotlib plots of `Wire2D`, `Contour2D`, `Wire3D` and `ClosedPolygon2D` (and `Triangle2D`) no longer call
   `plt.show()`, which blocked the calling script until the window was closed: they draw on the axis and return it,
   as the other `plot` methods. Call `plt.show()` in the script to display the figure
