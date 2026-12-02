@@ -9377,18 +9377,17 @@ class BSplineSurface3D(Surface3D):
 
         points_x, points_y = grid2d.points_xy
 
-        # Parameters
-        index_x = {}  # grid point position(i,j), x coordinates position in X(unknown variable)
-        index_y = {}  # grid point position(i,j), y coordinates position in X(unknown variable)
-        index_points = {}  # grid point position(j,i), point position in points_2d (or points_3d)
-        k_index, p_index = 0, 0
+        # Parameters, keyed by the grid point position (index along x, index along y)
+        index_x = {}  # x coordinate position in X (unknown variable)
+        index_y = {}  # y coordinate position in X (unknown variable)
+        index_points = {}  # point position in points_2d (or points_3d)
+        x_first = grid2d.find_direction_index(direction_axis="x") == 0
         for i in range(0, points_x):
             for j in range(0, points_y):
-                index_x.update({(j, i): k_index})
-                index_y.update({(j, i): k_index + 1})
-                index_points.update({(j, i): p_index})
-                k_index = k_index + 2
-                p_index = p_index + 1
+                p_index = j * points_x + i if x_first else i * points_y + j
+                index_x[(i, j)] = 2 * p_index
+                index_y[(i, j)] = 2 * p_index + 1
+                index_points[(i, j)] = p_index
 
         equation_points = []  # points combination to compute distances between 2D and 3D grid points
         for i in range(0, points_y):  # row from (0,i)
@@ -9401,7 +9400,7 @@ class BSplineSurface3D(Surface3D):
             for j in range(0, points_x - 1):
                 equation_points.append(((j, i), (j + 1, i)))
         for i in range(0, points_x):  # column
-            for j in range(0, points_x - 1):
+            for j in range(0, points_y - 1):
                 equation_points.append(((i, j), (i, j + 1)))
         for i in range(0, points_y - 1):  # diagonal
             for j in range(0, points_x - 1):
@@ -9457,7 +9456,7 @@ class BSplineSurface3D(Surface3D):
         ]  # deformed 2d grid points
 
         grid2d_deformed = grid.Grid2D.from_points(
-            points=points_2d_deformed, points_dim_1=points_x, direction=grid2d.direction
+            points=points_2d_deformed, points_dim_1=len(grid2d.lists_points[0]), direction=grid2d.direction
         )
 
         self._grids2d_deformed = grid2d_deformed

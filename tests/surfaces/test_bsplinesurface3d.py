@@ -1823,6 +1823,43 @@ class TestBSplineSurface3D(unittest.TestCase):
         self.assertAlmostEqual(contour2d_dim.area(), 16.657085821451233, places=2)
         self.assertAlmostEqual(contour2d_dim.length(), 16.823814079415172, places=2)
 
+    def test_grid2d_deformed_non_square_grid(self):
+        # Flat surface stretched along u: point2d_to_3d(u, v) = (2u, v, 0). The deformed grid must keep the 3D
+        # distances between grid points, whatever the grid shape and the ordering of its points.
+        surface = surfaces.BSplineSurface3D(
+            1,
+            1,
+            [
+                design3d.Point3D(0, 0, 0),
+                design3d.Point3D(0, 1, 0),
+                design3d.Point3D(2, 0, 0),
+                design3d.Point3D(2, 1, 0),
+            ],
+            2,
+            2,
+            [2, 2],
+            [2, 2],
+            [0, 1],
+            [0, 1],
+        )
+        for points_nbr, direction in [((4, 3), ["+x", "+y"]), ((3, 4), ["+x", "+y"]), ((4, 3), ["+y", "+x"])]:
+            with self.subTest(points_nbr=points_nbr, direction=direction):
+                surface._grids2d = None
+                grid2d = design3d.grid.Grid2D.from_properties((0, 1), (0, 1), points_nbr, direction)
+                points_2d_deformed = surface.grid2d_deformed(grid2d)
+                points_3d = surface.grid3d(grid2d)
+                self.assertEqual(len(points_2d_deformed), points_nbr[0] * points_nbr[1])
+                for point_a, point_3d_a in zip(points_2d_deformed, points_3d):
+                    for point_b, point_3d_b in zip(points_2d_deformed, points_3d):
+                        self.assertAlmostEqual(
+                            point_a.point_distance(point_b), point_3d_a.point_distance(point_3d_b), places=4
+                        )
+                lists_points_deformed = surface._grids2d_deformed.lists_points
+                self.assertEqual(
+                    [len(list_points) for list_points in lists_points_deformed],
+                    [len(list_points) for list_points in grid2d.lists_points],
+                )
+
     def test_periodicity(self):
         bspline_suface = surfaces.BSplineSurface3D.from_json(os.path.join(folder, "surface3d_8.json"))
         self.assertAlmostEqual(bspline_suface.x_periodicity, 0.8888888888888888)
