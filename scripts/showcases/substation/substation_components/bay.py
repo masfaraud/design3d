@@ -24,6 +24,11 @@ import math
 from dataclasses import dataclass, replace
 
 import design3d as d3d
+import design3d.curves as d3dc
+import design3d.edges as d3de
+import design3d.primitives3d as p3d
+import design3d.shells as d3ds
+import design3d.wires as d3dw
 from design3d.core import Assembly
 from substation_components.checks import Constraint
 from substation_components.clearances import InsulationLevel, PollutionClass
@@ -158,7 +163,15 @@ class BayParameters:
 
 @dataclass
 class Conductor:
-    """Conductor of a phase along a polyline, a rigid tube or a flexible conductor."""
+    """
+    Conductor of a phase along a polyline, a rigid tube or a flexible conductor.
+
+    The clearances are checked on the capsules of the polyline. In 3D, a rigid tube is a cylinder on each segment of
+    the polyline, and a flexible conductor (downlead, slack span, jumper, line, earth wire) the sweep of its circular
+    section along a smooth B-spline curve interpolating the polyline, without the kinks of the segments.
+    """
+
+    FLEXIBLE_KINDS = ("downlead", "line", "jumper", "earth wire")
 
     name: str
     phase: str
@@ -173,7 +186,18 @@ class Conductor:
     def parts(self) -> list[Capsule]:
         return segment_capsules(self.points, self.radius, self.phase, self.name, self.kind)
 
+    @property
+    def is_flexible(self) -> bool:
+        return self.kind in self.FLEXIBLE_KINDS and len(self.points) > 2
+
     def to_design3d(self):
+        if self.is_flexible:
+            curve = d3de.BSplineCurve3D.from_points_interpolation(self.points, min(3, len(self.points) - 1))
+            section = d3dw.Contour2D.from_circle(d3dc.Circle2D(d3d.OXY, self.radius))
+            sweep = p3d.Sweep(section, d3dw.Wire3D([curve]))
+            # The frame mapping of a Sweep builds it again from its mapped path, which costs as much as building it:
+            # its faces are kept in a shell, whose frame mapping maps them
+            return d3ds.ClosedShell3D(sweep.faces, color=ALUMINIUM_COLOR, name=self.name)
         bars = [
             bar(start, end, self.radius, color=ALUMINIUM_COLOR, name=f"{self.name} {index + 1}")
             for index, (start, end) in enumerate(zip(self.points[:-1], self.points[1:]))

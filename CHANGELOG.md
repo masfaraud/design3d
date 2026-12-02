@@ -67,7 +67,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The tension strings get hardware lengths and the jumpers pass outside the crossarms when the lines turn at the
   towers, the long slack spans are tensioned to limit their sag, the layout falls back on more compact variants when
   it does not fit, and the placement checks the sides of the works, not only their corners, against concave plots,
-  and keeps all the structures of the bays (gantries, posts, supports) inside the fence
+  and keeps all the structures of the bays (gantries, posts, supports) inside the fence. The flexible conductors
+  (downleads, slack spans, jumpers, lines, earth wires) are sweeps of their section along B-spline curves
 
 ### Fixed
 
