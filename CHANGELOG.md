@@ -151,6 +151,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Matplotlib plots of `Wire2D`, `Contour2D`, `Wire3D` and `ClosedPolygon2D` (and `Triangle2D`) no longer call
+  `plt.show()`, which blocked the calling script until the window was closed: they draw on the axis and return it,
+  as the other `plot` methods. Call `plt.show()` in the script to display the figure
 - Boolean operations of ClosedShell3D (`union`, `subtract`, `subtract_to_closed_shell`, `intersection`) use a
   default tolerance of 1e-6 instead of 1e-8, as the faces and surfaces: shells closer than 1e-6 are in contact
 - RoundedLineSegments2D: `offset` and `offset_lines` follow the convention of Wire2D, Contour2D and
@@ -169,6 +172,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Reading STEP files, building faces from 3D contours, face intersections, Boolean operations and minimum distances
   of shells limit BLAS libraries to a single thread, which is 4 to 14 times faster on STEP files of B-spline faces.
   `design3d.utils.blas_threads.single_threaded_blas` applies the same limit to other computations
+- The triangulation of B-spline faces with many control points, such as sweeps along a BSplineCurve3D, is up to
+  25 times faster: `BSplineSurface3D.extract_curves` slices the control net instead of rebuilding the list of all its
+  control points for each point of a boundary curve. `control_points_matrix` and `simplify_surface` also build the
+  control points once
 
 ### Removed
 
