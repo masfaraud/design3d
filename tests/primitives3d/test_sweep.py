@@ -77,7 +77,7 @@ class TestSweep(unittest.TestCase):
     def test_bspline_path_triangulation(self):
         points = [design3d.Point3D(0.5 * i, 0.1 * i**2, 0.05 * (i - 2) ** 2) for i in range(5)]
         path = wires.Wire3D([edges.BSplineCurve3D.from_points_interpolation(points, 3)])
-        # A full circle is not supported along a B-spline path: the section is made of two arcs
+        # A section made of two arcs: the single Circle2D section is tested in test_circle_section_along_bspline
         section = wires.Contour2D.from_circle(curves.Circle2D(design3d.OXY, 0.05))
         sweep = Sweep(section, path)
         self.assertEqual(
@@ -91,7 +91,7 @@ class TestSweep(unittest.TestCase):
         self.assertGreater(mesh.n_triangles, 0)
         for vertex in mesh.vertices[:: max(1, len(mesh.vertices) // 40)]:
             self.assertAlmostEqual(path.primitives[0].point_distance(design3d.Point3D(*vertex)), 0.05, delta=1e-3)
- 
+
     def test_circle_section_along_bspline(self):
         # The section is a contour made of a single closed curve (Circle2D), swept along a B-spline curve
         bspline = edges.BSplineCurve3D.from_points_interpolation(
