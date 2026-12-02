@@ -148,6 +148,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Matplotlib plots of `Wire2D`, `Contour2D`, `Wire3D` and `ClosedPolygon2D` (and `Triangle2D`) no longer call
+  `plt.show()`, which blocked the calling script until the window was closed: they draw on the axis and return it,
+  as the other `plot` methods. Call `plt.show()` in the script to display the figure
 - Boolean operations of ClosedShell3D (`union`, `subtract`, `subtract_to_closed_shell`, `intersection`) use a
   default tolerance of 1e-6 instead of 1e-8, as the faces and surfaces: shells closer than 1e-6 are in contact
 - RoundedLineSegments2D: `offset` and `offset_lines` follow the convention of Wire2D, Contour2D and
