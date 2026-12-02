@@ -41,6 +41,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- RevolvedProfile.volume: no longer raises an AttributeError (stale `Vector3D.vector` attribute), and the revolution
+  axis is expressed relative to the contour frame origin, so the volume is right when this origin is off the axis
 - `ClosedPolygon2D.points_convex_hull` returns a valid convex hull: the gift wrapping could miss hull vertices or
   order them so that the polygon crossed itself, leaving points of the cloud outside of it, mostly with duplicated
   or aligned points. It now uses the monotone chain algorithm, giving the counterclockwise hull vertices from the
