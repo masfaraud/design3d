@@ -105,6 +105,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `VolumeModel.save_babylonjs_to_file` writes the same page as `babylonjs()`: the page shows the name of the model,
   which was missing, and the method takes the `merge_meshes` option
+- `OpenShell3D.minimum_distance` returns the exact distance between shells whose closest faces are parallel planes
+  facing each other, such as two blocks side by side: `PlaneFace3D.planeface_minimum_distance` only compared the
+  edges of the faces, and the shell kept only the faces of one octree cell, selected by heuristic sampling, which
+  could miss the closest faces. Face pairs are now visited by increasing bounding box distance until this lower
+  bound cannot improve the result
 - `ClosedPolygon2D.point_in_polygon` returns a point inside the polygon when its barycenter is outside or on its
   border: it raised an `UnboundLocalError` for most polygons, as it searched for the point along segments starting
   from the origin
