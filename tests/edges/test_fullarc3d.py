@@ -1,5 +1,7 @@
 import unittest
 
+import matplotlib.pyplot as plt
+
 import design3d
 from design3d import curves, edges
 
@@ -42,6 +44,11 @@ class TestFullArc3D(unittest.TestCase):
         self.assertEqual(len(fullarc_intersections), 2)
         self.assertTrue(fullarc_intersections[0], design3d.Point3D(0.1499999999999999, 0.0, -0.25))
         self.assertTrue(fullarc_intersections[1], design3d.Point3D(-0.1499999999999999, 0.0, -0.25))
+
+    def test_plot(self):
+        self.addCleanup(plt.close, "all")
+        fullarc = edges.FullArc3D(curves.Circle3D(design3d.OXYZ, 1), design3d.Point3D(1, 0, 0))
+        self.assertIsNotNone(fullarc.plot())
 
 
 if __name__ == "__main__":

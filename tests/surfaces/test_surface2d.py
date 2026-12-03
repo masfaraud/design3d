@@ -1,7 +1,8 @@
+import math
 import unittest
 
 import design3d
-from design3d import surfaces, wires
+from design3d import curves, surfaces, wires
 
 
 class TestSurface2D(unittest.TestCase):
@@ -14,6 +15,26 @@ class TestSurface2D(unittest.TestCase):
         tri = self.surface2d.triangulation()
         tri.plot()
         self.assertAlmostEqual(self.surface2d.triangulation().area(), 1)
+
+    def test_second_moment_area(self):
+        square = wires.Contour2D.from_points(
+            [design3d.Point2D(0, 0), design3d.Point2D(1, 0), design3d.Point2D(1, 1), design3d.Point2D(0, 1)]
+        )
+        surface = surfaces.Surface2D(square, [])
+        for value, expected in zip(surface.second_moment_area(design3d.O2D), (1 / 3, 1 / 3, 1 / 4)):
+            self.assertAlmostEqual(value, expected)
+
+    def test_axial_symmetry_and_rotation(self):
+        square = wires.Contour2D.from_points(
+            [design3d.Point2D(0, 0), design3d.Point2D(1, 0), design3d.Point2D(1, 1), design3d.Point2D(0, 1)]
+        )
+        surface = surfaces.Surface2D(square, [])
+        symmetric = surface.axial_symmetry(curves.Line2D(design3d.O2D, design3d.Point2D(0, 1)))
+        rotated = surface.rotation(design3d.O2D, math.pi / 2)
+        for moved_surface in (symmetric, rotated):
+            self.assertAlmostEqual(moved_surface.area(), 1.0)
+            for bound, expected in zip(moved_surface.outer_contour.bounding_rectangle.bounds(), (-1, 0, 0, 1)):
+                self.assertAlmostEqual(bound, expected)
 
 
 if __name__ == "__main__":

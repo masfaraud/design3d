@@ -41,6 +41,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `ClosedPolygon2D.point_in_polygon` returns a point inside the polygon when its barycenter is outside or on its
+  border: it raised an `UnboundLocalError` for most polygons, as it searched for the point along segments starting
+  from the origin
 - `BSplineSurface3D.grid2d_deformed` handles grids with a different number of points along x and y, and grids whose
   points are ordered along y first: it raised a `KeyError`, its column equations used the number of points along x
   and the deformed grid was split along the wrong dimension

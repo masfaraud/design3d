@@ -279,6 +279,14 @@ class TestBSplineCurve3D(unittest.TestCase):
             )
         )
 
+    def test_curvature(self):
+        # B-spline interpolating a half circle of radius 1: its curvature is close to 1
+        arc = d3de.Arc3D.from_3_points(design3d.Point3D(1, 0, 0), design3d.Point3D(0, 1, 0), design3d.Point3D(-1, 0, 0))
+        bspline = d3de.BSplineCurve3D.from_points_interpolation(arc.discretization_points(number_points=20), 3)
+        self.assertAlmostEqual(bspline.curvature(0.5), 1.0, delta=0.01)
+        self.assertAlmostEqual(bspline.minimum_radius(), 1.0, delta=0.05)
+        self.assertAlmostEqual(bspline.maximum_curvature(), 1 / bspline.minimum_radius())
+
 
 if __name__ == "__main__":
     unittest.main()
