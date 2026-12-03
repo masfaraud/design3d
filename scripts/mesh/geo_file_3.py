@@ -69,7 +69,7 @@ model.to_geo(
     file_name="model_two_closed_shell_geo", factor=0.5, curvature_mesh_size=0, min_points=None, initial_mesh_size=5
 )
 
-# %% gmsh file generation
+# %% .msh file generation
 
 model.to_msh(
     file_name="model_two_closed_shell",
