@@ -3,9 +3,11 @@ Export the 3D views of the showcases to HTML pages, for the website.
 
 Each showcase is run as a script, with VolumeModel.babylonjs saving its page in the output folder instead of opening
 it in a web browser. The files written by the showcases (STEP exports...) go to a temporary folder. An index page
-lists the pages of each showcase.
+lists the pages of each showcase, and a sitemap lists the pages for search engines.
 
-Usage: python scripts/showcases/export_pages.py OUTPUT_FOLDER
+Usage: python scripts/showcases/export_pages.py OUTPUT_FOLDER [BASE_URL]
+
+BASE_URL is the URL of the output folder on the website, for the sitemap: https://design3d.app/showcases/ by default.
 """
 
 import html
@@ -108,7 +110,16 @@ def index_page(showcases_pages: dict[str, list[tuple[str, str]]]) -> str:
 """
 
 
-def main(output_folder: str):
+def sitemap(base_url: str, file_names: list[str]) -> str:
+    """Sitemap of the pages, for search engines."""
+    urls = "".join(f"  <url><loc>{html.escape(base_url + file_name)}</loc></url>\n" for file_name in file_names)
+    return (
+        '<?xml version="1.0" encoding="utf-8"?>\n'
+        f'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n{urls}</urlset>\n'
+    )
+
+
+def main(output_folder: str, base_url: str = "https://design3d.app/showcases/"):
     output_folder = os.path.abspath(output_folder)
     os.makedirs(output_folder, exist_ok=True)
     showcases_pages = {}
@@ -118,9 +129,12 @@ def main(output_folder: str):
         print(f"{title}: {len(showcases_pages[title])} pages in {time.time() - start:.0f} s")
     with open(os.path.join(output_folder, "index.html"), "w", encoding="utf-8") as file:
         file.write(index_page(showcases_pages))
+    file_names = [""] + [file_name for pages in showcases_pages.values() for _, file_name in pages]
+    with open(os.path.join(output_folder, "sitemap.xml"), "w", encoding="utf-8") as file:
+        file.write(sitemap(base_url, file_names))
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
+    if len(sys.argv) not in (2, 3):
         sys.exit(__doc__)
-    main(sys.argv[1])
+    main(*sys.argv[1:])

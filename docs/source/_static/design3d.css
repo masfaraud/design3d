@@ -128,3 +128,20 @@ html[data-theme=dark] h1 {
 html[data-theme=dark] h3 {
   color: #0a6774;
 }
+
+/* Showcase cards of the main page: pictures over the whole width of the card */
+
+.sd-card.showcase-card {
+  padding: 0px;
+  overflow: hidden;
+}
+
+.sd-card.showcase-card .sd-card-img-top {
+  height: 180px;
+  width: 100%;
+  object-fit: cover;
+}
+
+.sd-card.showcase-card .sd-card-text {
+  text-align: left;
+}

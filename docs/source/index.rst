@@ -14,15 +14,53 @@ design3d documentation
    Tutorials <tutorials>
 
 
-The design3d library is an open-source Python library,
-aimed at providing 3D modeling capabilities based on Boundary Representation (B-Rep) purely in Python.
-The library is designed to be easy to use, efficient, and customizable.
+.. meta::
+   :description: design3d is a Python 3D CAD modeler for agentic engineering: B-Rep solids built, checked and
+                 exported to STEP and STL from code, by AI agents and engineers.
+   :keywords: CAD, Python, B-Rep, STEP, STL, 3D modeling, AI agents, agentic engineering, generative design
 
-Boundary Representation is a technique used in computer-aided design (CAD) and computer-aided
-manufacturing (CAM) systems to represent the geometry of a solid object as a collection of surfaces
-and curves. B-Rep is widely used in CAD and CAM due to its ability to accurately represent complex
-shapes and to provide a rich set of operations for manipulating and analyzing these shapes.
+design3d is a Python 3D modeler based on Boundary Representation (B-Rep), made for agentic engineering: an AI agent
+writes the design logic in Python, runs it, checks the result by computation (distances, intersections, volumes),
+iterates, and exports a STEP file that opens in any CAD software. Engineers use it the same way, from code.
 
+.. code-block:: bash
+
+   pip install design3d
+
+Showcases
+=========
+
+Complete engineering designs written by a coding agent with design3d: each one starts from requirements and
+reference data, derives the architecture by calculation, checks its constraints and iterates until they are
+satisfied. Click a picture to open the interactive 3D view, or browse `all the 3D views <showcases/>`_.
+
+.. grid:: 1 1 3 3
+    :gutter: 3
+
+    .. grid-item-card:: 63/20 kV substation
+        :img-top: images/substation1.jpg
+        :link: showcases/substation-of-poste-electrique-de-l-horme.html
+        :class-card: showcase-card
+
+        An outdoor substation designed on three real plots from OpenStreetMap, from the insulation coordination of
+        IEC 61936-1 to the layout of its bays.
+
+    .. grid-item-card:: Double-deck high-speed train
+        :img-top: images/high_speed_train.jpg
+        :link: showcases/high-speed-train.html
+        :class-card: showcase-card
+
+        A trainset inspired by the TGV M, designed by iterations between its architecture and its systems.
+
+    .. grid-item-card:: Motorcycle
+        :img-top: images/motorcycle.jpg
+        :link: showcases/motorcycle.html
+        :class-card: showcase-card
+
+        A motorcycle with the dimensions of a 2015 Yamaha MT-125, built from a few architecture parameters.
+
+Documentation
+=============
 
 .. grid:: 2
 

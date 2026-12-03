@@ -49,6 +49,8 @@ extensions = [
     "matplotlib.sphinxext.plot_directive",
     "sphinx_copybutton",
     "nbsphinx",
+    "sphinx_sitemap",
+    "sphinxext.opengraph",
 ]
 
 # Add any paths that contain templates here, relative to this directory.
@@ -117,6 +119,22 @@ html_theme_options = {
 # so a file named "default.css" will overwrite the builtin "default.css".
 html_static_path = ["_static"]
 html_css_files = ["design3d.css"]
+
+# Files copied as is at the root of the website
+html_extra_path = ["_extra"]
+
+# -- Search engines and link previews ----------------------------------------
+
+# The website, for the canonical links of the pages and their sitemap (sitemap.xml, listed in robots.txt)
+html_baseurl = "https://design3d.app/"
+sitemap_url_scheme = "{link}"
+
+# Title, description and image of the pages when they are shared (Open Graph)
+ogp_site_url = html_baseurl
+ogp_site_name = "design3d"
+ogp_image = "https://design3d.app/_images/substation1.jpg"
+ogp_image_alt = "A 63/20 kV substation designed with design3d"
+ogp_social_cards = {"enable": False}
 
 # Custom sidebar templates, must be a dictionary that maps document names
 # to template names.

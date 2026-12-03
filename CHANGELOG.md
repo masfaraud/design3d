@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Website [design3d.app](https://design3d.app): the documentation and the interactive 3D views of the showcases,
   built and published by the CI on each push to master (`scripts/showcases/export_pages.py` exports the views)
+- Website: sitemaps of the documentation and of the 3D views, robots.txt, and Open Graph tags for link previews.
+  The home page of the documentation presents the showcases
 - babylonjs pages have a description and Open Graph tags for search engines and link previews, the name of the
   model being escaped as HTML in the head of the page
 - Loft primitive: a solid interpolating planar sections, each given by a 2D contour and a frame

@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://design3d.app/sitemap.xml
+Sitemap: https://design3d.app/showcases/sitemap.xml
