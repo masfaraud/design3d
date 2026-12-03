@@ -140,8 +140,8 @@ The design3d library is structured using a modular approach as follows:
 * :ref:`cloud`: provides algorithms to work with a cloud of points;
 
 
-:ref:`modules`
---------------
+:ref:`all-modules`
+------------------
 
 
 Q&A

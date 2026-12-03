@@ -11,6 +11,10 @@ BABYLON_UNPACKER_CDN_HEADER = """
 <head>
    <meta charset="utf-8">
    <title>design3d: $title</title>
+   <meta name="description" content="$title: interactive 3D view of a model built in Python with design3d">
+   <meta property="og:title" content="design3d: $title">
+   <meta property="og:description" content="Interactive 3D view of a model built in Python with design3d">
+   <meta property="og:type" content="website">
    <style>
       html, body {
          overflow: hidden;
@@ -39,6 +43,10 @@ BABYLON_UNPACKER_EMBEDDED_HEADER = """
 <head>
    <meta charset="utf-8">
    <title>design3d: $title</title>
+   <meta name="description" content="$title: interactive 3D view of a model built in Python with design3d">
+   <meta property="og:title" content="design3d: $title">
+   <meta property="og:description" content="Interactive 3D view of a model built in Python with design3d">
+   <meta property="og:type" content="website">
    <style>
       html, body {
          overflow: hidden;

@@ -3,6 +3,7 @@
 Base classes.
 """
 
+import html
 import os
 import tempfile
 import warnings
@@ -1491,10 +1492,11 @@ class VolumeModel(DataEqualityObject):
         The page shows the scene tree of the model in a side panel, to hide, show, select, focus and change the
         opacity or color of its parts. With debug, the babylonjs inspector is also opened at startup.
         """
+        # The title goes in the HTML head (title and description of the page), where it must be escaped
         if use_cdn:
-            script = design3d.templates.BABYLON_UNPACKER_CDN_HEADER.substitute(title=title)
+            script = design3d.templates.BABYLON_UNPACKER_CDN_HEADER.substitute(title=html.escape(title))
         else:
-            script = design3d.templates.BABYLON_UNPACKER_EMBEDDED_HEADER.substitute(title=title)
+            script = design3d.templates.BABYLON_UNPACKER_EMBEDDED_HEADER.substitute(title=html.escape(title))
 
         babylon_data = dict(babylon_data, debug=1 if debug else 0, title=title)
         script += design3d.templates.BABYLON_UNPACKER_BODY_TEMPLATE.substitute(babylon_data=babylon_data)
@@ -1547,11 +1549,19 @@ class VolumeModel(DataEqualityObject):
 
         return page_name
 
-    def save_babylonjs_to_file(self, filename: str = None, use_cdn=True, debug=False, dark_mode=False):
-        """Export a html file of the model."""
-        babylon_data = self.babylon_data()
+    def save_babylonjs_to_file(
+        self, filename: str = None, use_cdn=True, debug=False, dark_mode=False, merge_meshes: bool = True
+    ):
+        """
+        Export the html page of babylonjs() to a file, without opening it in a web browser.
+
+        :param filename: The name of the HTML file. If None, a temporary file is created.
+        :param merge_meshes: Flag to merge all the faces of each shell into a single mesh, as in babylonjs().
+        :return: The path of the HTML file.
+        """
+        babylon_data = self.babylon_data(merge_meshes=merge_meshes)
         babylon_data["dark_mode"] = 1 if dark_mode else 0
-        script = self.babylonjs_script(babylon_data, use_cdn=use_cdn, debug=debug)
+        script = self.babylonjs_script(babylon_data, title=self.name, use_cdn=use_cdn, debug=debug)
         if filename is None:
             with tempfile.NamedTemporaryFile(suffix=".html", delete=False) as file:
                 file.write(bytes(script, "utf8"))

@@ -10,6 +10,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Website [design3d.app](https://design3d.app): the documentation and the interactive 3D views of the showcases,
+  built and published by the CI on each push to master (`scripts/showcases/export_pages.py` exports the views)
+- Website: sitemaps of the documentation and of the 3D views, robots.txt, and Open Graph tags for link previews.
+  The home page of the documentation presents the showcases
+- Blog on the website (ABlog, posts in Markdown with MyST): how the substation and high-speed train showcases were
+  designed with a coding agent, and the prompts to do it again
+- babylonjs pages have a description and Open Graph tags for search engines and link previews, the name of the
+  model being escaped as HTML in the head of the page
 - fem_mesher: a finite element mesher written in Python, that replaces gmsh. Curves are meshed first, then faces in
   their parametric domain (triangle library), then closed shells with tetrahedra: a Delaunay tetrahedralization
   (scipy) conforming to the surface mesh, improved by smoothing, node optimization and flips of flat tetrahedra.
@@ -107,6 +115,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `VolumeModel.save_babylonjs_to_file` writes the same page as `babylonjs()`: the page shows the name of the model,
+  which was missing, and the method takes the `merge_meshes` option
 - `SphericalFace3D.bounding_box` contains the whole face, and so does the bounding box of a `Sphere`: it was the one
   of the outer contour only, a degenerate box around the seam half circle for a full sphere (giving a near-zero mesh
   size to spheres), and missed the equator of a band around it. It is now extended to the extrema of the coordinates
@@ -229,6 +239,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Package metadata for PyPI: description, keywords and classifiers (development status Beta, intended audiences,
+  topics), the website as homepage, with the documentation and the showcases
 - `VolumeModel.to_msh`, `VolumeModel.to_msh_stream`, `VolumeModel.to_msh_file` and `Surface2D.to_msh` mesh with
   `design3d.fem_mesher` instead of gmsh, with the same parameters. `to_msh_stream` writes a complete .msh file (with
   its entities), and no .geo file anymore: its `file_name` argument is unused. `to_msh_file` writes the mesh in the

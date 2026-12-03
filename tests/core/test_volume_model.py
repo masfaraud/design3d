@@ -114,6 +114,17 @@ class TestVolumeModel(unittest.TestCase):
             self.assertTrue(file_path.endswith(".html"))
             self.assertTrue(os.path.isfile(file_path))
 
+    def test_save_babylonjs_to_file_same_page_as_babylonjs(self):
+        # The saved page shows the name of the model, and its meshes can be kept face by face, like babylonjs()
+        model = VolumeModel([Block(design3d.OXYZ, name="block")], name="saved model")
+        with tempfile.TemporaryDirectory() as folder:
+            file_path = model.save_babylonjs_to_file(os.path.join(folder, "model"), merge_meshes=False)
+            with open(file_path, encoding="utf-8") as file:
+                page = file.read()
+        self.assertIn("<title>design3d: saved model</title>", page)
+        self.assertIn(str(model.babylon_data(merge_meshes=False)["meshes"]), page)
+        self.assertNotIn(str(model.babylon_data(merge_meshes=True)["meshes"]), page)
+
     def test_moving_volume_model(self):
         block = Block(design3d.OXYZ)
         model = MovingVolumeModel([block], [[design3d.OXYZ], [design3d.OXYZ.translation(design3d.X3D)]])

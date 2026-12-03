@@ -1,5 +1,5 @@
 ==================
-BOOLEAN OPERATIONS
+Boolean operations
 ==================
 
 Here we will present you all possible boolean operations using ClosedShell3D.

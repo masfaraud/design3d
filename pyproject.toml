@@ -11,12 +11,32 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "design3d"
 dynamic = ["version"]
-description = "A computation-oriented Python 3D modeler based on B-Rep, with STEP and STL import and export."
+description = "Python CAD modeler to design 3D models from code: B-Rep solids built, checked and exported to STEP and STL by a program, for AI agents, classic programming and design automation"
 readme = "README.md"
 license = "LGPL-2.1-only"
 license-files = ["LICENSE"]
 authors = [{ name = "Steven Masfaraud", email = "design3d@masfaraud.fr" }]
-keywords = ["volume", "modeler", "CAD", "B-Rep", "STEP"]
+keywords = [
+    "CAD",
+    "3D modeling",
+    "solid modeling",
+    "B-Rep",
+    "STEP",
+    "STL",
+    "NURBS",
+    "B-spline",
+    "mesh",
+    "parametric design",
+    "generative design",
+    "computational design",
+    "CAD from code",
+    "CAD automation",
+    "design automation",
+    "engineering design",
+    "AI agents",
+    "agentic engineering",
+    "LLM",
+]
 requires-python = ">=3.12"
 dependencies = [
     "packaging",
@@ -39,13 +59,22 @@ dependencies = [
     "lxml",
 ]
 classifiers = [
-    "Topic :: Scientific/Engineering",
-    "Topic :: Multimedia :: Graphics :: 3D Modeling",
-    "Development Status :: 5 - Production/Stable",
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Education",
+    "Intended Audience :: Manufacturing",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3 :: Only",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Cython",
+    "Topic :: Multimedia :: Graphics :: 3D Modeling",
+    "Topic :: Multimedia :: Graphics :: 3D Rendering",
+    "Topic :: Scientific/Engineering",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Scientific/Engineering :: Mathematics",
+    "Topic :: Scientific/Engineering :: Visualization",
 ]
 
 [project.optional-dependencies]
@@ -58,10 +87,16 @@ doc = [
     "nbconvert",
     "sphinx_copybutton",
     "sphinx_design",
+    "sphinx-sitemap",
+    "sphinxext-opengraph",
+    "myst-parser",
+    "ablog",
 ]
 
 [project.urls]
-Homepage = "https://github.com/masfaraud/design3d"
+Homepage = "https://design3d.app"
+Documentation = "https://design3d.app"
+Showcases = "https://design3d.app/showcases/"
 Source = "https://github.com/masfaraud/design3d"
 Issues = "https://github.com/masfaraud/design3d/issues"
 Changelog = "https://github.com/masfaraud/design3d/blob/master/CHANGELOG.md"
