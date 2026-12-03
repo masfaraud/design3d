@@ -20,5 +20,6 @@ design3d Modules
     modules/module_display.rst
     modules/mesh.rst
     modules/grid.rst
+    modules/fem_mesher.rst
     modules/gmsh.rst
     modules/cad_simplification.rst

@@ -7,6 +7,7 @@ from copy import deepcopy
 
 import design3d
 from design3d.core import BoundingBox, MovingVolumeModel, VolumeModel
+from design3d.gmsh_vm import GmshParser
 from design3d.primitives3d import Block
 
 
@@ -94,6 +95,18 @@ class TestVolumeModel(unittest.TestCase):
             VolumeModel([Block(design3d.OXYZ)]).to_msh(mesh_dimension=3, factor=0.5, file_name=file_name)
             self.assertTrue(os.path.isfile(file_name + ".geo"))
             self.assertTrue(os.path.isfile(file_name + ".msh"))
+            msh = GmshParser.from_file(file_name + ".msh")
+        self.assertIn("elements_type_4", msh.elements)
+
+    def test_to_msh_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            file_name = os.path.join(folder, "block.msh")
+            VolumeModel([Block(design3d.OXYZ)]).to_msh_file(
+                mesh_dimension=2, factor=1, mesh_order=2, file_name=file_name
+            )
+            msh = GmshParser.from_file(file_name)
+        self.assertIn("elements_type_9", msh.elements)
+        self.assertNotIn("elements_type_11", msh.elements)
 
     def test_save_babylonjs_to_file(self):
         with tempfile.TemporaryDirectory() as folder:
