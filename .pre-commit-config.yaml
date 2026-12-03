@@ -14,6 +14,8 @@ repos:
     hooks:
       - id: check-json
       - id: check-added-large-files
+        # babylonjs, embedded in the pages generated without the CDN
+        exclude: ^src/design3d/assets/js/babylon\.js$
       - id: check-yaml
       - id: debug-statements
       - id: requirements-txt-fixer

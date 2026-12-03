@@ -242,6 +242,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- babylonjs pages: babylonjs 9.38.1 replaces the 4.1 alpha embedded in the pages generated without the CDN, and the
+  CDN is pinned to the same version instead of the latest release, so that both pages behave the same and a new
+  babylonjs release cannot break the pages already published. Pages generated without the CDN weigh about 9 MB
+  instead of 3 MB
 - Package metadata for PyPI: description, keywords and classifiers (development status Beta, intended audiences,
   topics), the website as homepage, with the documentation and the showcases
 - `VolumeModel.to_msh`, `VolumeModel.to_msh_stream`, `VolumeModel.to_msh_file` and `Surface2D.to_msh` mesh with
@@ -280,6 +284,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- babylonjs pages no longer load or embed the babylonjs loaders, earcut and PEP, which the viewer does not use
 - gmsh is not a dependency anymore. `VolumeModel.generate_msh_file`, which meshed a .geo file with gmsh, and the
   gmsh helpers `VolumeModel.get_nodes_lines` and `VolumeModel.get_elements_lines` are removed. The .geo files are
   still written by `to_geo`, for use with gmsh
