@@ -6,10 +6,15 @@ Summary electrical design of the traction chain: from the high-level traction ne
    must stay under the adhesion of the motored axles.
 2. Traction chain: from the wheels to the pantograph, through the gears, the motors (one per motored axle), the
    traction converters (one per motor bogie) and the main transformer (one per power car), which also feeds the
-   auxiliary converter. The efficiencies give the ratings of each stage, and the losses to evacuate.
+   auxiliary converter. Under the 1.5 kV DC catenary, the converters are fed directly through a line filter, at a
+   reduced power. The efficiencies give the ratings of each stage, and the losses to evacuate: the losses of the
+   converters and of the transformer by the cooling units, the losses of the motors by the blowers of the machine
+   room, which force the outside air through them. These losses give the airflows taken in through the body sides.
 3. Equipment: each piece of equipment gets its dimensions and its mass from its rating, through technology ratios
    (kW/kg, kW/m...): the mass of a piece of equipment is not its volume times a density, but what the technology
-   needs per unit of power. The power car is then designed to accommodate them.
+   needs per unit of power. The equipment not sized by a power (high and low voltage cabinets, compressor, brake
+   panel, signalling, low voltage battery) has a fixed length and mass. The power car is then designed to
+   accommodate them.
 
 The ratios are orders of magnitude of current equipment (asynchronous motors and IGBT converters of high-speed
 trains), not the figures of a given supplier.
@@ -21,6 +26,14 @@ from dataclasses import dataclass, field
 from .architecture import DesignIssue
 
 GRAVITY = 9.81
+# Outside air taken in by the cooling units and the blowers, at 40 °C
+AIR_DENSITY = 1.13
+AIR_HEAT_CAPACITY = 1007.0
+
+
+def airflow(heat: float, temperature_rise: float) -> float:
+    """Airflow carrying away a heat (W) with the given temperature rise (K), in m³/s."""
+    return heat / (AIR_DENSITY * AIR_HEAT_CAPACITY * temperature_rise)
 
 
 @dataclass
@@ -53,7 +66,10 @@ class TractionNeeds:
 
 @dataclass
 class TractionTechnology:
-    """Efficiencies and technology ratios of the equipment of the traction chain."""
+    """
+    Efficiencies and technology ratios of the equipment of the traction chain. The lengths are those of cabinets
+    standing up to the roof of the machine room.
+    """
 
     gear_efficiency: float = 0.975
     motor_efficiency: float = 0.955
@@ -67,23 +83,45 @@ class TractionTechnology:
     motor_diameter: float = 0.62
     # Traction converters, in cabinets of the machine room: mass per kW and power per length of cabinet (kW/m)
     converter_specific_mass: float = 1.8
-    converter_power_per_length: float = 1100.0
+    converter_power_per_length: float = 900.0
     converter_extra_length: float = 0.3
-    # Main transformer, under the body: mass (kg) and active volume (m3) per kVA
-    transformer_specific_mass: float = 2.0
+    # Line filter of the 1.5 kV DC catenary (inductor and capacitors): share of the power under 25 kV available under
+    # 1.5 kV, limited by the current of the pantograph, mass and length per A, plus a fixed length
+    dc_voltage: float = 1500.0
+    dc_power_share: float = 0.45
+    line_filter_specific_mass: float = 1.5
+    line_filter_length_per_a: float = 0.0012
+    line_filter_extra_length: float = 0.4
+    # Main transformer, under the body: mass (kg) and active volume (m3) per kVA. About 1.9 kg/kVA, in line with the 8 t
+    # transformer of a TGV Atlantique power car of 4.4 MW
+    transformer_specific_mass: float = 1.9
     transformer_specific_volume: float = 0.002
-    # Cooling units of the converters and of the transformer: mass and length per kW of losses, in two units
-    cooling_specific_mass: float = 4.0
-    cooling_length_per_kw: float = 0.012
+    # Cooling units of the converters and of the transformer: mass and length per kW of losses, in two units, and
+    # temperature rise of their air (K)
+    cooling_specific_mass: float = 5.5
+    cooling_length_per_kw: float = 0.015
+    cooling_air_rise: float = 20.0
+    # Blowers of the traction motors, one per motor bogie: mass and length per kW of losses of the motors, plus a
+    # fixed mass and length, and temperature rise of their air through the motors (K)
+    blower_specific_mass: float = 2.5
+    blower_extra_mass: float = 150.0
+    blower_length_per_kw: float = 0.005
+    blower_extra_length: float = 0.4
+    motor_air_rise: float = 30.0
     # Auxiliary converter: mass and length per kW, plus a fixed length
-    auxiliary_specific_mass: float = 1.5
-    auxiliary_length_per_kw: float = 0.003
-    auxiliary_extra_length: float = 0.5
-    # Equipment not sized by the power: (name, length, mass)
+    auxiliary_specific_mass: float = 2.5
+    auxiliary_length_per_kw: float = 0.004
+    auxiliary_extra_length: float = 0.6
+    # Equipment not sized by the power: (name, length, mass). The compressor comes with its air dryer, the brake panel
+    # with the auxiliary reservoirs, the signalling cabinet holds the cab signalling and train protection (TVM, ETCS,
+    # KVB), the event recorder and the radio
     fixed_cabinets: tuple = (
         ("High voltage cabinet", 1.3, 1500.0),
         ("Low voltage cabinet", 1.1, 800.0),
-        ("Compressor", 0.9, 600.0),
+        ("Compressor", 1.1, 750.0),
+        ("Brake panel", 0.9, 450.0),
+        ("Signalling cabinet", 0.8, 400.0),
+        ("Low voltage battery", 0.8, 800.0),
     )
 
 
@@ -98,6 +136,8 @@ class Equipment:
     width: float = None
     height: float = None
     rating: str = ""
+    # Outside air taken in, in m³/s, for the equipment cooled by the outside air
+    airflow: float = 0.0
 
 
 @dataclass
@@ -184,12 +224,25 @@ class TractionChain:
 
     @property
     def losses(self) -> dict[str, float]:
-        """Losses of a power car to evacuate by the cooling units, in W (the motors are self-ventilated)."""
+        """Losses of a power car to evacuate by the cooling units, in W."""
         technology = self.technology
         converters = self.motored_axles // (2 * self.power_cars)
         converter_losses = converters * self.converter_power * (1 - technology.converter_efficiency)
         transformer_losses = self.transformer_rating * technology.power_factor * (1 - technology.transformer_efficiency)
         return {"converters": converter_losses, "transformer": transformer_losses}
+
+    @property
+    def bogie_motor_losses(self) -> float:
+        """Losses of the two motors of a bogie, carried away by its blower, in W."""
+        return 2 * self.motor_power * (1 / self.technology.motor_efficiency - 1)
+
+    @property
+    def dc_line_current(self) -> float:
+        """Current of a power car under the 1.5 kV DC catenary, through its line filter, in A."""
+        technology = self.technology
+        converters = self.motored_axles // (2 * self.power_cars)
+        power = converters * self.converter_power + self.auxiliary_power_by_power_car
+        return technology.dc_power_share * power / technology.dc_voltage
 
     # Equipment
 
@@ -202,6 +255,8 @@ class TractionChain:
         transformer_kva = self.transformer_rating / 1000
         width, height = self.transformer_section
         cooling_kw = sum(self.losses.values()) / 1000
+        blower_kw = self.bogie_motor_losses / 1000
+        line_current = self.dc_line_current
         auxiliary_kw = self.auxiliary_power_by_power_car / 1000
         converters = self.motored_axles // (2 * self.power_cars)
         equipment = [
@@ -241,9 +296,30 @@ class TractionChain:
                 0.5 * cooling_kw * technology.cooling_length_per_kw,
                 0.5 * cooling_kw * technology.cooling_specific_mass,
                 rating=f"{0.5 * cooling_kw:.0f} kW of losses",
+                airflow=airflow(500 * cooling_kw, technology.cooling_air_rise),
             )
             for _ in range(2)
         ]
+        equipment += [
+            Equipment(
+                "Motor blower",
+                "machine room",
+                blower_kw * technology.blower_length_per_kw + technology.blower_extra_length,
+                blower_kw * technology.blower_specific_mass + technology.blower_extra_mass,
+                rating=f"{blower_kw:.0f} kW of losses of the motors",
+                airflow=airflow(1000 * blower_kw, technology.motor_air_rise),
+            )
+            for _ in range(converters)
+        ]
+        equipment.append(
+            Equipment(
+                "Line filter",
+                "machine room",
+                line_current * technology.line_filter_length_per_a + technology.line_filter_extra_length,
+                line_current * technology.line_filter_specific_mass,
+                rating=f"{line_current:.0f} A under {technology.dc_voltage / 1000:.1f} kV",
+            )
+        )
         equipment.append(
             Equipment(
                 "Auxiliary converter",

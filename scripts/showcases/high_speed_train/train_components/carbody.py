@@ -1590,6 +1590,19 @@ class PowerCarCarbody(SystemDesign, SubAssembly):
         children.insert(0, (Nose(shape, openings, bogie_well), d3d.OXYZ))
         return children
 
+    def machine_room_roof_side(self) -> tuple[tuple[float, float], tuple[float, float]]:
+        """
+        (y, z) points of the inner line of a sloping side of the roof of the machine room, under the recessed flat
+        roof: from the top of the vertical body side to the inner face of the flat roof.
+        """
+        section = self.layout.section
+        thickness = self.wall_thickness
+        half_width = section.half_width - thickness
+        top = section.recess_height - thickness
+        slope = (section.half_width - section.roof_half_width) / (section.roof_height - section.side_top)
+        top_half_width = section.half_width - (top - section.side_top) * slope - thickness
+        return (half_width, section.side_top), (top_half_width, top)
+
     def machine_room_inner_contour(self, recessed: bool = True) -> ClosedRoundedLineSegments2D:
         """
         Inner contour of the shell of the machine room: the section offset inwards by the wall thickness, under the
@@ -1602,17 +1615,13 @@ class PowerCarCarbody(SystemDesign, SubAssembly):
             points = offset_polygon(section.points(bottom), thickness)
             radii = {i: radius - thickness for i, radius in section.radii(bottom).items()}
             return ClosedRoundedLineSegments2D([d3d.Point2D(*point) for point in points], radii)
-        half_width = section.half_width - thickness
-        top = section.recess_height - thickness
-        # Inner line of the sloped roof side, at the height of the inner roof
-        slope = (section.half_width - section.roof_half_width) / (section.roof_height - section.side_top)
-        top_half_width = section.half_width - (top - section.side_top) * slope - thickness
+        (half_width, side_top), (top_half_width, top) = self.machine_room_roof_side()
         points = [
             (half_width, self.layout.support_height + thickness),
-            (half_width, section.side_top),
+            (half_width, side_top),
             (top_half_width, top),
             (-top_half_width, top),
-            (-half_width, section.side_top),
+            (-half_width, side_top),
             (-half_width, self.layout.support_height + thickness),
         ]
         radius = section.roof_side_radius - thickness

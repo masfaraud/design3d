@@ -70,23 +70,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   curve, the yaw of the bogies under the bodies sets how close the bodies go down behind the trailer bogies and the
   gap between the trailers. When an axle load exceeds its limit, the script proposes the carbody parts to redesign in
   detail to free some mass budget. A summary electrical design of the traction chain, from the traction needs, gives
-  the dimensions and masses of the motors, converters, transformer and auxiliary equipment that the power cars
-  accommodate. The air conditioning unit of each trailer is sized by the heat balance of the trailer, as flat as its
-  space allows: the platforms of the gangways go down over it, with a ramp or a few steps up to the upper floor in the
-  central corridor. The trailers have steps down from a landing at the door threshold to the vestibule, at the level
-  of the lower deck whose floor goes on under it, and an L-shaped staircase: the steps of a door, then its threshold
-  landing extended to a flight in the rise of the body over the bogie, along a side wall, as close to it as the
-  headroom under the sloping roof allows, its last steps winders turning onto the platform of the gangway, with a
-  glazed guard rail around the stairwell and a partition closing the flight from the vestibule. The staircase sets the
-  position of the doors, just beyond the foot of its flight. The staircase gives the upper floor its stairwell and a
-  casing over the landing, starting further over the flight for the headroom going down, the stairwell closed by
-  partitions up to the roof in front of it, the upper floor is notched over the doors to keep the headroom of the
-  passengers stepping in, under closed casings going on up to the partition of the upper deck, the steps of the doors
-  staying under these casings, the casing over the landing widened as far as the upper floor passage allows and the
-  steps starting earlier for the rest. Partitions with glazed sliding doors close the saloons of both decks from the
-  vestibule, the staircase and the platforms of the gangways, and bulkheads isolate the technical spaces over the
-  bogies, from the lower deck at the end of the air conditioning and from the vestibule at the door end, beside the
-  staircase
+  the dimensions and masses of the motors, converters, transformer, line filter for the 1.5 kV DC catenary and
+  auxiliary equipment that the power cars accommodate in a machine room filled with cabinets up to the roof, along
+  with the brake, signalling and low voltage equipment, their losses giving the airflows of the cooling units and of
+  the blowers of the motors and the area of their aligned grilles on the body sides. The air conditioning unit of each
+  trailer is sized by the heat balance of the trailer, as flat as its space allows: the platforms of the gangways go
+  down over it, with a ramp or a few steps up to the upper floor in the central corridor. The trailers have steps down
+  from a landing at the door threshold to the vestibule, at the level of the lower deck whose floor goes on under it,
+  and an L-shaped staircase: the steps of a door, then its threshold landing extended to a flight in the rise of the
+  body over the bogie, along a side wall, as close to it as the headroom under the sloping roof allows, its last steps
+  winders turning onto the platform of the gangway, with a glazed guard rail around the stairwell and a partition
+  closing the flight from the vestibule. The staircase sets the position of the doors, just beyond the foot of its
+  flight. The staircase gives the upper floor its stairwell and a casing over the landing, starting further over the
+  flight for the headroom going down, the stairwell closed by partitions up to the roof in front of it, the upper
+  floor is notched over the doors to keep the headroom of the passengers stepping in, under closed casings going on up
+  to the partition of the upper deck, the steps of the doors staying under these casings, the casing over the landing
+  widened as far as the upper floor passage allows and the steps starting earlier for the rest. Partitions with glazed
+  sliding doors close the saloons of both decks from the vestibule, the staircase and the platforms of the gangways,
+  and bulkheads isolate the technical spaces over the bogies, from the lower deck at the end of the air conditioning
+  and from the vestibule at the door end, beside the staircase
 
 ### Fixed
 

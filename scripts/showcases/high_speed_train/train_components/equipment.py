@@ -18,7 +18,16 @@ from design3d.primitives3d import ExtrudedProfile
 
 from .architecture import DesignIssue, DetailLevel, SystemAllocation, SystemDesign
 from .base import Box, Part, SubAssembly, Tube, frame
-from .carbody import GLASS, GLASS_ALPHA, SIDE_VIEW_FRAME, offset_polygon, rounded_rectangle
+from .carbody import (
+    GLASS,
+    GLASS_ALPHA,
+    SIDE_VIEW_FRAME,
+    SectionExtrusion,
+    offset_polygon,
+    polygon,
+    rectangle_points,
+    rounded_rectangle,
+)
 
 CASING = (0.55, 0.58, 0.6)
 DARK = (0.2, 0.2, 0.22)
@@ -169,10 +178,25 @@ class MainTransformer(SizedSystem):
 
 @dataclass
 class TractionEquipmentParameters:
-    """Cabinets of the machine room, along both sides of the central corridor: their height and the gap between them."""
+    """
+    Cabinets of the machine room, along both sides of the central corridor: their height, the gap between them, and
+    their clearance under the sloping sides of the roof, along which their upper outer edge is chamfered.
 
-    cabinet_height: float = 1.75
-    cabinet_gap: float = 0.15
+    The cooling units and the blowers of the motors take the outside air in through grilles on the body sides, facing
+    them, sized for the given air velocity across their area, low enough for the louvres to separate rain and snow. The
+    grilles have the same height, centered on the band of the vertical body side above the floor: the height needed
+    by the grille that spans its cabinet with the given margin at its ends, the others being shorter.
+
+    :param grille_air_velocity: air velocity across the area of a grille, in m/s.
+    :param grille_margin: margin between a grille and the ends of its cabinet, and between the grille and the floor or
+        the top of the vertical body side.
+    """
+
+    cabinet_height: float = 2.25
+    cabinet_gap: float = 0.1
+    roof_clearance: float = 0.05
+    grille_air_velocity: float = 2.5
+    grille_margin: float = 0.1
 
 
 class TractionEquipment(SystemDesign, SubAssembly):
@@ -182,6 +206,9 @@ class TractionEquipment(SystemDesign, SubAssembly):
 
     :param rows: (name, length) of the cabinets on the left-hand side, then on the right-hand side.
     :param cabinets_mass: total mass of the cabinets, in kg.
+    :param airflows: outside airflow taken in by a cabinet, in m³/s, by name of the cabinets cooled by the outside air.
+    :param roof_side: (y, z) points of the inner line of a sloping side of the roof, from the top of the vertical body
+        side to the inner face of the roof, z above the floor of the machine room.
     """
 
     def __init__(
@@ -191,6 +218,8 @@ class TractionEquipment(SystemDesign, SubAssembly):
         cabinets_mass: float,
         cabinet_width: float,
         corridor_width: float,
+        airflows: dict[str, float],
+        roof_side: tuple[tuple[float, float], tuple[float, float]],
         allocation: SystemAllocation,
         level: DetailLevel,
         name: str = "Traction equipment",
@@ -203,6 +232,8 @@ class TractionEquipment(SystemDesign, SubAssembly):
         self.cabinets_mass = cabinets_mass
         self.cabinet_width = cabinet_width
         self.corridor_width = corridor_width
+        self.airflows = airflows
+        self.roof_side = roof_side
 
     def rows(self) -> list[list[tuple[str, float]]]:
         return self.cabinet_rows
@@ -220,6 +251,83 @@ class TractionEquipment(SystemDesign, SubAssembly):
                 x += length + self.parameters.cabinet_gap
         return cabinets
 
+    @property
+    def side_height(self) -> float:
+        """Height of the vertical body side above the floor, where the grilles are."""
+        return self.roof_side[0][1]
+
+    def chamfer_height(self, y: float) -> float:
+        """Height above the floor of the chamfer of the cabinets at a distance y from the axis: under the roof side."""
+        (y1, z1), (y2, z2) = self.roof_side
+        slope = (z2 - z1) / (y2 - y1)
+        return z1 + (y - y1) * slope - self.parameters.roof_clearance * math.sqrt(1 + slope**2)
+
+    def cabinet_section(self) -> list[tuple[float, float]]:
+        """(y, z) points of the cross section of a cabinet on the left-hand side, its upper outer edge chamfered."""
+        height = self.parameters.cabinet_height
+        y_inner = 0.5 * self.corridor_width
+        y_outer = y_inner + self.cabinet_width
+        z_outer = self.chamfer_height(y_outer)
+        if z_outer >= height:
+            return rectangle_points(y_inner, y_outer, 0.0, height)
+        (y1, z1), (y2, z2) = self.roof_side
+        # Where the chamfer meets the top of the cabinet
+        y_top = y_outer + (height - z_outer) * (y2 - y1) / (z2 - z1)
+        return [(y_inner, 0.0), (y_outer, 0.0), (y_outer, z_outer), (y_top, height), (y_inner, height)]
+
+    def grille_area(self, name: str) -> float:
+        """Area of the grille of a cabinet cooled by the outside air, in m²."""
+        return self.airflows[name] / self.parameters.grille_air_velocity
+
+    @property
+    def grille_height(self) -> float:
+        """
+        Height of the grilles, the same for all of them so that their edges are aligned: the height of the grille
+        that needs the most, spanning its cabinet.
+        """
+        margin = self.parameters.grille_margin
+        lengths = {name: length for name, _, _, length in self.cabinets()}
+        return max(self.grille_area(name) / (lengths[name] - 2 * margin) for name in self.airflows)
+
+    def grille(self, name: str) -> tuple[float, float, float]:
+        """
+        (length, height, z of the center above the floor) of the grille of a cabinet cooled by the outside air: at
+        the height of the grilles, its length gives the area required by the airflow.
+        """
+        height = self.grille_height
+        return self.grille_area(name) / height, height, 0.5 * self.side_height
+
+    def design_issues(self):
+        issues = []
+        available = self.side_height - 2 * self.parameters.grille_margin
+        if self.grille_height > available + 1e-9:
+            issues.append(
+                DesignIssue(self.system_name, "body side", "height of the grilles", self.grille_height, available)
+            )
+        # The chamfer must leave the top of the cabinets on the side of the corridor
+        corridor_height = self.chamfer_height(0.5 * self.corridor_width)
+        if self.parameters.cabinet_height > corridor_height + 1e-9:
+            issues.append(
+                DesignIssue(self.system_name, "roof", "cabinet height", self.parameters.cabinet_height, corridor_height)
+            )
+        return issues
+
+    def report(self) -> list[str]:
+        parameters = self.parameters
+        rows = ", ".join(f"{self.row_length(row):.2f}" for row in self.rows())
+        lines = [
+            f"Cabinets {parameters.cabinet_height * 1000:.0f} mm high, chamfered under the roof sides, rows of {rows} m"
+            f" in a machine room of {self.allocation.envelope.sizes[0]:.2f} m"
+        ]
+        for name, airflow in self.airflows.items():
+            length, height, z = self.grille(name)
+            lines.append(
+                f"{name}: airflow {airflow:.2f} m³/s, grille of {self.grille_area(name):.2f} m² at"
+                f" {parameters.grille_air_velocity:.1f} m/s: {length * 1000:.0f} × {height * 1000:.0f} mm on the body"
+                f" side, from {(z - 0.5 * height) * 1000:.0f} to {(z + 0.5 * height) * 1000:.0f} mm above the floor"
+            )
+        return lines
+
     def occupied_bounds(self):
         length = max(self.row_length(row) for row in self.rows())
         half_width = 0.5 * self.corridor_width + self.cabinet_width
@@ -233,14 +341,12 @@ class TractionEquipment(SystemDesign, SubAssembly):
             minimum, maximum = self.occupied_bounds()
             return [(Box(minimum, maximum, color=CABINET_COLOR, alpha=0.5, name="Cabinets volume"), d3d.OXYZ)]
         children = []
-        y_inner = 0.5 * self.corridor_width
+        section = self.cabinet_section()
+        sections = {1: polygon(section), -1: polygon([(-y, z) for y, z in reversed(section)])}
         for name, side, x, length in self.cabinets():
-            y1, y2 = side * y_inner, side * (y_inner + self.cabinet_width)
             color = MOTOR_CABINET if name == "Traction converter" else CABINET_COLOR
-            box = Box(
-                (x, min(y1, y2), 0.0), (x + length, max(y1, y2), self.parameters.cabinet_height), color=color, name=name
-            )
-            children.append((box, d3d.OXYZ))
+            cabinet = SectionExtrusion(sections[side], [], length, color=color, name=name)
+            children.append((cabinet, frame(x)))
         return children
 
 

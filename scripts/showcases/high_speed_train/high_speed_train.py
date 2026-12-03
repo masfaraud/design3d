@@ -21,9 +21,12 @@ the fairing of the coupling.
 
 The traction equipment of the power cars comes from a summary electrical design (train_components/traction.py): the
 traction needs (maximum speed, residual and starting accelerations, running resistance, adhesion) give the ratings of
-the motors, converters, transformer and auxiliary converter, and technology ratios give their dimensions and masses.
-The power cars are designed to accommodate them: the transformer sized this way is the one asking for a longer space
-between the bogies.
+the motors, converters, transformer and auxiliary converter, and of the line filter under the 1.5 kV DC catenary, and
+technology ratios give their dimensions and masses. Their losses give the airflows of the cooling units and of the
+blowers of the motors, and the grilles taking this air in on the body sides. The high and low voltage cabinets, the
+compressor, the brake panel, the signalling cabinet and the low voltage battery complete the machine room, whose
+cabinets go up to the roof. The power cars are designed to accommodate them: the transformer sized this way is the one
+asking for a longer space between the bogies, and the cabinets fill the machine room up to the service staircase.
 
 At the door end of each trailer, an L-shaped staircase (train_components/stairs.py) goes from the steps of a door, by
 its threshold landing, to a flight housed in the rise of the body over the bogie: the steps of the doors are designed
@@ -284,8 +287,9 @@ class MassParameters:
     passenger_mass: float = 80.0
     # Interior fittings, toilets, electrical equipment of a trailer
     trailer_fittings: float = 10000.0
-    # Cab, auxiliary equipment and fittings of a power car
-    power_car_fittings: float = 6000.0
+    # Cab fittings (desk, seats), cabling, piping, sanding and fire protection of a power car, its equipment being
+    # sized by the traction chain
+    power_car_fittings: float = 3000.0
     trailer_carbody_budget: float = 11000.0
     end_trailer_carbody_budget: float = 12500.0
     power_car_carbody_budget: float = 21000.0
@@ -805,7 +809,7 @@ class Architecture:
             Envelope(
                 "Machine room",
                 (machine_room_start, -machine_room_half_width, floor),
-                (service_start, machine_room_half_width, power_car_section.side_top),
+                (service_start, machine_room_half_width, power_car.flat_roof_height - PowerCarCarbody.wall_thickness),
             ),
             placement=frame(machine_room_start, 0, floor),
         )
@@ -1161,11 +1165,11 @@ def roof_inner_profile(section: BodySection, trailer: TrailerParameters) -> list
 
 def cabinet_rows(cabinets: list[Equipment]) -> list[list[tuple[str, float]]]:
     """
-    Arrangement of the cabinets along both sides of the corridor of the machine room: a traction converter and a
-    cooling unit on each side, then the other cabinets on the shorter side.
+    Arrangement of the cabinets along both sides of the corridor of the machine room: a traction converter, a cooling
+    unit and a motor blower on each side, then the other cabinets on the shorter side.
     """
     rows = [[], []]
-    paired = [cabinet for cabinet in cabinets if cabinet.name in ("Traction converter", "Cooling unit")]
+    paired = [cabinet for cabinet in cabinets if cabinet.name in ("Traction converter", "Cooling unit", "Motor blower")]
     others = [cabinet for cabinet in cabinets if cabinet not in paired]
     for i, cabinet in enumerate(paired):
         rows[i % 2].append((cabinet.name, cabinet.length))
@@ -1209,6 +1213,9 @@ def design_systems(allocation: Allocation, parameters: TrainParameters) -> dict:
         specific_mass=1000 * technology.transformer_specific_mass,
     )
     cabinets = chain.equipment("machine room")
+    power_car_carbody = PowerCarCarbody(
+        power_car_layout, gauge, reductions["power car"], systems["Power car carbody"], levels.power_car_carbody
+    )
 
     designs = {
         "Traction chain": TractionChainDesign(chain),
@@ -1228,9 +1235,7 @@ def design_systems(allocation: Allocation, parameters: TrainParameters) -> dict:
             levels.trailer_carbody,
             name="End trailer carbody",
         ),
-        "Power car carbody": PowerCarCarbody(
-            power_car_layout, gauge, reductions["power car"], systems["Power car carbody"], levels.power_car_carbody
-        ),
+        "Power car carbody": power_car_carbody,
         "Trailer bogie": Bogie(
             parameters.trailer_bogie, systems["Trailer bogie"], levels.bogies, "Carbody support", name="Trailer bogie"
         ),
@@ -1268,6 +1273,8 @@ def design_systems(allocation: Allocation, parameters: TrainParameters) -> dict:
             sum(cabinet.mass for cabinet in cabinets),
             cabinet_width,
             power_car_layout.corridor_width,
+            {cabinet.name: cabinet.airflow for cabinet in cabinets if cabinet.airflow > 0},
+            tuple((y, z - power_car_layout.floor_height) for y, z in power_car_carbody.machine_room_roof_side()),
             systems["Traction equipment"],
             levels.equipment,
         ),
@@ -1389,16 +1396,18 @@ class Trailer(SubAssembly):
         # the body side, standing out of it by 4 mm
         half_width = layout.section.half_width - 0.002
         hvac_length, _, hvac_height = hvac.sizes
-        hvac_grille = VentilationGrille(min(1.2, hvac_length - 0.2), hvac_height - 0.25, name="HVAC grille")
+        hvac_grille_height = hvac_height - 0.25
+        hvac_grille = VentilationGrille(min(1.2, hvac_length - 0.2), hvac_grille_height, name="HVAC grille")
         hvac_x, _, hvac_z = hvac_placement.origin
-        grilles = [(hvac_grille, hvac_x, hvac_z + 0.5 * hvac_height)]
+        grille_z = hvac_z + 0.5 * hvac_height
+        grilles = [(hvac_grille, hvac_x, grille_z)]
         if self.end:
             battery = self.designs["Traction battery"]
             children.append((self.designs["Trailer bogie"], d3d.OXYZ))
             children.append((battery, battery.allocation.placement))
-            battery_grille = VentilationGrille(battery.sizes[0] - 0.2, battery.sizes[2] - 0.15, name="Battery grille")
-            battery_x, _, battery_z = battery.allocation.placement.origin
-            grilles.append((battery_grille, battery_x, battery_z + 0.5 * battery.sizes[2]))
+            # The grille of the battery is aligned with the grille of the air conditioning: same bottom and top edges
+            battery_grille = VentilationGrille(battery.sizes[0] - 0.2, hvac_grille_height, name="Battery grille")
+            grilles.append((battery_grille, battery.allocation.placement.origin.x, grille_z))
         for grille, x, z in grilles:
             children.extend((grille, frame(x, side * half_width, z)) for side in (-1, 1))
         if SHOW_ARCHITECTURE_VOLUMES:
@@ -1436,18 +1445,21 @@ class PowerCar(SubAssembly):
             ],
             (self.pantograph, designs["Pantograph"].allocation.placement),
         ]
-        # Ventilation grilles on the body sides, facing the cooling units of the machine room
+        # Ventilation grilles on the body sides, facing the cooling units and the motor blowers of the machine room,
+        # sized by their airflow
         equipment = designs["Traction equipment"]
         machine_room = equipment.allocation.placement.origin
-        cabinet_height = equipment.parameters.cabinet_height
         half_width = self.layout.section.half_width - 0.002
+        grilles = {}
+        for name in equipment.airflows:
+            length, height, z = equipment.grille(name)
+            grilles[name] = (VentilationGrille(length, height, name=f"{name} grille"), z)
         for name, side, x, length in equipment.cabinets():
-            if name == "Cooling unit":
-                grille = VentilationGrille(length - 0.2, 0.6 * cabinet_height, name="Cooling grille")
-                position = frame(
-                    machine_room.x + x + 0.5 * length, side * half_width, machine_room.z + 0.55 * cabinet_height
+            if name in grilles:
+                grille, z = grilles[name]
+                children.append(
+                    (grille, frame(machine_room.x + x + 0.5 * length, side * half_width, machine_room.z + z))
                 )
-                children.append((grille, position))
         return children
 
 
@@ -1756,6 +1768,9 @@ for check in trainset.reference_checks(ReferenceTrain()):
     print(f"  {check}")
 print("Staircase:")
 for line in designs["Staircase"].report():
+    print(f"  {line}")
+print("Machine room of the power cars:")
+for line in designs["Traction equipment"].report():
     print(f"  {line}")
 print("Service staircase of the power cars:")
 for line in designs["Service staircase"].report():
