@@ -356,6 +356,31 @@ class TestPlaneFace3D(unittest.TestCase):
         grid_points = face.grid_points([10, 10])
         self.assertEqual(len(grid_points), 56)
 
+    def test_planeface_minimum_distance_parallel_faces(self):
+        # A small square facing a larger parallel one: the minimum distance is reached between a vertex of the small
+        # face and the inside of the large one, not between two edges.
+        large_face = faces.PlaneFace3D.from_surface_rectangular_cut(
+            surfaces.Plane3D(design3d.Frame3D(design3d.O3D, design3d.Y3D, design3d.Z3D, design3d.X3D)),
+            -0.25,
+            0.25,
+            -0.25,
+            0.25,
+        )
+        small_face = faces.PlaneFace3D.from_surface_rectangular_cut(
+            surfaces.Plane3D(design3d.Frame3D(design3d.Point3D(0.25, 0, 0), design3d.Y3D, design3d.Z3D, design3d.X3D)),
+            -0.1,
+            0.1,
+            -0.1,
+            0.1,
+        )
+        for face1, face2 in [(large_face, small_face), (small_face, large_face)]:
+            distance, point1, point2 = face1.face_minimum_distance(face2, return_points=True)
+            self.assertAlmostEqual(distance, 0.25)
+            self.assertAlmostEqual(point1.point_distance(point2), 0.25)
+            self.assertTrue(face1.point_belongs(point1))
+            self.assertTrue(face2.point_belongs(point2))
+            self.assertAlmostEqual(face1.face_minimum_distance(face2), 0.25)
+
 
 if __name__ == "__main__":
     unittest.main()
