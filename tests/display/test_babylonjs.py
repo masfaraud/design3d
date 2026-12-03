@@ -6,6 +6,7 @@ import unittest
 
 import design3d
 import design3d.primitives3d as p3d
+import design3d.templates
 from design3d.core import Assembly, Compound, MovingVolumeModel, VolumeModel, primitives_babylon_data
 from design3d.edges import LineSegment3D
 
@@ -115,7 +116,16 @@ class TestBabylonPage(unittest.TestCase):
         data = self.model.babylon_data()
         page = VolumeModel.babylonjs_script(data, title="model", use_cdn=False)
         self.assertIn("function design3dViewer", page)
-        self.assertNotIn("cdn.babylonjs.com", page)
+        self.assertNotIn('<script src="https://cdn.babylonjs.com', page)
+
+    def test_babylonjs_version(self):
+        # The CDN is pinned to the version of the embedded babylonjs, so that both pages behave the same
+        version = design3d.templates.BABYLONJS_VERSION
+        cdn_page = VolumeModel.babylonjs_script(self.model.babylon_data(), title="model", use_cdn=True)
+        self.assertIn(f'<script src="https://cdn.babylonjs.com/v{version}/babylon.js"></script>', cdn_page)
+        self.assertIn(f"https://cdn.babylonjs.com/v{version}/gui/babylon.gui.min.js", cdn_page)
+        embedded_page = VolumeModel.babylonjs_script(self.model.babylon_data(), title="model", use_cdn=False)
+        self.assertIn(f'static get Version(){{return"{version}"}}', embedded_page)
 
     def test_moving_volume_model_page(self):
         block = p3d.Block(design3d.OXYZ, name="block")
@@ -143,6 +153,13 @@ class TestBabylonPage(unittest.TestCase):
         self.assertIn('toolButton("Orbit at cursor"', page)
         self.assertIn("camera.onAfterCheckInputsObservable.add", page)
         self.assertIn('CreateSphere("d3dPivot"', page)
+
+    def test_orbit_frame_without_private_camera_fields(self):
+        page = VolumeModel.babylonjs_script(self.model.babylon_data(), title="model", use_cdn=True)
+        # Private fields of the camera change between babylonjs versions: _YToUpMatrix became _yToUpMatrix, which
+        # broke the orbit around the pivot on the pages loading the latest babylonjs from the CDN
+        self.assertNotIn("camera._", page)
+        self.assertIn("BABYLON.Matrix.RotationAlignToRef(BABYLON.Vector3.UpReadOnly, camera.upVector", page)
 
     def test_debug_page(self):
         page = VolumeModel.babylonjs_script(self.model.babylon_data(), title="model", debug=True)

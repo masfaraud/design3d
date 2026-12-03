@@ -5,6 +5,10 @@ design3d to babylonjs templates.
 import os
 from string import Template
 
+# Version of babylonjs loaded from the CDN, pinned to the version of the embedded assets/js/babylon.js: the pages
+# behave the same with or without the CDN, and a new babylonjs release cannot break the pages already published
+BABYLONJS_VERSION = "9.38.1"
+
 BABYLON_UNPACKER_CDN_HEADER = """
 <!doctype html>
 <html>
@@ -29,11 +33,8 @@ BABYLON_UNPACKER_CDN_HEADER = """
          touch-action: none;
       }
    </style>
-      <script src="https://cdn.babylonjs.com/babylon.js"></script>
-      <script src="https://cdn.babylonjs.com/loaders/babylonjs.loaders.min.js"></script>
-      <script src="https://code.jquery.com/pep/0.6.10/pep.js"></script>
-      <script src='https://unpkg.com/earcut@3.2.3/dist/earcut.min.js'></script>
-      <script src='https://cdn.babylonjs.com/gui/babylon.gui.min.js'></script>
+      <script src="https://cdn.babylonjs.com/v$babylonjs_version/babylon.js"></script>
+      <script src="https://cdn.babylonjs.com/v$babylonjs_version/gui/babylon.gui.min.js"></script>
 </head>
 """
 
@@ -79,8 +80,7 @@ VIEWER_STYLE = "<style>\n" + _read_asset(os.path.join(css_path, "viewer.css")) +
 VIEWER_SCRIPT = '<script type="text/javascript">\n' + _read_asset(os.path.join(base_path, "viewer.js")) + "</script>\n"
 
 
-for filename in ["babylon.js", "babylonjs.loaders.min.js", "earcut.min.js", "pep.js"]:
-    BABYLON_UNPACKER_EMBEDDED_HEADER += _read_asset(os.path.join(base_path, filename))
+BABYLON_UNPACKER_EMBEDDED_HEADER += _read_asset(os.path.join(base_path, "babylon.js"))
 
 
 BABYLON_UNPACKER_EMBEDDED_HEADER += """
@@ -457,5 +457,9 @@ BABYLON_UNPACKER_BODY_TEMPLATE = """
 
 """
 
-BABYLON_UNPACKER_CDN_HEADER = Template(BABYLON_UNPACKER_CDN_HEADER.replace("</head>", VIEWER_STYLE + "</head>"))
+BABYLON_UNPACKER_CDN_HEADER = Template(
+    BABYLON_UNPACKER_CDN_HEADER.replace("$babylonjs_version", BABYLONJS_VERSION).replace(
+        "</head>", VIEWER_STYLE + "</head>"
+    )
+)
 BABYLON_UNPACKER_BODY_TEMPLATE = Template(BABYLON_UNPACKER_BODY_TEMPLATE.replace("VIEWER_SCRIPT", VIEWER_SCRIPT))
