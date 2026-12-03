@@ -32,7 +32,6 @@ dependencies = [
     "sympy",
     "trimesh",
     "rtree",
-    "gmsh",
     "pyfqmr",
     "CGAL",
     "scikit-learn",

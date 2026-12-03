@@ -39,14 +39,6 @@ jobs:
         run: |
           python -m pip install -v --no-cache-dir '.[test,doc]'
 
-      - name: Install Gmsh System Libraries
-        # The gmsh wheel links to OpenGL and X11 libraries that the runner lacks: without them, importing gmsh fails
-        # and design3d silently runs without it.
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libglu1-mesa libgl1 libopengl0 libxcursor1 libxft2 libxinerama1
-          python -c "import gmsh"
-
       - name: Run Tests and Scripts
         run: |
           coverage run \
