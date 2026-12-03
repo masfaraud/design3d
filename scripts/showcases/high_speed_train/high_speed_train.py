@@ -26,8 +26,8 @@ between the bogies.
 At the door end of each trailer, an L-shaped staircase (train_components/stairs.py) goes from the steps of a door, by
 its threshold landing, to a flight housed in the rise of the body over the bogie: the steps of the doors are designed
 first, then the steps of the flight, its structure on them, and it gives the upper floor the stairwell to leave and
-the casing over the landing. The vestibule, a step under the door threshold, is under the upper floor, which goes on
-from the end of the car to the upper deck. The staircase sets the position of the doors.
+the casing over the landing. The vestibule, at the level of the lower deck whose floor goes on under it, is under the
+upper floor, which goes on from the end of the car to the upper deck. The staircase sets the position of the doors.
 
 The air conditioning of each trailer, at its end without door, is sized by the heat balance of the trailer
 (train_components/comfort.py), which gives the volume of the unit to house: as flat as possible over the length of
@@ -161,8 +161,6 @@ class TrailerParameters:
     vestibule_length: float = 2.1
     # Door threshold, above the 550 mm platforms of the French high-speed lines
     door_threshold: float = 0.617
-    # Floor of the vestibule, a step under the door threshold, under the upper floor
-    vestibule_floor: float = 0.38
     # Length of the greffon technical space given to the traction battery, the air conditioning behind it
     battery_space: float = 2.1
     door_width: float = 1.1
@@ -474,7 +472,6 @@ class Architecture:
             lower_floor=trailer.lower_floor,
             upper_floor=trailer.upper_floor,
             upper_floor_depth=trailer.upper_floor_depth,
-            vestibule_floor=trailer.vestibule_floor,
             door_threshold=trailer.door_threshold,
             sill_top=trailer.sill_top,
             door_width=trailer.door_width,
@@ -578,7 +575,7 @@ class Architecture:
             ("Upper deck", upper, duplex_start, duplex_end),
             (
                 "Vestibule",
-                self.interior_section(section, layout.vestibule_floor, layout.lower_deck_ceiling),
+                self.interior_section(section, layout.vestibule_floor, layout.lower_deck_ceiling, chamfer=True),
                 vestibule_start,
                 vestibule_end,
             ),
@@ -704,7 +701,7 @@ class Architecture:
         systems["Staircase"] = SystemAllocation(
             Envelope(
                 "Door end",
-                (intermediate.body_front, -stair_half_width, trailer.vestibule_floor - 0.01),
+                (intermediate.body_front, -stair_half_width, trailer.lower_floor - 0.01),
                 (intermediate.duplex_zone[0], stair_half_width, trailer.upper_floor + 0.01),
             ),
         )
@@ -1204,7 +1201,6 @@ def design_systems(allocation: Allocation, parameters: TrainParameters) -> dict:
         end_wall=local["end wall"],
         vestibule_end=local["vestibule end"],
         underframe_top=intermediate_carbody.underframe_top_line(),
-        lower_floor=intermediate.lower_floor,
         door_threshold=intermediate.door_threshold,
         door_range=(local["door start"], local["door end"]),
         side_half_width=section.half_width - parameters.trailer.wall_depth,
@@ -1219,6 +1215,7 @@ def design_systems(allocation: Allocation, parameters: TrainParameters) -> dict:
         designs[name].stairwell = staircase.stairwell()
         designs[name].landing_casing = staircase.landing_casing()
         designs[name].stair_exit = staircase.exit_strip()
+        designs[name].stair_partition_face = staircase.partition_face()
 
     # Air conditioning of each kind of trailer, sized by its heat balance on its carbody, at its end without door
     for name, carbody_name in (

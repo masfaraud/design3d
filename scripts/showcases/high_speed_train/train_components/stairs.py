@@ -123,7 +123,6 @@ class StairLayout:
     end_wall: float
     vestibule_end: float
     underframe_top: list[tuple[float, float]]
-    lower_floor: float
     door_threshold: float
     door_range: tuple[float, float]
     side_half_width: float
@@ -586,8 +585,8 @@ class Staircase(SystemDesign, SubAssembly):
     def door_steps(self, stair_side: bool) -> list:
         """
         Steps of a door: a landing at the threshold level against the side wall, over the sole bar, then the steps
-        down to the vestibule floor towards the axis of the body, with cheeks at both ends in front of the slope of
-        the sole bar. On the side of the staircase, they are extended up to the foot of the flight, where the landing
+        down to the vestibule floor towards the axis of the body, with cheeks at both ends over the floor, the landing
+        resting on the sole bar beyond. On the side of the staircase, they are extended up to the foot of the flight, where the landing
         keeps the width of the flight, the steps in front of it cut by its edge.
         """
         parameters = self.parameters
@@ -617,7 +616,8 @@ class Staircase(SystemDesign, SubAssembly):
                 steps.append(
                     side_box(start, end, side, inner - riser, inner, bottom, top - thickness, STEEL, "Door riser")
                 )
-            # Cheeks at the ends of the steps, drawn as one block under the landing and under each step
+            # Cheeks at the ends of the steps, drawn as one block under the landing and under each step, over the floor
+            # only: beyond the inner edge of the sole bar, the landing rests on the sole bar
             cheeks = []
             if start == zones[0][0]:
                 cheeks.append((start - riser, start))
@@ -625,9 +625,11 @@ class Staircase(SystemDesign, SubAssembly):
                 cheeks.append((end, end + riser))
             for x_a, x_b in cheeks:
                 for inner, outer, top in levels:
-                    steps.append(
-                        side_box(x_a, x_b, side, inner, outer, floor, top - thickness, STEEL, "Door step cheek")
-                    )
+                    outer = min(outer, layout.bench_inner_y)
+                    if outer - inner > 1e-9:
+                        steps.append(
+                            side_box(x_a, x_b, side, inner, outer, floor, top - thickness, STEEL, "Door step cheek")
+                        )
             # Where the landing is wider in front of the flight, a block under its part beyond the steps of the door
             if end != zones[-1][1] and edge - landing_edge > 1e-9:
                 steps.append(
@@ -709,6 +711,11 @@ class Staircase(SystemDesign, SubAssembly):
         )
         y = self.band_edges[0] - parameters.stringer_thickness - 0.5 * parameters.partition_thickness
         return [(plate, d3d.Frame3D(d3d.Point3D(0, layout.side * y, 0), d3d.X3D, d3d.Y3D, d3d.Z3D))]
+
+    def partition_face(self) -> float:
+        """Distance to the axis of the face of the partition along the flight, on the side of the vestibule."""
+        parameters = self.parameters
+        return self.band_edges[0] - parameters.stringer_thickness - parameters.partition_thickness
 
     def children(self):
         parameters = self.parameters
@@ -796,18 +803,4 @@ class Staircase(SystemDesign, SubAssembly):
             )
         )
         children += self.guard_rail() + self.partition()
-        # Step down to the lower deck, at the end of the vestibule
-        floor = layout.vestibule_floor
-        if floor - layout.lower_floor > 0.02:
-            children.append(
-                (
-                    Box(
-                        (layout.vestibule_end - 0.02, -layout.bench_inner_y, layout.lower_floor),
-                        (layout.vestibule_end, layout.bench_inner_y, floor),
-                        color=STEEL,
-                        name="Lower deck step riser",
-                    ),
-                    d3d.OXYZ,
-                )
-            )
         return children

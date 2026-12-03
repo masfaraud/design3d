@@ -346,7 +346,6 @@ class TrailerLayout:
     lower_floor: float
     upper_floor: float
     upper_floor_depth: float
-    vestibule_floor: float
     door_threshold: float
     sill_top: float
     door_width: float
@@ -401,6 +400,11 @@ class TrailerLayout:
         )
 
     @property
+    def vestibule_floor(self) -> float:
+        """Floor of the vestibule: the floor of the lower deck goes on under it."""
+        return self.lower_floor
+
+    @property
     def lower_deck_ceiling(self) -> float:
         return self.upper_floor - self.upper_floor_depth
 
@@ -452,8 +456,10 @@ class TrailerCarbody(SystemDesign, SubAssembly):
         # its outline and the lowest height of its bottom
         self.stairwell = None
         self.landing_casing = None
-        # Exit of the staircase at the end wall, towards the axis: (x1, x2, distance to the axis)
+        # Exit of the staircase at the end wall, towards the axis: (x1, x2, distance to the axis), and distance to the
+        # axis of the face of the partition along its flight, on the side of the vestibule
         self.stair_exit = None
+        self.stair_partition_face = None
 
     @property
     def length(self) -> float:
@@ -546,8 +552,7 @@ class TrailerCarbody(SystemDesign, SubAssembly):
         duplex_start, duplex_end = layout.duplex_zone
         vestibule_start, vestibule_end = layout.vestibule
         floors = [
-            ("Lower floor", duplex_start, duplex_end, layout.lower_floor),
-            ("Vestibule floor", vestibule_start, vestibule_end, layout.vestibule_floor),
+            ("Lower floor", min(duplex_start, vestibule_start), max(duplex_end, vestibule_end), layout.lower_floor),
             ("Upper floor", duplex_start, duplex_end, layout.upper_floor),
         ]
         (front_start, front_end), (rear_start, rear_end) = self.end_zones()
@@ -577,17 +582,14 @@ class TrailerCarbody(SystemDesign, SubAssembly):
         duplex_start, duplex_end = layout.duplex_zone
         vestibule_start, vestibule_end = layout.vestibule
 
-        # Underframe between the bogies: sole bars and lower floor
+        # Underframe between the bogies: sole bars and lower floor, going on under the vestibule
         sole_bar = self.sole_bar(central_end - central_start)
         parts.append((sole_bar, frame(central_start)))
         parts.append((sole_bar, reversed_frame(central_end)))
         floor_half_width = section.bottom_half_width - 0.1
-        lower_floor = self.floor_panel("Lower floor", duplex_end - duplex_start, floor_half_width, layout.lower_floor)
-        parts.append((lower_floor, frame(duplex_start)))
-        vestibule_floor = self.floor_panel(
-            "Vestibule floor", vestibule_end - vestibule_start, floor_half_width, layout.vestibule_floor
-        )
-        parts.append((vestibule_floor, frame(vestibule_start)))
+        floor_start, floor_end = min(duplex_start, vestibule_start), max(duplex_end, vestibule_end)
+        lower_floor = self.floor_panel("Lower floor", floor_end - floor_start, floor_half_width, layout.lower_floor)
+        parts.append((lower_floor, frame(floor_start)))
 
         # Belt rails and upper floor
         belt_rail = self.belt_rail(duplex_end - duplex_start)
@@ -626,8 +628,10 @@ class TrailerCarbody(SystemDesign, SubAssembly):
                 "Front upper platform", front_end - front_start - end_wall, platform_half_width, layout.upper_floor
             )
             parts.append((platform, frame(front_start + end_wall)))
-        # At the door end, the upper floor goes on over the vestibule, around the stairwell and the door heads
+        # At the door end, the upper floor goes on over the vestibule, around the stairwell and the door heads, and a
+        # bulkhead closes the technical space over the bogie from the vestibule
         parts += [(part, compose(door_end_frame, placement)) for part, placement in self.door_end_upper_floor()]
+        parts += [(part, compose(door_end_frame, placement)) for part, placement in self.door_end_bulkhead()]
         rear_end_frame = reversed_frame(layout.pivot_distance)
         parts += self.end_underframe("Front end underframe", front_start)
         parts += [
@@ -644,6 +648,8 @@ class TrailerCarbody(SystemDesign, SubAssembly):
         parts.append((end_plate, reversed_frame(layout.pivot_distance - plate_x)))
         parts.append((self.end_wall("Front end wall", layout.gangway_front), frame(front_start)))
         parts.append((self.end_wall("Rear end wall", layout.gangway_rear), reversed_frame(rear_end)))
+        # Partitions at the ends of the passenger spaces of the duplex zone
+        parts += self.saloon_partitions()
         if layout.front_end == "jacobs":
             parts.append((self.articulation_bracket(front_start, upper=True), d3d.OXYZ))
         parts.append(
@@ -782,7 +788,8 @@ class TrailerCarbody(SystemDesign, SubAssembly):
         the staircase (the stairwell) and over its landing at the door threshold level. The notches over the door
         heads and over the landing are closed by casings on the upper deck, high enough for the headroom under them: a
         lid, and walls inside the notches from the underside of the floor, but where the casing over the landing opens
-        on the stairwell. The platform of the gangway, at the end wall, and the exit of the staircase are
+        on the stairwell. The casings go on from the doors up to the partition of the upper deck, at the end of the
+        vestibule. The platform of the gangway, at the end wall, and the exit of the staircase are
         lowered under the upper floor (see gangway_platform).
         """
         layout = self.layout
@@ -790,23 +797,24 @@ class TrailerCarbody(SystemDesign, SubAssembly):
         half_width = layout.section.half_width - self.wall_thickness
         notch_y = half_width - layout.door_head_depth
         start, end = local["end wall"], local["vestibule end"]
-        door_start, door_end = local["door start"] - 0.05, local["door end"] + 0.05
+        door_start = local["door start"] - 0.05
         door_top = layout.door_threshold + layout.door_height + 0.03
         casing_top = max(door_top + 0.05, layout.upper_floor + 0.3)
         # Casings by side (1 on the left-hand side): (x1, x2, inner y, bottom), and notches: (x1, x2, inner y)
         casings = {}
         wall, floor_bottom = layout.casing_wall, self.upper_floor_bottom
+        # The casings go on from the doors up to the partition of the upper deck, at the end of the vestibule
         if door_top > floor_bottom:
-            casings = {side: (door_start, door_end, notch_y, door_top) for side in (-1, 1)}
-        notches = {side: [(door_start, door_end, notch_y)] for side in (-1, 1)}
+            casings = {side: (door_start, end, notch_y, door_top) for side in (-1, 1)}
+        notches = {side: [(door_start, end, notch_y)] for side in (-1, 1)}
         # Over the landing, the casing starts further over the width of the flight, for the headroom going down
         flight_casing = None
         if self.landing_casing:
             outline, bottom, flight_start = self.landing_casing
             side = 1 if sum(y for _, y in outline) > 0 else -1
             xs, ys = [x for x, _ in outline], [abs(y) for _, y in outline]
-            casings[side] = (min(xs), max(xs), min(ys), max(bottom, door_top))
-            notches[side].append((min(xs), max(xs), min(ys)))
+            casings[side] = (min(xs), max(max(xs), end), min(ys), max(bottom, door_top))
+            notches[side].append((min(xs), max(max(xs), end), min(ys)))
             flight_casing = (side, flight_start)
         # X of the end of the stairwell and its inner edge, where the casing over the landing opens on it, and the
         # exit of the staircase at the end wall, lowered with the platform of the gangway
@@ -833,7 +841,7 @@ class TrailerCarbody(SystemDesign, SubAssembly):
             plate.color = ALUMINIUM
             parts.append((plate, d3d.OXYZ))
         for side, (x1, x2, inner, bottom) in casings.items():
-            name = "Door head casing" if (x1, x2) == (door_start, door_end) else "Stair landing casing"
+            name = "Door head casing" if x1 == door_start else "Stair landing casing"
             # Lid, then walls inside the notch: along the upper deck, and at both ends
             lid_top = max(casing_top, bottom + 0.1)
             blocks = [(name, x1, x2, inner, half_width, bottom, lid_top)]
@@ -867,6 +875,108 @@ class TrailerCarbody(SystemDesign, SubAssembly):
 
     # Thickness of the partitions closing the stairwell up to the roof
     partition_thickness = 0.03
+    # Partitions at the ends of the passenger spaces, and their glazed sliding doors
+    saloon_partition_thickness = 0.04
+    saloon_door_width = 0.8
+    saloon_door_height = 1.85
+    door_leaf_thickness = 0.02
+
+    def glazed_leaf(self, y1: float, z1: float, y2: float, z2: float, name: str) -> SectionExtrusion:
+        """Glazed door leaf, closed in its opening, drawn in the (Y, Z) plane and extruded along X."""
+        leaf = SectionExtrusion(
+            polygon([(y1, z1), (y2, z1), (y2, z2), (y1, z2)]), [], self.door_leaf_thickness, color=GLASS, name=name
+        )
+        leaf.alpha = GLASS_ALPHA
+        return leaf
+
+    def door_end_passage_center(self) -> float:
+        """
+        Y of the middle of the passage left on the upper floor between the casings over the doors at the door end, in
+        the frame of the body: off the axis when the casing over the landing of the staircase is narrower.
+        """
+        layout = self.layout
+        half_width = layout.section.half_width - self.wall_thickness
+        notch = half_width - layout.door_head_depth
+        if not self.landing_casing:
+            return 0.0
+        outline = self.landing_casing[0]
+        side = 1 if sum(y for _, y in outline) > 0 else -1
+        cover = min(abs(y) for _, y in outline)
+        center = 0.5 * side * (cover - notch)
+        # The door end is placed with a half turn when it is at the rear
+        return center if layout.door_end == "front" else -center
+
+    def saloon_partitions(self) -> list[tuple[Part, d3d.Frame3D]]:
+        """
+        Partitions at both ends of the duplex zone, closing the passenger spaces of the decks. On the upper deck, they
+        separate the saloon from the platforms of the gangways and the staircase, with a glazed sliding door in the
+        central aisle. On the lower deck, a partition with a door separates the saloon from the vestibule; at the other
+        end, a bulkhead without door closes the technical space over the bogie, isolating the air conditioning (and
+        the battery in the greffon) from the passengers.
+        """
+        layout = self.layout
+        section = layout.section
+        thickness = self.saloon_partition_thickness
+        wall = section.half_width - self.wall_thickness
+        upper, lower = layout.upper_floor, layout.lower_floor
+        sole_bar_y, sill = section.bottom_half_width - 0.1, layout.sill_top
+        # Upper deck: from the upper floor to the inner face of the roof
+        ys = [wall - 2 * wall * i / 16 for i in range(17)]
+        upper_outline = [(-wall, upper), (wall, upper)] + [(y, self.roof_inner_height(y) - 0.01) for y in ys]
+        # Lower deck: from the lower floor, along the sole bars, to the structure of the upper floor, notched under
+        # the belt rails
+        rail_bottom, floor_bottom = upper - 0.2, upper - 0.09
+        half_outline = [
+            (sole_bar_y, lower),
+            (section.half_width - 0.12, sill),
+            (wall, sill),
+            (wall, rail_bottom),
+            (wall - 0.12, rail_bottom),
+            (wall - 0.12, floor_bottom),
+        ]
+        lower_outline = half_outline + [(-y, z) for y, z in reversed(half_outline)]
+        half_door = 0.5 * self.saloon_door_width
+        lower_door = min(self.saloon_door_height, layout.lower_deck_ceiling - lower - 0.05)
+        start, end = layout.duplex_zone
+        vestibule = layout.vestibule
+        parts = []
+        for x, towards_saloon in ((start, 1), (end, -1)):
+            x0 = x if towards_saloon > 0 else x - thickness
+            leaf_x = x0 + 0.5 * (thickness - self.door_leaf_thickness)
+            at_vestibule = min(abs(x - vestibule[0]), abs(x - vestibule[1])) < 1e-6
+            # On the upper deck, at the door end, the door is in the middle of the passage between the casings
+            center = self.door_end_passage_center() if at_vestibule else 0.0
+            y1, y2 = center - half_door, center + half_door
+            upper_door = min(self.saloon_door_height, min(self.roof_inner_height(y) for y in (y1, y2)) - upper - 0.05)
+            door = rounded_rectangle(y1, upper, y2, upper + upper_door, 0.05)
+            partition = SectionExtrusion(
+                polygon(upper_outline), [door], thickness, fill_ratio=self.panel_fill_ratio, name="Upper deck partition"
+            )
+            parts.append((partition, frame(x0)))
+            leaf = self.glazed_leaf(y1, upper, y2, upper + upper_door, "Upper deck door")
+            parts.append((leaf, frame(leaf_x)))
+            if at_vestibule:
+                door = rounded_rectangle(-half_door, lower, half_door, lower + lower_door, 0.05)
+                partition = SectionExtrusion(
+                    polygon(lower_outline),
+                    [door],
+                    thickness,
+                    fill_ratio=self.panel_fill_ratio,
+                    name="Lower deck partition",
+                )
+                parts.append((partition, frame(x0)))
+                leaf = self.glazed_leaf(-half_door, lower, half_door, lower + lower_door, "Lower deck door")
+                parts.append((leaf, frame(leaf_x)))
+            else:
+                bulkhead = SectionExtrusion(
+                    polygon(lower_outline),
+                    [],
+                    thickness,
+                    fill_ratio=self.panel_fill_ratio,
+                    name="Technical space bulkhead",
+                )
+                parts.append((bulkhead, frame(x0)))
+        return parts
 
     def roof_inner_height(self, y: float) -> float:
         """Height of the inner face of the roof at a lateral position, its rounded corners left out."""
@@ -917,6 +1027,38 @@ class TrailerCarbody(SystemDesign, SubAssembly):
         across.color = ALUMINIUM
         parts.append((across, frame(x2 - thickness)))
         return parts
+
+    def door_end_bulkhead(self) -> list[tuple[Part, d3d.Frame3D]]:
+        """
+        Bulkhead closing the technical space over the bogie at the door end from the vestibule, in the local frame of
+        the door end: at the end of the end zone, from the end plate of the underframe up to the structure of the upper
+        floor, from the side wall opposite the staircase up to the partition along its flight, which closes the rest.
+        Over the side member of the swan neck, against the side wall, it starts higher.
+        """
+        if self.stair_partition_face is None or not self.stairwell:
+            return []
+        layout = self.layout
+        wall = layout.section.half_width - self.wall_thickness
+        side = 1 if sum(y for _, y in self.stairwell) > 0 else -1
+        face = self.stair_partition_face
+        sill, top = layout.sill_top, self.upper_floor_bottom
+        member = 0.12
+        # From the side of the staircase to the opposite side wall
+        points = [
+            (side * face, sill),
+            (side * face, top),
+            (-side * wall, top),
+            (-side * wall, sill + 0.2),
+            (-side * (wall - member), sill + 0.2),
+            (-side * (wall - member), sill),
+        ]
+        if polygon_area(points) < 0:
+            points.reverse()
+        thickness = self.saloon_partition_thickness
+        bulkhead = SectionExtrusion(
+            polygon(points), [], thickness, fill_ratio=self.panel_fill_ratio, name="Technical space bulkhead"
+        )
+        return [(bulkhead, frame(layout.end_zone_length - thickness))]
 
     def sole_bar(self, length: float) -> SectionExtrusion:
         """Chamfered lower corner of the body, on the left-hand side, closed hollow extrusion."""
