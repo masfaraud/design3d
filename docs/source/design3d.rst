@@ -1,7 +1,7 @@
 
 .. _all-modules:
 
-ALL MODULES
+All modules
 ===========
 
 Subpackages

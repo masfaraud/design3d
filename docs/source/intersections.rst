@@ -1,6 +1,6 @@
-=========================
-I N T E R S E C T I O N S
-=========================
+=============
+Intersections
+=============
 
 Here You will find various explanations and examples for many intersection operations,
 and between many kinds of objects, like edges with edges, edges with surfaces, surface with a shell,
