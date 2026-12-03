@@ -1,0 +1,68 @@
+name: Publish the documentation and the showcases
+
+# The website (design3d.app): the Sphinx documentation, and the interactive 3D views of the showcases under
+# /showcases. The pages are built here, never committed.
+on:
+  push:
+    branches:
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One deployment at a time, the latest push winning
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          lfs: true
+
+      - name: Set Up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: Install Package
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --no-cache-dir '.[doc]'
+
+      - name: Build Docs
+        run: |
+          make -C docs html
+
+      - name: Export the Showcases
+        run: |
+          python scripts/showcases/export_pages.py docs/build/html/showcases
+
+      - name: Upload Site
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs/build/html
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

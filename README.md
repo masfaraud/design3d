@@ -31,46 +31,54 @@ design3d is a Python 3D modeler based on Boundary Representation (B-Rep), made f
 writes the design logic in Python, runs it, checks the result by computation, iterates, and exports a STEP file that
 opens in any CAD software. Engineers use it the same way, from code.
 
-<p align="center"><img src="https://raw.githubusercontent.com/masfaraud/design3d/master/docs/source/images/substation1.jpg" width="90%" /></p>
+<p align="center"><a href="https://design3d.app/showcases/substation-of-poste-electrique-de-l-horme.html"><img src="https://raw.githubusercontent.com/masfaraud/design3d/master/docs/source/images/substation1.jpg" width="90%" /></a></p>
 <p align="center"><i>A 63/20 kV substation designed on a real plot, its terminal towers at the real towers of the
-incoming lines. Every part is placed by code and every clearance is checked by code.</i></p>
+incoming lines. Every part is placed by code and every clearance is checked by code. Click the picture to open
+it in 3D.</i></p>
 
 ## Showcases
 
-The showcases are complete engineering designs, not modeling exercises: each one starts from requirements and
-reference data, derives the architecture by calculation, checks its constraints and iterates until they are
-satisfied. They were written by a coding agent from a design brief, reviewed by an engineer, and show what an
-agent can build with design3d.
+The showcases are complete engineering designs, not modeling exercises: each one starts from requirements and reference
+data, derives the architecture by calculation, checks its constraints and iterates until they are satisfied. Their 3D
+views open in the browser, from [design3d.app/showcases](https://design3d.app/showcases/). They were written by a coding
+agent from a design brief, reviewed by an engineer, and show what an agent can build with design3d.
 
 ### 63/20 kV substation on real plots
 
-<p align="center"><img src="https://raw.githubusercontent.com/masfaraud/design3d/master/docs/source/images/substation2.jpg" width="80%" /></p>
+<p align="center"><a href="https://design3d.app/showcases/"><img src="https://raw.githubusercontent.com/masfaraud/design3d/master/docs/source/images/substation2.jpg" width="80%" /></a></p>
 
-The same outdoor substation is designed on three real plots of the Loire and Rhône (France), read from
-OpenStreetMap: a roomy one, a cramped one with two incoming lines, an odd shaped one with three. From the nominal
-voltages, the design derives the insulation levels and the clearances in air of IEC 61936-1, designs the post
-insulators for the pollution of the site, lays out each bay by iterations on its clearances, sizes the transformers
-from their rating, chooses the order of the bays by cost, and places the whole on the plot with the largest margin.
-About 5,100 lines of Python: [scripts/showcases/substation](https://github.com/masfaraud/design3d/tree/master/scripts/showcases/substation).
+The same outdoor substation is designed on three real plots of the Loire and Rhône (France), read from OpenStreetMap: a
+roomy one, a cramped one with two incoming lines, an odd shaped one with three. From the nominal voltages, the design
+derives the insulation levels and the clearances in air of IEC 61936-1, designs the post insulators for the pollution of
+the site, lays out each bay by iterations on its clearances, sizes the transformers from their rating, chooses the order
+of the bays by cost, and places the whole on the plot with the largest margin. Open in 3D:
+[l'Horme](https://design3d.app/showcases/substation-of-poste-electrique-de-l-horme.html), [le Grand
+Verger](https://design3d.app/showcases/substation-of-poste-electrique-du-grand-verger.html),
+[Sury-le-Comtal](https://design3d.app/showcases/substation-of-poste-electrique-de-sury-le-comtal.html). About 5,100
+lines of Python:
+[scripts/showcases/substation](https://github.com/masfaraud/design3d/tree/master/scripts/showcases/substation).
 
 ### Double-deck high-speed train
 
-<p align="center"><img src="https://raw.githubusercontent.com/masfaraud/design3d/master/docs/source/images/high_speed_train.jpg" width="49%" /> <img src="https://raw.githubusercontent.com/masfaraud/design3d/master/docs/source/images/hst-1.jpg" width="49%" /></p>
+<p align="center"><a href="https://design3d.app/showcases/high-speed-train.html"><img src="https://raw.githubusercontent.com/masfaraud/design3d/master/docs/source/images/high_speed_train.jpg" width="49%" /></a> <img src="https://raw.githubusercontent.com/masfaraud/design3d/master/docs/source/images/hst-1.jpg" width="49%" /></p>
 
-A trainset inspired by the Alstom TGV M, designed as a system architecture. The architecture allocates to each system
-an envelope, interfaces and a mass budget; each system (bogies, traction, air conditioning, staircases, carbody from
-its aluminium extrusions...) is designed in its envelope and reports the issues it cannot solve; the architecture
-changes its parameters and allocates again, until every system fits. The traction chain is sized from the
-performance requirements, the air conditioning from the heat balance of the car. About 7,100 lines of Python:
+A trainset inspired by the Alstom TGV M, designed as a system architecture. The architecture allocates to each system an
+envelope, interfaces and a mass budget; each system (bogies, traction, air conditioning, staircases, carbody from its
+aluminium extrusions...) is designed in its envelope and reports the issues it cannot solve; the architecture changes
+its parameters and allocates again, until every system fits. The traction chain is sized from the performance
+requirements, the air conditioning from the heat balance of the car. Open in 3D:
+[trainset](https://design3d.app/showcases/high-speed-train.html), [trailer
+architecture](https://design3d.app/showcases/trailer-architecture.html). About 7,100 lines of Python:
 [scripts/showcases/high_speed_train](https://github.com/masfaraud/design3d/tree/master/scripts/showcases/high_speed_train).
 
 ### Motorcycle
 
-<p align="center"><img src="https://raw.githubusercontent.com/masfaraud/design3d/master/docs/source/images/motorcycle.jpg" width="60%" /></p>
+<p align="center"><a href="https://design3d.app/showcases/motorcycle.html"><img src="https://raw.githubusercontent.com/masfaraud/design3d/master/docs/source/images/motorcycle.jpg" width="60%" /></a></p>
 
-A motorcycle with the dimensions of a 2015 Yamaha MT-125: a few architecture parameters (tyre sizes, wheelbase,
-steering geometry, swingarm) give the hardpoints, from which every part is built and placed. About 1,100 lines of
-Python: [scripts/showcases/motorcycle_design.py](https://github.com/masfaraud/design3d/tree/master/scripts/showcases/motorcycle_design.py).
+A motorcycle with the dimensions of a 2015 Yamaha MT-125: a few architecture parameters (tyre sizes, wheelbase, steering
+geometry, swingarm) give the hardpoints, from which every part is built and placed. [Open in
+3D](https://design3d.app/showcases/motorcycle.html). About 1,100 lines of Python:
+[scripts/showcases/motorcycle_design.py](https://github.com/masfaraud/design3d/tree/master/scripts/showcases/motorcycle_design.py).
 
 ## Built for agents
 
