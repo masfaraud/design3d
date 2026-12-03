@@ -8,8 +8,6 @@ Created on Wed Jun 15 2022
 import design3d as d3d
 import design3d.primitives3d as primitives3d
 
-# import gmsh
-
 # %% Extrusion
 
 points = [
@@ -29,19 +27,7 @@ profile = primitives3d.ExtrudedProfile(
 model = d3d.core.VolumeModel([profile])
 model.to_geo(file_name="model_1_geo", factor=0.5, curvature_mesh_size=0, min_points=None, initial_mesh_size=5)
 
-# %% gmsh file generation
-
-# gmsh.initialize()
-# gmsh.open("model.geo")
-
-# gmsh.model.geo.synchronize()
-# gmsh.model.mesh.generate(2)
-
-# gmsh.write("model.msh")
-
-# gmsh.finalize()
-
-# %% DIRECT: gmsh file generation
+# %% .msh file generation
 
 # %%% 2D & Order 1
 

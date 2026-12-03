@@ -10,6 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- fem_mesher: a finite element mesher written in Python, that replaces gmsh. Curves are meshed first, then faces in
+  their parametric domain (triangle library), then closed shells with tetrahedra: a Delaunay tetrahedralization
+  (scipy) conforming to the surface mesh, improved by smoothing, node optimization and flips of flat tetrahedra.
+  Second order elements get their middle nodes on the curves and surfaces. Shells sharing faces get conformal meshes,
+  and faces of all surface types, including singular points of cones and spheres, are meshed. The mesh is written
+  in the gmsh .msh 4.1 format, readable by `GmshParser`. `VolumeModel.fem_mesher` gives the mesher of a model
 - Loft primitive: a solid interpolating planar sections, each given by a 2D contour and a frame
 - primitives3d.loft_faces: B-spline faces interpolating 3D wires (open or closed), to build open shells
 - BSplineSurface3D.from_parametrized_points_interpolation: surface interpolation through points at imposed parameters
@@ -219,6 +225,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `VolumeModel.to_msh`, `VolumeModel.to_msh_stream`, `VolumeModel.to_msh_file` and `Surface2D.to_msh` mesh with
+  `design3d.fem_mesher` instead of gmsh, with the same parameters. `to_msh_stream` writes a complete .msh file (with
+  its entities), and no .geo file anymore: its `file_name` argument is unused. `to_msh_file` writes the mesh in the
+  file `file_name` instead of the stream. The element size of an open shell, that the .geo file left undefined, is
+  the square root of its area divided by `initial_mesh_size` and multiplied by `factor`
 - BSplineSurface3D.from_points_interpolation and the NURBS interpolation and approximation functions are faster
   (a 100 x 36 grid, as in a sweep along a B-spline curve: 0.17 s to 0.01 s), with the same results. The points can
   also be given as an array
@@ -250,6 +261,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- gmsh is not a dependency anymore. `VolumeModel.generate_msh_file`, which meshed a .geo file with gmsh, and the
+  gmsh helpers `VolumeModel.get_nodes_lines` and `VolumeModel.get_elements_lines` are removed. The .geo files are
+  still written by `to_geo`, for use with gmsh
 - `design3d.core.determinant`, `Surface2D.split_at_centers` and `Point3D.babylon_script`, which were unused
 - `RoundedLineSegments2D.get_offset_normal_vectors` and `RoundedLineSegments2D.get_offset_new_points`, helpers of
   `offset_lines` replaced by a simpler computation

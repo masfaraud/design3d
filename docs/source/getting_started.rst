@@ -56,7 +56,7 @@ The installation of design3d requires the installation of other packages, listed
 ``pyproject.toml`` file. They are automatically installed when you install design3d. The main ones are:
 
 - numpy, scipy and Cython for computations;
-- geomdl for NURBS, triangle and CGAL for meshing, gmsh for volume meshing;
+- geomdl for NURBS, triangle and CGAL for meshing;
 - networkx, trimesh, rtree and scikit-learn for geometric algorithms;
 - matplotlib for display, and babylon.js (shipped with the package) for 3D display in the browser.
 
