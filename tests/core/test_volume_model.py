@@ -1,9 +1,12 @@
+import io
 import math
+import os
+import tempfile
 import unittest
 from copy import deepcopy
 
 import design3d
-from design3d.core import BoundingBox, VolumeModel
+from design3d.core import BoundingBox, MovingVolumeModel, VolumeModel
 from design3d.primitives3d import Block
 
 
@@ -73,6 +76,41 @@ class TestVolumeModel(unittest.TestCase):
 
         self.assertEqual(20, mesh.n_vertices)
         self.assertEqual(24, mesh.n_triangles)
+
+    def test_to_msh_stream(self):
+        stream = io.StringIO()
+        with tempfile.TemporaryDirectory() as folder:
+            VolumeModel([Block(design3d.OXYZ)]).to_msh_stream(
+                mesh_dimension=3, factor=0.5, stream=stream, file_name=os.path.join(folder, "block")
+            )
+        msh = stream.getvalue()
+        self.assertTrue(msh.startswith("$MeshFormat"))
+        self.assertIn("$Nodes", msh)
+        self.assertIn("$Elements", msh)
+
+    def test_to_msh(self):
+        with tempfile.TemporaryDirectory() as folder:
+            file_name = os.path.join(folder, "block")
+            VolumeModel([Block(design3d.OXYZ)]).to_msh(mesh_dimension=3, factor=0.5, file_name=file_name)
+            self.assertTrue(os.path.isfile(file_name + ".geo"))
+            self.assertTrue(os.path.isfile(file_name + ".msh"))
+
+    def test_save_babylonjs_to_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            file_path = VolumeModel([Block(design3d.OXYZ)]).save_babylonjs_to_file(os.path.join(folder, "block"))
+            self.assertTrue(file_path.endswith(".html"))
+            self.assertTrue(os.path.isfile(file_path))
+
+    def test_moving_volume_model(self):
+        block = Block(design3d.OXYZ)
+        model = MovingVolumeModel([block], [[design3d.OXYZ], [design3d.OXYZ.translation(design3d.X3D)]])
+        self.assertTrue(model.is_consistent())
+        moved_center = model.step_volume_model(1).primitives[0].bounding_box.center
+        self.assertTrue(moved_center.is_close(design3d.Point3D(1, 0, 0)))
+        self.assertEqual(len(model.babylon_data()["steps"]), 2)
+        # One frame per primitive is expected at each step
+        with self.assertRaises(RuntimeError):
+            MovingVolumeModel([block], [[design3d.OXYZ, design3d.OXYZ]])
 
 
 if __name__ == "__main__":

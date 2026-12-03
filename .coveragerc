@@ -2,3 +2,7 @@
 plugins =
     Cython.Coverage
 source=design3d
+# Modules compiled by Cython, which coverage cannot trace: they would count as uncovered.
+omit =
+    */design3d/nurbs/fitting.py
+    */design3d/nurbs/operations.py

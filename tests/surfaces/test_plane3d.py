@@ -2,6 +2,7 @@ import math
 import os
 import unittest
 
+import matplotlib.pyplot as plt
 import numpy as np
 
 import design3d
@@ -312,6 +313,10 @@ class TestPlane3D(unittest.TestCase):
         contour = plane.contour3d_to_2d(contour3d)
         self.assertTrue(contour.is_ordered())
         self.assertAlmostEqual(contour.area(), math.pi * 0.202**2, 4)
+
+    def test_plot(self):
+        self.addCleanup(plt.close, "all")
+        self.assertIsNotNone(Plane3D(design3d.OXYZ).plot())
 
 
 if __name__ == "__main__":

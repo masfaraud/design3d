@@ -83,6 +83,7 @@ scripts = [
     "showcases/casing.py",
     "showcases/vessel.py",
     "showcases/high_speed_train/high_speed_train.py",
+    "showcases/substation/substation.py",
     # Mesh
     "mesh/read_msh_file.py",
     # 'mesh/geo_file_1.py',

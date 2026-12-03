@@ -4,6 +4,8 @@ Unit tests for design3d.wires.Wire
 
 import unittest
 
+import matplotlib.pyplot as plt
+
 import design3d
 from design3d import curves, edges, wires
 
@@ -53,6 +55,21 @@ class TestWire(unittest.TestCase):
 
         self.assertTrue(list_wires[0], primitives_1)
         self.assertTrue(list_wires[1], primitives_2)
+
+    def test_wire3d_plot(self):
+        self.addCleanup(plt.close, "all")
+        wire = wires.Wire3D.from_points([design3d.Point3D(0, 0, 0), design3d.Point3D(1, 0, 0)])
+        self.assertIsNotNone(wire.plot())
+
+    def test_wire3d_extrusion_and_distance(self):
+        wire = wires.Wire3D.from_points(
+            [design3d.Point3D(0, 0, 0), design3d.Point3D(1, 0, 0), design3d.Point3D(1, 1, 0)]
+        )
+        faces = wire.extrusion(design3d.Z3D)
+        self.assertEqual(len(faces), 2)
+        self.assertAlmostEqual(sum(face.area() for face in faces), 2.0)
+        other_wire = wires.Wire3D.from_points([design3d.Point3D(0, 0, 2), design3d.Point3D(1, 0, 2)])
+        self.assertAlmostEqual(wire.minimum_distance(other_wire), 2.0)
 
 
 if __name__ == "__main__":

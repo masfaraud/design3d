@@ -1,5 +1,7 @@
 import unittest
 
+import matplotlib.pyplot as plt
+
 import design3d
 from design3d import curves
 
@@ -83,6 +85,10 @@ class TestLine3D(unittest.TestCase):
         line3 = curves.Line3D(design3d.O3D, design3d.Point3D(2, 3, 2))
         self.assertTrue(line1.is_close(line2))
         self.assertFalse(line2.is_close(line3))
+
+    def test_plot(self):
+        self.addCleanup(plt.close, "all")
+        self.assertIsNotNone(curves.Line3D(design3d.O3D, design3d.X3D).plot())
 
 
 if __name__ == "__main__":

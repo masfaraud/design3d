@@ -539,6 +539,24 @@ class TestContour2D(unittest.TestCase):
         self.assertEqual(len(cut_by_line), 1)
         self.assertEqual(cut_by_line[0], contour)
 
+    def test_split_regularly(self):
+        square = wires.Contour2D.from_points(
+            [design3d.Point2D(0, 0), design3d.Point2D(1, 0), design3d.Point2D(1, 1), design3d.Point2D(0, 1)]
+        )
+        slices = square.split_regularly(3)
+        self.assertEqual(len(slices), 3)
+        for contour_slice in slices:
+            self.assertAlmostEqual(contour_slice.area(), 1 / 3)
+
+    def test_second_moment_area(self):
+        square = wires.Contour2D.from_points(
+            [design3d.Point2D(0, 0), design3d.Point2D(1, 0), design3d.Point2D(1, 1), design3d.Point2D(0, 1)]
+        )
+        for value, expected in zip(square.second_moment_area(design3d.Point2D(0.5, 0.5)), (1 / 12, 1 / 12, 0.0)):
+            self.assertAlmostEqual(value, expected)
+        for value, expected in zip(square.second_moment_area(design3d.O2D), (1 / 3, 1 / 3, 1 / 4)):
+            self.assertAlmostEqual(value, expected)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2,6 +2,7 @@ import math
 import os
 import unittest
 
+import matplotlib.pyplot as plt
 import numpy as np
 
 import design3d
@@ -611,6 +612,10 @@ class TestToroidalSurface3D(unittest.TestCase):
             self.assertEqual(len(inters), expected_number_sol[i])
             for inter, expected_inter_length in zip(inters, expected_sols_lengths[i]):
                 self.assertAlmostEqual(inter.length(), expected_inter_length, 6)
+
+    def test_plot(self):
+        self.addCleanup(plt.close, "all")
+        self.assertIsNotNone(surfaces.ToroidalSurface3D(design3d.OXYZ, 2, 0.5).plot())
 
 
 if __name__ == "__main__":

@@ -1,0 +1,140 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "id": "way/110587594",
+   "properties": {
+    "name": "Poste électrique du Grand Verger",
+    "operator": "Enedis",
+    "power": "substation",
+    "substation": "distribution",
+    "voltage": "63000;20000",
+    "osm_way_id": 110587594,
+    "attribution": "© OpenStreetMap contributors",
+    "license": "ODbL-1.0 (https://opendatacommons.org/licenses/odbl/1-0/)"
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       5.9087584,
+       45.5806628
+      ],
+      [
+       5.9082196,
+       45.5806176
+      ],
+      [
+       5.9083776,
+       45.5801849
+      ],
+      [
+       5.9086855,
+       45.5802015
+      ],
+      [
+       5.9087733,
+       45.5802052
+      ],
+      [
+       5.908832,
+       45.580209
+      ],
+      [
+       5.908895,
+       45.5802116
+      ],
+      [
+       5.908862,
+       45.5804156
+      ],
+      [
+       5.9087964,
+       45.5804097
+      ],
+      [
+       5.908766,
+       45.5806122
+      ],
+      [
+       5.9087584,
+       45.5806628
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Line 1",
+    "power": "line",
+    "voltage": "63000",
+    "osm_way_ids": [
+     39084825
+    ],
+    "description": "Entry into the plot, terminal tower, then the line",
+    "attribution": "© OpenStreetMap contributors",
+    "license": "ODbL-1.0 (https://opendatacommons.org/licenses/odbl/1-0/)"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      5.9082186,
+      45.5804931
+     ],
+     [
+      5.9071417,
+      45.5817066
+     ],
+     [
+      5.9066291,
+      45.5830849
+     ],
+     [
+      5.9061745,
+      45.5841596
+     ],
+     [
+      5.9044257,
+      45.5855834
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Line 2",
+    "power": "line",
+    "voltage": "63000",
+    "osm_way_ids": [
+     229597433
+    ],
+    "description": "Entry into the plot, terminal tower, then the line",
+    "attribution": "© OpenStreetMap contributors",
+    "license": "ODbL-1.0 (https://opendatacommons.org/licenses/odbl/1-0/)"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      5.9083628,
+      45.5803995
+     ],
+     [
+      5.9076834,
+      45.5803092
+     ],
+     [
+      5.9068637,
+      45.5817501
+     ]
+    ]
+   }
+  }
+ ]
+}

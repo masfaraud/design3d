@@ -67,9 +67,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   headroom of the passengers stepping in, under closed casings, the steps of the doors staying under these casings,
   the casing over the landing widened as far as the upper floor passage allows and the steps starting earlier for the
   rest
+- Substation showcase (scripts/showcases/substation): a 63/20 kV outdoor substation designed on a real plot, read
+  from an OpenStreetMap export and projected in a local metric frame. The insulation coordination gives the
+  clearances in air of IEC 61936-1 and the area of the plot where live parts may stand, and the post insulators are
+  sized for their insulation level, the pollution of the site and their cantilever load: the creepage distance is
+  measured on the profile of the porcelain body whose revolution builds it, and the number and spacing of the sheds
+  and the core diameter are found by iterations. A 63 kV line bay (disconnectors, circuit breaker, instrument
+  transformers, surge arresters, gantry, busbars) is laid out by iterations on its architecture parameters: its live
+  and earthed parts, reduced to capsules around 3D line segments, are checked for the clearances in the closed and
+  open states of the disconnectors, and each violated clearance widens the phase spacing or the bay, or raises the
+  busbars or the gantry. The tubes, the downlead and the post insulators are chosen for the current and the
+  short-circuit forces, and the bay is placed on the plot inside the area for the live parts. The overhead line
+  enters the bay from a lattice terminal tower beyond the fence: the sag of its regular spans sets the height of the
+  crossarms, EN 50341-1 the spacing of the phases in a triangle, and the shielding angle the height of the earth wire
+  peak, and the reach of the crossarms grows by iterations until the jumpers and the slack span down to the gantry
+  keep their clearances. The 36 MVA HV/MV transformer is sized from its rating: voltage per turn and core section,
+  the steps of the core placed on its circle by an optimization of their area, windings whose height gives the
+  specified short-circuit impedance, losses, radiators along the tank (with fans when they do not fit), oil volume,
+  conservator placed clear of the bushings, masses, and retention pit. The layout of the substation makes the line
+  and transformer bays agree on the busbars running through them, compares the orders of the bays along the busbars
+  by cost (firewalls between transformers closer than the fire separation of IEC 61936-1, staggered terminal towers,
+  MV cables), adds the MV building, the road for the handling of the transformers and the cable trenches, and places
+  the whole on the plot with the largest margin by a grid search, before the fence and its gate. The insulators have
+  a simplified level of detail for the view of the whole substation. The substation is designed on three real plots
+  of OpenStreetMap (a roomy one, a cramped one and an odd shaped one) with the real overhead lines arriving at them:
+  one line bay per line, the terminal towers at the places of the real ones, oriented on the bisector of their spans,
+  and the placement turns the substation so that the slack spans stay short and within the angle the gantries take.
+  The tension strings get hardware lengths and the jumpers pass outside the crossarms when the lines turn at the
+  towers, the long slack spans are tensioned to limit their sag, the layout falls back on more compact variants when
+  it does not fit, and the placement checks the sides of the works, not only their corners, against concave plots,
+  and keeps all the structures of the bays (gantries, posts, supports) inside the fence. The flexible conductors
+  (downleads, slack spans, jumpers, lines, earth wires) are sweeps of their section along B-spline curves
 
 ### Fixed
 
+- `ClosedPolygon2D.point_in_polygon` returns a point inside the polygon when its barycenter is outside or on its
+  border: it raised an `UnboundLocalError` for most polygons, as it searched for the point along segments starting
+  from the origin
+- `BSplineSurface3D.grid2d_deformed` handles grids with a different number of points along x and y, and grids whose
+  points are ordered along y first: it raised a `KeyError`, its column equations used the number of points along x
+  and the deformed grid was split along the wrong dimension
 - `BSplineFace3D.bounding_box` contains the whole face: it was computed from a 5 by 3 grid of points, which could
   miss the interior of the face, such as the top and bottom of a circle swept along a curve. It now samples the
   same grid as the triangulation, adapted to the control points of the surface
@@ -177,6 +214,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- BSplineSurface3D.from_points_interpolation and the NURBS interpolation and approximation functions are faster
+  (a 100 x 36 grid, as in a sweep along a B-spline curve: 0.17 s to 0.01 s), with the same results. The points can
+  also be given as an array
 - Matplotlib plots of `Wire2D`, `Contour2D`, `Wire3D` and `ClosedPolygon2D` (and `Triangle2D`) no longer call
   `plt.show()`, which blocked the calling script until the window was closed: they draw on the axis and return it,
   as the other `plot` methods. Call `plt.show()` in the script to display the figure

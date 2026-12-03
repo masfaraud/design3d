@@ -87,6 +87,16 @@ class TestCylinder(unittest.TestCase):
         translated_cylinder = self.cylinder1.translation(offset=design3d.X3D)
         self.assertTrue(translated_cylinder.position.is_close(design3d.Point3D(1.0, 0.0, 0.0)))
 
+    def test_bounding_box(self):
+        # cylinder1 is along x, of length 0.1 and radius 0.02, centered on the origin
+        bounding_box = self.cylinder1.bounding_box
+        self.assertAlmostEqual(bounding_box.xmin, -0.05)
+        self.assertAlmostEqual(bounding_box.xmax, 0.05)
+        self.assertAlmostEqual(bounding_box.ymin, -0.02)
+        self.assertAlmostEqual(bounding_box.ymax, 0.02)
+        self.assertAlmostEqual(bounding_box.zmin, -0.02)
+        self.assertAlmostEqual(bounding_box.zmax, 0.02)
+
 
 if __name__ == "__main__":
     unittest.main()
