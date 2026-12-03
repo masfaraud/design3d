@@ -1551,11 +1551,19 @@ class VolumeModel(DataEqualityObject):
 
         return page_name
 
-    def save_babylonjs_to_file(self, filename: str = None, use_cdn=True, debug=False, dark_mode=False):
-        """Export a html file of the model."""
-        babylon_data = self.babylon_data()
+    def save_babylonjs_to_file(
+        self, filename: str = None, use_cdn=True, debug=False, dark_mode=False, merge_meshes: bool = True
+    ):
+        """
+        Export the html page of babylonjs() to a file, without opening it in a web browser.
+
+        :param filename: The name of the HTML file. If None, a temporary file is created.
+        :param merge_meshes: Flag to merge all the faces of each shell into a single mesh, as in babylonjs().
+        :return: The path of the HTML file.
+        """
+        babylon_data = self.babylon_data(merge_meshes=merge_meshes)
         babylon_data["dark_mode"] = 1 if dark_mode else 0
-        script = self.babylonjs_script(babylon_data, use_cdn=use_cdn, debug=debug)
+        script = self.babylonjs_script(babylon_data, title=self.name, use_cdn=use_cdn, debug=debug)
         if filename is None:
             with tempfile.NamedTemporaryFile(suffix=".html", delete=False) as file:
                 file.write(bytes(script, "utf8"))

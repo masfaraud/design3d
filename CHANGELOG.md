@@ -101,6 +101,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `VolumeModel.save_babylonjs_to_file` writes the same page as `babylonjs()`: the page shows the name of the model,
+  which was missing, and the method takes the `merge_meshes` option
 - `ClosedPolygon2D.point_in_polygon` returns a point inside the polygon when its barycenter is outside or on its
   border: it raised an `UnboundLocalError` for most polygons, as it searched for the point along segments starting
   from the origin
