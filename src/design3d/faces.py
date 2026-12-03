@@ -3190,6 +3190,35 @@ class SphericalFace3D(PeriodicalFaceMixin, Face3D):
         Face3D.__init__(self, surface3d=surface3d, surface2d=surface2d, name=name)
         self._bbox = None
 
+    def get_bounding_box(self):
+        """
+        Gets the bounding box of the face: the one of its contours, extended to the extrema of the coordinates.
+
+        The extrema of a coordinate on a face can be inside the face: the outer contour of a full sphere is only its
+        seam half circle, and the farthest points from the axis of a band around the equator are not on its contours.
+        On the sphere, the extrema of the coordinate along a unit vector e are the points center +/- radius * e. They
+        are kept when they are on the face. The inner contours are also taken into account, as on a sphere they are not
+        always inside the bounding box of the outer contour.
+        """
+        surface = self.surface3d
+        theta_min = self.surface2d.bounding_rectangle().bounds()[0]
+        extrema = []
+        for axis in (design3d.X3D, design3d.Y3D, design3d.Z3D):
+            for sign in (-1.0, 1.0):
+                point3d = surface.frame.origin + sign * surface.radius * axis
+                theta, phi = surface.point3d_to_2d(point3d)
+                if math.isclose(abs(phi), 0.5 * math.pi, abs_tol=1e-9):
+                    # Pole: its theta is arbitrary, and a face containing it has it on its contours
+                    continue
+                # Parametric point in the domain of the face, using the periodicity of the sphere in theta
+                point2d = design3d.Point2D(theta_min + (theta - theta_min) % design3d.TWO_PI, phi)
+                if self.surface2d.point_belongs(point2d):
+                    extrema.append(point3d)
+        bounding_boxes = [contour.bounding_box for contour in [self.outer_contour3d] + self.inner_contours3d]
+        if extrema:
+            bounding_boxes.append(design3d.core.BoundingBox.from_points(extrema))
+        return design3d.core.BoundingBox.from_bounding_boxes(bounding_boxes)
+
     def triangulation_lines(self, angle_resolution=7):
         """
         Specifies the number of subdivision when using triangulation by lines. (Old triangulation).

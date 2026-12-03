@@ -101,6 +101,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `SphericalFace3D.bounding_box` contains the whole face, and so does the bounding box of a `Sphere`: it was the one
+  of the outer contour only, a degenerate box around the seam half circle for a full sphere (giving a near-zero mesh
+  size to spheres), and missed the equator of a band around it. It is now extended to the extrema of the coordinates
+  of the sphere lying on the face, and to the inner contours
 - `OpenShell3D.minimum_distance` returns the exact distance between shells whose closest faces are parallel planes
   facing each other, such as two blocks side by side: `PlaneFace3D.planeface_minimum_distance` only compared the
   edges of the faces, and the shell kept only the faces of one octree cell, selected by heuristic sampling, which
