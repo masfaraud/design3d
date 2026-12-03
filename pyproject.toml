@@ -11,7 +11,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "design3d"
 dynamic = ["version"]
-description = "Python 3D CAD modeler for agentic engineering: B-Rep solids built, checked and exported to STEP and STL from code, by AI agents and engineers"
+description = "Python CAD modeler to design 3D models from code: B-Rep solids built, checked and exported to STEP and STL by a program, for AI agents, classic programming and design automation"
 readme = "README.md"
 license = "LGPL-2.1-only"
 license-files = ["LICENSE"]
@@ -29,7 +29,9 @@ keywords = [
     "parametric design",
     "generative design",
     "computational design",
+    "CAD from code",
     "CAD automation",
+    "design automation",
     "engineering design",
     "AI agents",
     "agentic engineering",

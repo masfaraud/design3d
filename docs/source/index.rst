@@ -15,13 +15,19 @@ design3d documentation
 
 
 .. meta::
-   :description: design3d is a Python 3D CAD modeler for agentic engineering: B-Rep solids built, checked and
-                 exported to STEP and STL from code, by AI agents and engineers.
-   :keywords: CAD, Python, B-Rep, STEP, STL, 3D modeling, AI agents, agentic engineering, generative design
+   :description: design3d is a Python CAD modeler to design 3D models from code: B-Rep solids built, checked and
+                 exported to STEP and STL by a program, for AI agents, classic programming and design automation.
+   :keywords: CAD, Python, CAD from code, B-Rep, STEP, STL, 3D modeling, AI agents, agentic engineering,
+              CAD automation, design automation, generative design
 
-design3d is a Python 3D modeler based on Boundary Representation (B-Rep), made for agentic engineering: an AI agent
-writes the design logic in Python, runs it, checks the result by computation (distances, intersections, volumes),
-iterates, and exports a STEP file that opens in any CAD software. Engineers use it the same way, from code.
+design3d is a Python CAD modeler based on Boundary Representation (B-Rep), made to design 3D models from code: models
+are built, checked by computation (distances, intersections, volumes) and exported to STEP or STL by a program, with no
+graphical interface to drive.
+
+This is what makes it suited to agentic engineering: an AI agent writes the design logic in Python, runs it, checks the
+result, iterates, and exports a STEP file that opens in any CAD software. The same code works without an agent, in
+classic programming (scripts, notebooks, applications) and in design automation (configurators, families of parts,
+design studies run in CI pipelines).
 
 .. code-block:: bash
 
