@@ -96,9 +96,11 @@ html_theme = "sphinx_book_theme"
 # documentation.
 
 html_theme_options = {
+    # Logos of the package, copied by the theme in the _static folder of the build
     "logo": {
-        "image_light": "design3d.svg",
-        "image_dark": "design3d-dark.svg",
+        "image_light": "../../src/design3d/assets/logos/design3d-logo-horizontal-light.svg",
+        "image_dark": "../../src/design3d/assets/logos/design3d-logo-horizontal-dark.svg",
+        "alt_text": "design3d",
     },
     "github_url": "https://github.com/masfaraud/design3d",
     # "twitter_url": "https://twitter.com/numpy_team",
@@ -121,6 +123,7 @@ html_theme_options = {
 # so a file named "default.css" will overwrite the builtin "default.css".
 html_static_path = ["_static"]
 html_css_files = ["design3d.css"]
+html_favicon = "../../src/design3d/assets/logos/design3d-logo.svg"
 
 # Files copied as is at the root of the website
 html_extra_path = ["_extra"]

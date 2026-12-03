@@ -1,5 +1,8 @@
 <h1 align="center">
-  <img src="https://raw.githubusercontent.com/masfaraud/design3d/master/src/design3d/assets/logos/design3d.jpg" style="width:300px"><br/>design3d
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/masfaraud/design3d/master/src/design3d/assets/logos/design3d-logo-horizontal-dark.svg">
+    <img src="https://raw.githubusercontent.com/masfaraud/design3d/master/src/design3d/assets/logos/design3d-logo-horizontal-light.svg" alt="design3d" width="400">
+  </picture>
 </h1>
 
 <h4 align="center">

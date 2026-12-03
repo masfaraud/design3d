@@ -242,6 +242,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- New logo of design3d, in the README and the documentation, which also gets it as favicon
 - babylonjs pages: babylonjs 9.38.1 replaces the 4.1 alpha embedded in the pages generated without the CDN, and the
   CDN is pinned to the same version instead of the latest release, so that both pages behave the same and a new
   babylonjs release cannot break the pages already published. Pages generated without the CDN weigh about 9 MB
