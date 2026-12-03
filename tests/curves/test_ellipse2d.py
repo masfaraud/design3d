@@ -5,6 +5,8 @@ Unitests for wires.Ellipse2D
 import math
 import unittest
 
+import matplotlib.pyplot as plt
+
 import design3d
 from design3d import curves, edges
 
@@ -133,6 +135,10 @@ class TestEllipse2D(unittest.TestCase):
 
         point_distance = ellipse2d.point_distance(point2d)
         self.assertAlmostEqual(point_distance, 0.08415399818595351)
+
+    def test_plot(self):
+        self.addCleanup(plt.close, "all")
+        self.assertIsNotNone(curves.Ellipse2D(2, 1, design3d.OXY).plot())
 
 
 if __name__ == "__main__":

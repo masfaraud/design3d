@@ -1,6 +1,9 @@
 import os
 import unittest
 
+import matplotlib.pyplot as plt
+
+import design3d
 import design3d.step
 from design3d.utils import step_reader
 
@@ -59,6 +62,22 @@ class TestStep(unittest.TestCase):
         _ = step.to_volume_model()
         self.assertEqual(len(step.functions[327014].arg), 9)
         self.assertEqual(step.functions[327014].arg[-1], ".UNSPECIFIED.")
+
+    def test_create_graph(self):
+        step = design3d.step.Step.from_file(filepath=os.path.join(folder, "cone.step"))
+        graph = step.create_graph()
+        self.assertEqual(graph.number_of_nodes(), len(step.functions))
+        self.assertGreater(graph.number_of_edges(), 0)
+
+        self.addCleanup(plt.close, "all")
+        step.draw_graph(graph, reduced=True)
+
+    def test_to_points(self):
+        step = design3d.step.Step.from_file(filepath=os.path.join(folder, "cone.step"))
+        points = step.to_points()
+        self.assertEqual(len(points), 6)
+        for point in points:
+            self.assertIsInstance(point, design3d.Point3D)
 
 
 if __name__ == "__main__":

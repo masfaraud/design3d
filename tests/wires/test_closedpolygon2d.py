@@ -111,6 +111,38 @@ class TestClosedPolygon2D(unittest.TestCase):
         for value in test:
             self.assertTrue(value)
 
+    def test_point_in_polygon(self):
+        # Convex polygon: the barycenter is inside and is returned
+        self.assertTrue(self.polygon.point_in_polygon().is_close(design3d.Point2D(0.5, 0.5)))
+
+        # The barycenter (1, 0.5) is the reflex vertex, on the border
+        arrow = d3dw.ClosedPolygon2D(
+            [
+                design3d.Point2D(0, 0),
+                design3d.Point2D(2, 0),
+                design3d.Point2D(2, 1),
+                design3d.Point2D(1, 0.5),
+                design3d.Point2D(0, 1),
+            ]
+        )
+        self.assertTrue(arrow.point_inside(arrow.point_in_polygon()))
+
+        # C-shaped polygon far from the origin, with the barycenter in the notch
+        c_shape = d3dw.ClosedPolygon2D(
+            [
+                design3d.Point2D(10, 10),
+                design3d.Point2D(13, 10),
+                design3d.Point2D(13, 11),
+                design3d.Point2D(11, 11),
+                design3d.Point2D(11, 12),
+                design3d.Point2D(13, 12),
+                design3d.Point2D(13, 13),
+                design3d.Point2D(10, 13),
+            ]
+        )
+        self.assertFalse(c_shape.point_inside(c_shape.barycenter()))
+        self.assertTrue(c_shape.point_inside(c_shape.point_in_polygon()))
+
     def assert_valid_convex_hull(self, points, hull, expected_vertices):
         """Checks that hull is the counterclockwise convex hull of points, with the expected vertices."""
         self.assertEqual(len(hull.points), len(expected_vertices))
@@ -187,6 +219,20 @@ class TestClosedPolygon2D(unittest.TestCase):
         )
         self.assertFalse(polygon.self_intersects()[0])
         self.assertFalse(polygon.offset(-2.13).self_intersects()[0])
+
+    def test_offset(self):
+        polygon = d3dw.ClosedPolygon2D(
+            [
+                design3d.Point2D(0, 0),
+                design3d.Point2D(2, 0),
+                design3d.Point2D(2, 1),
+                design3d.Point2D(1, 0.5),
+                design3d.Point2D(0, 1),
+            ]
+        )
+        self.assertAlmostEqual(polygon.area(), 1.5)
+        self.assertGreater(polygon.offset(0.1).area(), polygon.area())
+        self.assertLess(polygon.offset(-0.1).area(), polygon.area())
 
 
 if __name__ == "__main__":

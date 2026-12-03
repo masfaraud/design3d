@@ -2,6 +2,7 @@ import math
 import os
 import unittest
 
+import matplotlib.pyplot as plt
 import numpy as np
 
 import design3d
@@ -688,6 +689,10 @@ class TestConicalSurface3D(unittest.TestCase):
         point_false = design3d.Point3D(0.0, 0.0, -0.49)
         self.assertTrue(self.conical_surface3.is_singularity_point(point_true))
         self.assertFalse(self.conical_surface3.is_singularity_point(point_false))
+
+    def test_plot(self):
+        self.addCleanup(plt.close, "all")
+        self.assertIsNotNone(surfaces.ConicalSurface3D(OXYZ, 0.5).plot())
 
 
 if __name__ == "__main__":

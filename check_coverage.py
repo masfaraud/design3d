@@ -12,12 +12,6 @@ import sys
 MIN_FILE_COVERAGE = 59.1
 MIN_PROJECT_COVERAGE = 75.6
 
-# Modules compiled by Cython, which coverage cannot trace.
-UNTRACKED_MODULES = [
-    "design3d/nurbs/fitting.py",
-    "design3d/nurbs/operations.py",
-]
-
 
 def main(report_path: str = "coverage.json") -> int:
     """Checks the coverage report against the thresholds, and returns the exit code."""
@@ -32,9 +26,6 @@ def main(report_path: str = "coverage.json") -> int:
 
     min_file_coverage = 100.0
     for file_name, data in sorted(report["files"].items()):
-        if any(file_name.endswith(module) for module in UNTRACKED_MODULES):
-            print(f"{file_name}: untracked")
-            continue
         file_coverage = data["summary"]["percent_covered"]
         min_file_coverage = min(min_file_coverage, file_coverage)
         if file_coverage < MIN_FILE_COVERAGE:

@@ -72,6 +72,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `ClosedPolygon2D.point_in_polygon` returns a point inside the polygon when its barycenter is outside or on its
+  border: it raised an `UnboundLocalError` for most polygons, as it searched for the point along segments starting
+  from the origin
+- `BSplineSurface3D.grid2d_deformed` handles grids with a different number of points along x and y, and grids whose
+  points are ordered along y first: it raised a `KeyError`, its column equations used the number of points along x
+  and the deformed grid was split along the wrong dimension
 - `BSplineFace3D.bounding_box` contains the whole face: it was computed from a 5 by 3 grid of points, which could
   miss the interior of the face, such as the top and bottom of a circle swept along a curve. It now samples the
   same grid as the triangulation, adapted to the control points of the surface
@@ -179,6 +185,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- BSplineSurface3D.from_points_interpolation and the NURBS interpolation and approximation functions are faster
+  (a 100 x 36 grid, as in a sweep along a B-spline curve: 0.17 s to 0.01 s), with the same results. The points can
+  also be given as an array
 - Matplotlib plots of `Wire2D`, `Contour2D`, `Wire3D` and `ClosedPolygon2D` (and `Triangle2D`) no longer call
   `plt.show()`, which blocked the calling script until the window was closed: they draw on the axis and return it,
   as the other `plot` methods. Call `plt.show()` in the script to display the figure
