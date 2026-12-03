@@ -3,6 +3,7 @@
 Base classes.
 """
 
+import html
 import os
 import tempfile
 import warnings
@@ -1495,10 +1496,11 @@ class VolumeModel(DataEqualityObject):
         The page shows the scene tree of the model in a side panel, to hide, show, select, focus and change the
         opacity or color of its parts. With debug, the babylonjs inspector is also opened at startup.
         """
+        # The title goes in the HTML head (title and description of the page), where it must be escaped
         if use_cdn:
-            script = design3d.templates.BABYLON_UNPACKER_CDN_HEADER.substitute(title=title)
+            script = design3d.templates.BABYLON_UNPACKER_CDN_HEADER.substitute(title=html.escape(title))
         else:
-            script = design3d.templates.BABYLON_UNPACKER_EMBEDDED_HEADER.substitute(title=title)
+            script = design3d.templates.BABYLON_UNPACKER_EMBEDDED_HEADER.substitute(title=html.escape(title))
 
         babylon_data = dict(babylon_data, debug=1 if debug else 0, title=title)
         script += design3d.templates.BABYLON_UNPACKER_BODY_TEMPLATE.substitute(babylon_data=babylon_data)

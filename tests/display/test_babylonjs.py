@@ -90,6 +90,19 @@ class TestBabylonPage(unittest.TestCase):
     def setUp(self):
         self.model = VolumeModel([p3d.Block(design3d.OXYZ, name="block")], name="model")
 
+    def test_page_description(self):
+        # Search engines and link previews show the description of the page, with its title escaped as HTML
+        data = self.model.babylon_data()
+        for use_cdn in (True, False):
+            page = VolumeModel.babylonjs_script(data, title='Bay "A" <63 kV>', use_cdn=use_cdn)
+            self.assertIn("<title>design3d: Bay &quot;A&quot; &lt;63 kV&gt;</title>", page)
+            self.assertIn(
+                '<meta name="description" content="Bay &quot;A&quot; &lt;63 kV&gt;: interactive 3D view of a model built '
+                'in Python with design3d">',
+                page,
+            )
+            self.assertIn('<meta property="og:title" content="design3d: Bay &quot;A&quot; &lt;63 kV&gt;">', page)
+
     def test_cdn_page(self):
         data = self.model.babylon_data()
         page = VolumeModel.babylonjs_script(data, title="model", use_cdn=True)
