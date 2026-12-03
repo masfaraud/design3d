@@ -20,6 +20,20 @@ class TestSphere(unittest.TestCase):
         volume = 4 / 3 * pi * self.sphere.radius**3
         self.assertEqual(self.sphere.volume(), volume)
 
+    def test_bounding_box(self):
+        # The bounding box of the sphere is the cube around it, not the one of the seam of its face.
+        sphere = Sphere(design3d.Point3D(1.0, 2.0, -3.0), 0.5)
+        bounding_box = sphere.bounding_box
+        for value, expected_value in [
+            (bounding_box.xmin, 0.5),
+            (bounding_box.xmax, 1.5),
+            (bounding_box.ymin, 1.5),
+            (bounding_box.ymax, 2.5),
+            (bounding_box.zmin, -3.5),
+            (bounding_box.zmax, -2.5),
+        ]:
+            self.assertAlmostEqual(value, expected_value, places=6)
+
     def test_skin_and_inner_points(self):
         sphere = Sphere(design3d.O3D, 1)
         skin_points = sphere.skin_points(resolution=0.3)

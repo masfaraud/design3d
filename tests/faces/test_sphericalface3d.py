@@ -2,6 +2,8 @@ import math
 import os
 import unittest
 
+import numpy as npy
+
 import design3d
 from design3d import surfaces, wires
 from design3d.base import SerializableObject
@@ -80,6 +82,61 @@ class TestSphericalFace3D(unittest.TestCase):
         face = SphericalFace3D(surface3d, surface2d)
         grid_points = face.grid_points([10, 10])
         self.assertEqual(len(grid_points), 518)
+
+    def assert_bounding_box_almost_equal(self, bounding_box, expected_bounds, delta=1e-6):
+        bounds = (
+            bounding_box.xmin,
+            bounding_box.xmax,
+            bounding_box.ymin,
+            bounding_box.ymax,
+            bounding_box.zmin,
+            bounding_box.zmax,
+        )
+        for value, expected_value in zip(bounds, expected_bounds):
+            self.assertAlmostEqual(value, expected_value, delta=delta)
+
+    def test_bounding_box_full_sphere(self):
+        # The outer contour of a full sphere is only the seam half circle: the bounding box of the face is the one of
+        # the whole sphere, not the one of its contour.
+        center = design3d.Point3D(0.1, -0.2, 0.3)
+        surface = surfaces.SphericalSurface3D(design3d.Frame3D(center, design3d.X3D, design3d.Y3D, design3d.Z3D), 0.5)
+        face = SphericalFace3D.from_surface_rectangular_cut(surface)
+        self.assert_bounding_box_almost_equal(face.bounding_box, (-0.4, 0.6, -0.7, 0.3, -0.2, 0.8))
+
+    def test_bounding_box_equator_band(self):
+        # Band around the equator: the farthest points from the axis are inside the face, not on its contours.
+        surface = surfaces.SphericalSurface3D(design3d.OXYZ, 2.0)
+        face = SphericalFace3D.from_surface_rectangular_cut(surface, 0.0, design3d.TWO_PI, -0.5, 0.3)
+        self.assert_bounding_box_almost_equal(
+            face.bounding_box, (-2.0, 2.0, -2.0, 2.0, -2.0 * math.sin(0.5), 2.0 * math.sin(0.3))
+        )
+
+    def test_bounding_box_hole_around_extremum(self):
+        # The point of maximal x is in a hole of the face: the bounding box is bounded by the inner contour.
+        surface = surfaces.SphericalSurface3D(design3d.OXYZ, 1.0)
+        outer_contour2d = wires.Contour2D.rectangle(-math.pi, math.pi, -0.5 * math.pi, 0.5 * math.pi)
+        inner_contour2d = wires.Contour2D.rectangle_from_center_and_sides(design3d.Point2D(0.0, 0.0), 0.6, 0.6, False)
+        face = SphericalFace3D(surface, surfaces.Surface2D(outer_contour2d, [inner_contour2d]))
+        self.assert_bounding_box_almost_equal(face.bounding_box, (-1.0, math.cos(0.3), -1.0, 1.0, -1.0, 1.0))
+
+    def test_bounding_box_partial_face_of_tilted_sphere(self):
+        center = design3d.Point3D(0.1, -0.2, 0.3)
+        frame = design3d.Frame3D(center, design3d.X3D, design3d.Y3D, design3d.Z3D).rotation(
+            center, design3d.Vector3D(1.0, 1.0, 0.0).unit_vector(), 0.7
+        )
+        surface = surfaces.SphericalSurface3D(frame, 0.5)
+        for theta1, theta2, phi1, phi2 in [(-1.0, 2.5, -1.2, 1.0), (0.5, 4.0, 0.2, 1.4), (2.0, 7.0, -1.5, -0.3)]:
+            face = SphericalFace3D.from_surface_rectangular_cut(surface, theta1, theta2, phi1, phi2)
+            # Reference: dense sampling of the face
+            points = npy.array(
+                [
+                    [*surface.point2d_to_3d(design3d.Point2D(theta, phi))]
+                    for theta in npy.linspace(theta1, theta2, 300)
+                    for phi in npy.linspace(phi1, phi2, 300)
+                ]
+            )
+            expected_bounds = [bound for axis in range(3) for bound in (points[:, axis].min(), points[:, axis].max())]
+            self.assert_bounding_box_almost_equal(face.bounding_box, expected_bounds, delta=1e-4)
 
 
 if __name__ == "__main__":
