@@ -225,6 +225,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Package metadata for PyPI: description, keywords and classifiers (development status Beta, intended audiences,
+  topics), the website as homepage, with the documentation and the showcases
 - BSplineSurface3D.from_points_interpolation and the NURBS interpolation and approximation functions are faster
   (a 100 x 36 grid, as in a sweep along a B-spline curve: 0.17 s to 0.01 s), with the same results. The points can
   also be given as an array
