@@ -12,6 +12,7 @@ design3d documentation
    About the Package <about_the_package>
    Roadmap <road_map_and_current_limitations>
    Tutorials <tutorials>
+   Blog <blog/index>
 
 
 .. meta::

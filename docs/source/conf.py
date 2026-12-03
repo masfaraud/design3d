@@ -51,6 +51,8 @@ extensions = [
     "nbsphinx",
     "sphinx_sitemap",
     "sphinxext.opengraph",
+    "myst_parser",
+    "ablog",
 ]
 
 # Add any paths that contain templates here, relative to this directory.
@@ -60,7 +62,7 @@ templates_path = ["_templates"]
 # You can specify multiple suffix as a list of string:
 #
 # source_suffix = ['.rst', '.md']
-source_suffix = ".rst"
+source_suffix = {".rst": "restructuredtext", ".md": "markdown"}
 
 # The master toctree document.
 master_doc = "index"
@@ -135,6 +137,24 @@ ogp_site_name = "design3d"
 ogp_image = "https://design3d.app/_images/substation1.jpg"
 ogp_image_alt = "A 63/20 kV substation designed with design3d"
 ogp_social_cards = {"enable": False}
+
+# -- Blog (ABlog) --------------------------------------------------------------
+
+# Posts are Markdown (MyST) files of blog/posts, with their date, author and tags in their front matter
+blog_path = "blog"
+blog_post_pattern = "blog/posts/*"
+blog_title = "design3d blog"
+blog_baseurl = html_baseurl
+blog_authors = {"masfaraud": ("Steven Masfaraud", "https://github.com/masfaraud")}
+blog_default_author = "masfaraud"
+blog_feed_fulltext = True
+blog_feed_archives = True
+# ISO dates, independent of the locale of the machine building the docs
+post_date_format = "%Y-%m-%d"
+post_auto_image = 1
+post_auto_excerpt = 2
+myst_enable_extensions = ["colon_fence", "deflist", "html_image"]
+myst_heading_anchors = 3
 
 # Custom sidebar templates, must be a dictionary that maps document names
 # to template names.

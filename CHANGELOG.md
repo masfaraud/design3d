@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   built and published by the CI on each push to master (`scripts/showcases/export_pages.py` exports the views)
 - Website: sitemaps of the documentation and of the 3D views, robots.txt, and Open Graph tags for link previews.
   The home page of the documentation presents the showcases
+- Blog on the website (ABlog, posts in Markdown with MyST): how the substation and high-speed train showcases were
+  designed with a coding agent, and the prompts to do it again
 - babylonjs pages have a description and Open Graph tags for search engines and link previews, the name of the
   model being escaped as HTML in the head of the page
 - Loft primitive: a solid interpolating planar sections, each given by a 2D contour and a frame

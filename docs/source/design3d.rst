@@ -1,5 +1,5 @@
 
-.. _modules:
+.. _all-modules:
 
 ALL MODULES
 ===========

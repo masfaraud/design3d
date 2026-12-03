@@ -90,6 +90,8 @@ doc = [
     "sphinx_design",
     "sphinx-sitemap",
     "sphinxext-opengraph",
+    "myst-parser",
+    "ablog",
 ]
 
 [project.urls]
