@@ -61,29 +61,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   wall panels of the zones merged by a boolean union of their side views into one continuous skin on each side, the
   belt rails carrying the upper floor fastened against its inner face. The power cars share the profile of the
   trailers, with roof fairings around the pantograph well, a three-pane windscreen in openings cut in the skin of the
-  nose (a trimmed B-spline face), a faired coupling to the end trailers, and a pantograph parametrized by its working
-  height, raised to the contact wire of the catenary on one power car. The bogies have faired wheels with the GV 1/40
-  profile on 60E1 rails, along a platform, and the gauge, curve negotiation, headrooms, axle loads and reference
-  figures are checked. In the smallest curve, the yaw of the bogies under the bodies sets how close the bodies go down
-  behind the trailer bogies and the gap between the trailers. When an axle load exceeds its limit, the script proposes
-  the carbody parts to redesign in detail to free some mass budget. A summary electrical design of the traction chain,
-  from the traction needs, gives the dimensions and masses of the motors, converters, transformer and auxiliary
-  equipment that the power cars accommodate. The air conditioning unit of each trailer is sized by the heat balance of
-  the trailer, as flat as its space allows: the platforms of the gangways go down over it, with a ramp or a few steps
-  up to the upper floor in the central corridor. The trailers have steps down from a landing at the door threshold to
-  the vestibule, at the level of the lower deck whose floor goes on under it, and an L-shaped staircase: the steps of
-  a door, then its threshold landing extended to a flight in the rise of the body over the bogie, along a side wall,
-  as close to it as the headroom under the sloping roof allows, its last steps winders turning onto the platform of
-  the gangway, with a glazed guard rail around the stairwell and a partition closing the flight from the vestibule.
-  The staircase sets the position of the doors, just beyond the foot of its flight. The staircase gives the upper
-  floor its stairwell and a casing over the landing, starting further over the flight for the headroom going down, the
-  stairwell closed by partitions up to the roof in front of it, the upper floor is notched over the doors to keep the
-  headroom of the passengers stepping in, under closed casings going on up to the partition of the upper deck, the
-  steps of the doors staying under these casings, the casing over the landing widened as far as the upper floor
-  passage allows and the steps starting earlier for the rest. Partitions with glazed sliding doors close the saloons
-  of both decks from the vestibule, the staircase and the platforms of the gangways, and bulkheads isolate the
-  technical spaces over the bogies, from the lower deck at the end of the air conditioning and from the vestibule at
-  the door end, beside the staircase
+  nose (a trimmed B-spline face), a faired coupling to the end trailers, with a gangway for the crew inside its
+  fairing at the level of the upper floor of the end trailer, closed by a door at each end, from which a service
+  staircase goes down to the central corridor of the machine room under the roof at the profile of the trainset, the
+  recess ending behind the pantograph, and a pantograph parametrized by its working height, raised to the contact wire
+  of the catenary on one power car. The bogies have faired wheels with the GV 1/40 profile on 60E1 rails, along a
+  platform, and the gauge, curve negotiation, headrooms, axle loads and reference figures are checked. In the smallest
+  curve, the yaw of the bogies under the bodies sets how close the bodies go down behind the trailer bogies and the
+  gap between the trailers. When an axle load exceeds its limit, the script proposes the carbody parts to redesign in
+  detail to free some mass budget. A summary electrical design of the traction chain, from the traction needs, gives
+  the dimensions and masses of the motors, converters, transformer and auxiliary equipment that the power cars
+  accommodate. The air conditioning unit of each trailer is sized by the heat balance of the trailer, as flat as its
+  space allows: the platforms of the gangways go down over it, with a ramp or a few steps up to the upper floor in the
+  central corridor. The trailers have steps down from a landing at the door threshold to the vestibule, at the level
+  of the lower deck whose floor goes on under it, and an L-shaped staircase: the steps of a door, then its threshold
+  landing extended to a flight in the rise of the body over the bogie, along a side wall, as close to it as the
+  headroom under the sloping roof allows, its last steps winders turning onto the platform of the gangway, with a
+  glazed guard rail around the stairwell and a partition closing the flight from the vestibule. The staircase sets the
+  position of the doors, just beyond the foot of its flight. The staircase gives the upper floor its stairwell and a
+  casing over the landing, starting further over the flight for the headroom going down, the stairwell closed by
+  partitions up to the roof in front of it, the upper floor is notched over the doors to keep the headroom of the
+  passengers stepping in, under closed casings going on up to the partition of the upper deck, the steps of the doors
+  staying under these casings, the casing over the landing widened as far as the upper floor passage allows and the
+  steps starting earlier for the rest. Partitions with glazed sliding doors close the saloons of both decks from the
+  vestibule, the staircase and the platforms of the gangways, and bulkheads isolate the technical spaces over the
+  bogies, from the lower deck at the end of the air conditioning and from the vestibule at the door end, beside the
+  staircase
+
+### Fixed
+
 - Substation showcase (scripts/showcases/substation): a 63/20 kV outdoor substation designed on a real plot, read
   from an OpenStreetMap export and projected in a local metric frame. The insulation coordination gives the
   clearances in air of IEC 61936-1 and the area of the plot where live parts may stand, and the post insulators are

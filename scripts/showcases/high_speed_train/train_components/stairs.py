@@ -26,6 +26,9 @@ The design goes in four steps:
 The staircase also checks that the flight leaves the doors free: when it does not, the architecture moves the doors
 towards the middle of the car.
 
+The module also designs the service staircase of the power cars, for the crew: from the gangway to the end trailer,
+at the level of its upper floor, down to the central corridor of the machine room, lower.
+
 Local frame: the door end of the trailer is at the front, X from the pivot of the door end towards the middle of the
 car, Y to the left, Z from the rails. For a door at the rear, the staircase is placed with a half turn.
 """
@@ -36,7 +39,7 @@ from dataclasses import dataclass
 import design3d as d3d
 
 from .architecture import DesignIssue, DetailLevel, SystemAllocation, SystemDesign
-from .base import Box, SubAssembly
+from .base import Box, SubAssembly, Tube
 from .carbody import GLASS, GLASS_ALPHA, FloorPlate, SideViewPlate, polygon, polygon_area
 
 STEEL = (0.5, 0.5, 0.52)
@@ -91,6 +94,11 @@ class StairParameters:
     guard_post_spacing: float = 1.0
     # Partition closing the inner side of the flight and the space under it from the vestibule
     partition_thickness: float = 0.03
+    # Service staircase of the power cars: width of its flight, length of its landing behind the rear wall, and
+    # thickness of the plate of the landing
+    service_width: float = 0.7
+    service_landing_length: float = 0.8
+    service_landing_thickness: float = 0.06
 
 
 @dataclass
@@ -803,4 +811,201 @@ class Staircase(SystemDesign, SubAssembly):
             )
         )
         children += self.guard_rail() + self.partition()
+        return children
+
+
+# Service staircase of the power cars
+
+
+@dataclass
+class ServiceStairLayout:
+    """
+    Space given by the architecture to the service staircase at the rear end of a power car. Local frame: origin on the
+    axis of the body at the inner face of the rear wall, X towards the front of the power car, Z from the rails.
+
+    :param floor: height of the floor of the machine room, in its central corridor.
+    :param landing_floor: height of the landing behind the rear wall, at the level of the passage of the gangway.
+    :param landing_width: width of the landing, the width of the passage of the gangway.
+    """
+
+    floor: float
+    landing_floor: float
+    landing_width: float
+
+
+class ServiceStaircase(SystemDesign, SubAssembly):
+    """
+    Service staircase at the rear end of a power car, for the crew: a landing behind the rear wall, at the level of the
+    passage of the gangway to the end trailer, then a straight flight down to the central corridor of the machine
+    room, with guard rails on both sides. The headroom over the landing needs the roof at the profile of the trainset,
+    over the recessed flat roof.
+    """
+
+    system_name = "Service staircase"
+
+    def __init__(
+        self,
+        parameters: StairParameters,
+        layout: ServiceStairLayout,
+        allocation: SystemAllocation,
+        level: DetailLevel,
+        name: str = "Service staircase",
+    ):
+        SubAssembly.__init__(self, name)
+        SystemDesign.__init__(self, allocation, level)
+        self.parameters = parameters
+        self.layout = layout
+
+    @property
+    def height(self) -> float:
+        return self.layout.landing_floor - self.layout.floor
+
+    @property
+    def number_risers(self) -> int:
+        return max(1, math.ceil(self.height / self.parameters.max_rise - 1e-9))
+
+    @property
+    def rise(self) -> float:
+        return self.height / self.number_risers
+
+    @property
+    def going(self) -> float:
+        return max(self.parameters.min_going, self.parameters.pace - 2 * self.rise)
+
+    def riser_x(self, i: int) -> float:
+        """X of the i-th riser from the floor, under the nosing of the i-th tread, the landing being the last one."""
+        return self.parameters.service_landing_length + (self.number_risers - i) * self.going
+
+    @property
+    def foot_x(self) -> float:
+        """X of the first riser, on the floor of the corridor."""
+        return self.riser_x(1)
+
+    def nosing(self, i: int) -> float:
+        return self.layout.floor + i * self.rise
+
+    @property
+    def half_width(self) -> float:
+        """Distance to the axis of the outer face of the stringers."""
+        return 0.5 * self.parameters.service_width + self.parameters.stringer_thickness
+
+    def occupied_bounds(self):
+        """The landing and the flight, and the headroom over the landing."""
+        layout = self.layout
+        half_width = max(0.5 * layout.landing_width, self.half_width)
+        return (
+            (0.0, -half_width, layout.floor),
+            (self.foot_x, half_width, layout.landing_floor + self.parameters.headroom),
+        )
+
+    def mass(self) -> float:
+        # In the fittings of the power car
+        return 0.0
+
+    def design_issues(self):
+        parameters = self.parameters
+        issues = []
+        if self.going < parameters.min_going - 1e-9:
+            issues.append(DesignIssue(self.system_name, "steps", "going", parameters.min_going, self.going))
+        pace = 2 * self.rise + self.going
+        if abs(pace - parameters.pace) > parameters.pace_tolerance + 1e-9:
+            issues.append(DesignIssue(self.system_name, "steps", "Blondel pace", parameters.pace, pace))
+        return issues
+
+    def report(self) -> list[str]:
+        parameters = self.parameters
+        return [
+            f"Landing of {parameters.service_landing_length * 1000:.0f} mm behind the rear wall, at the level of the"
+            f" gangway, then {self.number_risers} risers of {self.rise * 1000:.0f} mm, going"
+            f" {self.going * 1000:.0f} mm, Blondel {(2 * self.rise + self.going) * 1000:.0f} mm, down to the corridor"
+            f" of the machine room, {self.foot_x * 1000:.0f} mm from the rear wall, {parameters.service_width * 1000:.0f}"
+            " mm wide",
+        ]
+
+    def children(self):
+        parameters = self.parameters
+        layout = self.layout
+        if self.level == DetailLevel.FUNCTIONAL:
+            minimum, maximum = self.occupied_bounds()
+            return [(Box(minimum, maximum, color=TREAD, alpha=0.5, name="Service staircase volume"), d3d.OXYZ)]
+        landing, top = parameters.service_landing_length, layout.landing_floor
+        landing_half = 0.5 * layout.landing_width
+        plate = parameters.service_landing_thickness
+        half = 0.5 * parameters.service_width
+        thickness, riser = parameters.tread_thickness, parameters.riser_thickness
+        children = [
+            (
+                Box((0.0, -landing_half, top - plate), (landing, landing_half, top), color=TREAD, name="Landing"),
+                d3d.OXYZ,
+            )
+        ]
+        # Posts under the front corners of the landing, its rear fixed to the rear wall
+        for side in (-1, 1):
+            children.append(
+                side_box(
+                    landing - 0.06,
+                    landing,
+                    side,
+                    landing_half - 0.06,
+                    landing_half,
+                    layout.floor,
+                    top - plate,
+                    STEEL,
+                    "Landing post",
+                )
+            )
+        # Treads and risers, from the floor of the corridor up to the landing
+        for i in range(1, self.number_risers + 1):
+            x = self.riser_x(i)
+            bottom = self.nosing(i - 1)
+            riser_top = (top - plate) if i == self.number_risers else self.nosing(i) - thickness
+            children.append(
+                (Box((x - riser, -half, bottom), (x, half, riser_top), color=STEEL, name="Riser"), d3d.OXYZ)
+            )
+            if i < self.number_risers:
+                tread = Box(
+                    (self.riser_x(i + 1), -half, self.nosing(i) - thickness),
+                    (x + 0.02, half, self.nosing(i)),
+                    color=TREAD,
+                    name="Tread",
+                )
+                children.append((tread, d3d.OXYZ))
+        # Stringers on both sides, from the floor to the landing, above the line of the nosings
+        slope = self.rise / self.going
+        depth = parameters.stringer_depth * math.hypot(1.0, slope)
+        foot, first = self.foot_x, self.nosing(1)
+        low = landing + max(0.0, top - depth - layout.floor) / slope
+        stringer = SideViewPlate(
+            polygon(
+                [
+                    (landing, top),
+                    (landing + 0.05 / slope, top),
+                    (foot, first + 0.05),
+                    (foot, layout.floor),
+                    (min(low, foot - 0.05), layout.floor),
+                    (landing, max(top - depth, layout.floor + 0.05)),
+                ]
+            ),
+            [],
+            parameters.stringer_thickness,
+            color=STEEL,
+            name="Stringer",
+        )
+        stringer_y = half + 0.5 * parameters.stringer_thickness
+        for side in (-1, 1):
+            children.append((stringer, d3d.Frame3D(d3d.Point3D(0, side * stringer_y, 0), d3d.X3D, d3d.Y3D, d3d.Z3D)))
+        # Guard rails: along the sides of the landing, then along the flight, over the stringers
+        guard, diameter = parameters.guard_height, 0.04
+        rail_y = stringer_y
+        for side in (-1, 1):
+            rails = [
+                ((0.0, side * landing_half, top + guard), (landing, side * landing_half, top + guard)),
+                ((landing, side * landing_half, top + guard), (landing, side * rail_y, top + guard)),
+                ((landing, side * rail_y, top + guard), (foot, side * rail_y, first + guard)),
+                ((landing, side * landing_half, top), (landing, side * landing_half, top + guard)),
+                ((0.03, side * landing_half, top), (0.03, side * landing_half, top + guard)),
+                ((foot, side * rail_y, first + 0.05), (foot, side * rail_y, first + guard)),
+            ]
+            for point1, point2 in rails:
+                children.append((Tube(point1, point2, diameter, color=STEEL, name="Guard rail"), d3d.OXYZ))
         return children

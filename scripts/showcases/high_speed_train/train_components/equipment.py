@@ -605,7 +605,7 @@ class PlatePart(Part):
 
 @dataclass
 class GangwayParameters:
-    """Bellows between two trailers, at the upper deck level."""
+    """Bellows between two trailers, or between a power car and its end trailer, at the upper deck level."""
 
     bellows_depth: float = 0.12
     min_clear_width: float = 0.8
@@ -614,8 +614,8 @@ class GangwayParameters:
 
 class Gangway(SystemDesign, SubAssembly):
     """
-    Gangway bellows. Local frame: origin at the pivot, on the upper floor. The passage is an interface with the end
-    walls of the two trailers.
+    Gangway bellows. Local frame: origin in the middle of the gap between the cars, on the floor of the passage. The
+    passage is an interface with the end walls of the two cars.
     """
 
     def __init__(
@@ -686,8 +686,9 @@ class PowerCarCouplingParameters:
     """
     Link between a power car and its end trailer (TGV M: the greffon module): an articulated link, transmitting the
     traction and braking efforts by a drawbar, with buffers absorbing the energy of a collision (hydraulic-gas units
-    and deformation tubes, SpeedInnov patent US11167778B2). There is no passage between the power car and the
-    trailer: the gap is closed by a rubber fairing following the profile of the trainset, for the aerodynamics.
+    and deformation tubes, SpeedInnov patent US11167778B2). The gap is closed by a rubber fairing following the
+    profile of the trainset, for the aerodynamics, around the gangway of the crew between the power car and the
+    trailer.
     """
 
     drawbar_diameter: float = 0.2

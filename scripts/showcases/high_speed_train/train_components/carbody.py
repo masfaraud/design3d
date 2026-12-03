@@ -16,7 +16,7 @@ subassemblies, then machined for the windows and the doors. The parts to design 
 - the end underframes, welded structures resting on the bogies, whose swan neck goes down from the bogie support to
   the lower floor (the duplex body is a well wagon between its bogies);
 - the end walls, with the gangway opening at the upper deck level (the passengers go from car to car on the upper
-  deck), and the articulation brackets of the Jacobs bogies.
+  deck), closed by a door for the crew towards the power car, and the articulation brackets of the Jacobs bogies.
 
 Detail levels:
 
@@ -106,6 +106,36 @@ def polygon(points) -> ClosedPolygon2D:
 def rounded_rectangle(x1: float, y1: float, x2: float, y2: float, radius: float) -> ClosedRoundedLineSegments2D:
     points = [d3d.Point2D(x1, y1), d3d.Point2D(x2, y1), d3d.Point2D(x2, y2), d3d.Point2D(x1, y2)]
     return ClosedRoundedLineSegments2D(points, {i: radius for i in range(4)})
+
+
+# Radius of the corners of the openings of the gangways in the end walls
+GANGWAY_CORNER_RADIUS = 0.15
+SERVICE_DOOR_COLOR = (0.38, 0.4, 0.43)
+
+
+def gangway_door(floor: float, width: float, height: float, name: str) -> list[tuple[Part, d3d.Frame3D]]:
+    """
+    Door closing the opening of the gangway between the power car and the end trailer, for the crew only: a leaf
+    filling the opening with a clearance all around, with a window at eye level, drawn in the (Y, Z) plane and
+    extruded along X from x=0 over the thickness of the leaf.
+    """
+    clearance, thickness = 0.01, 0.04
+    half_width = 0.5 * width - clearance
+    window = rounded_rectangle(-0.18, floor + 1.05, 0.18, floor + min(1.55, height - 0.15), 0.08)
+    leaf = SectionExtrusion(
+        rounded_rectangle(
+            -half_width, floor + clearance, half_width, floor + height - clearance, GANGWAY_CORNER_RADIUS - clearance
+        ),
+        [window],
+        thickness,
+        color=SERVICE_DOOR_COLOR,
+        fill_ratio=0.25,
+        name=name,
+    )
+    pane = SectionExtrusion(window, [], 0.01, color=GLASS, name=f"{name} window")
+    pane.density = 2500.0
+    pane.alpha = GLASS_ALPHA
+    return [(leaf, d3d.OXYZ), (pane, frame(0.5 * thickness - 0.005))]
 
 
 def truss_core_cavities(y_min: float, y_max: float, z_min: float, z_max: float, cell: float, skin: float, web: float):
@@ -331,6 +361,8 @@ class TrailerLayout:
         gangways are: a ramp or steps in the central corridor go up to the upper floor, of the given length along X,
         the sides of the end zone staying at the upper floor level.
     :param platform_risers: number of risers of the steps up to the upper floor, 0 for a ramp.
+    :param power_car_gangway_height: height of the passage of the gangway to the power car, at the front of an end
+        trailer, on the upper platform over its own bogie; 0 without power car next to the front end.
     """
 
     pivot_distance: float
@@ -366,6 +398,7 @@ class TrailerLayout:
     platform_corridor_width: float
     platform_risers: int
     platform_transition_length: float
+    power_car_gangway_height: float
 
     @property
     def front_zone_end(self) -> float:
@@ -417,6 +450,19 @@ class TrailerLayout:
     def platform_floor(self) -> float:
         """Height of the platforms at the ends on Jacobs bogies, where the gangways are."""
         return self.upper_floor - self.platform_drop
+
+    def gangway_opening(self, front: bool) -> tuple[float, float] | None:
+        """
+        (floor, height) of the gangway opening in an end wall, None without gangway: on a Jacobs bogie, at the level of
+        the lowered platform; at the front of an end trailer, towards the power car, at the upper floor level.
+        """
+        if front and self.front_end == "bogie":
+            if self.power_car_gangway_height > 0:
+                return self.upper_floor, self.power_car_gangway_height
+            return None
+        if self.gangway_front if front else self.gangway_rear:
+            return self.platform_floor, self.gangway_height
+        return None
 
 
 class TrailerCarbody(SystemDesign, SubAssembly):
@@ -646,8 +692,17 @@ class TrailerCarbody(SystemDesign, SubAssembly):
         plate_x = layout.end_zone_length - self.end_plate_thickness
         parts.append((end_plate, frame(plate_x)))
         parts.append((end_plate, reversed_frame(layout.pivot_distance - plate_x)))
-        parts.append((self.end_wall("Front end wall", layout.gangway_front), frame(front_start)))
-        parts.append((self.end_wall("Rear end wall", layout.gangway_rear), reversed_frame(rear_end)))
+        front_gangway = layout.gangway_opening(True)
+        parts.append((self.end_wall("Front end wall", front_gangway), frame(front_start)))
+        if front_gangway and layout.front_end == "bogie":
+            # Door closing the passage to the power car, set in the end wall
+            door_x = front_start + 0.5 * self.end_wall_thickness - 0.02
+            floor, height = front_gangway
+            parts += [
+                (part, compose(frame(door_x), placement))
+                for part, placement in gangway_door(floor, layout.gangway_width, height, "Power car gangway door")
+            ]
+        parts.append((self.end_wall("Rear end wall", layout.gangway_opening(False)), reversed_frame(rear_end)))
         # Partitions at the ends of the passenger spaces of the duplex zone
         parts += self.saloon_partitions()
         if layout.front_end == "jacobs":
@@ -1223,14 +1278,14 @@ class TrailerCarbody(SystemDesign, SubAssembly):
             polygon(points), [], self.end_plate_thickness, color=WELDED_STEEL, name="Underframe end plate"
         )
 
-    def end_wall(self, name: str, gangway: bool) -> SectionExtrusion:
-        """End wall of the front end, with the gangway opening at the upper deck level when there is a gangway."""
+    def end_wall(self, name: str, gangway: tuple[float, float] | None) -> SectionExtrusion:
+        """End wall, with the opening of the gangway, given as its (floor, height), at the upper deck level."""
         layout = self.layout
         openings = []
         if gangway:
             half_width = 0.5 * layout.gangway_width
-            floor = layout.platform_floor
-            openings.append(rounded_rectangle(-half_width, floor, half_width, floor + layout.gangway_height, 0.15))
+            floor, height = gangway
+            openings.append(rounded_rectangle(-half_width, floor, half_width, floor + height, GANGWAY_CORNER_RADIUS))
         return SectionExtrusion(
             layout.section.contour(layout.support_height),
             openings,
@@ -1375,6 +1430,8 @@ class PowerCarLayout:
     Layout of a power car, allocated by the architecture. Lengths along X are from the tip of the nose.
 
     :param nose_length: length of the nose, lofted from the tip to the constant cross section.
+    :param recess_end: X where the recessed flat roof ends: behind it, the roof follows the profile of the trainset.
+    :param gangway: (floor, width, height) of the passage of the gangway to the end trailer, through the rear wall.
     """
 
     length: float
@@ -1389,6 +1446,8 @@ class PowerCarLayout:
     corridor_width: float
     # X range of the opening of the roof fairings around the pantograph
     pantograph_opening: tuple[float, float]
+    recess_end: float
+    gangway: tuple[float, float, float]
 
     @property
     def rear_pivot(self) -> float:
@@ -1453,20 +1512,42 @@ class PowerCarCarbody(SystemDesign, SubAssembly):
             body = SectionExtrusion(section.contour(), [], layout.length, color=ALUMINIUM, name="Body section")
             body.alpha = 0.4
             return [(body, d3d.OXYZ)]
-        # Shell of the machine room: the outline of the section around an inner contour, closed by the rear wall
+        # Shell of the machine room: the outline of the section around an inner contour, under the recessed flat roof
+        # then, behind the recess, under the profile of the trainset, closed by the rear wall
         outline = section.outline(layout.support_height)
+        recess_end = min(layout.recess_end, layout.length)
         machine_room = SectionExtrusion(
             outline,
             [self.machine_room_inner_contour()],
-            layout.length - layout.nose_length,
+            recess_end - layout.nose_length,
             color=ALUMINIUM,
             name="Machine room body",
         )
-        rear_wall = SectionExtrusion(outline, [], self.wall_thickness, color=ALUMINIUM, name="Rear wall")
+        children = [(machine_room, frame(layout.nose_length))]
+        if recess_end < layout.length:
+            profile = section.contour(layout.support_height)
+            outline = profile
+            rear_body = SectionExtrusion(
+                profile,
+                [self.machine_room_inner_contour(recessed=False)],
+                layout.length - recess_end,
+                color=ALUMINIUM,
+                name="Machine room rear body",
+            )
+            children.append((rear_body, frame(recess_end)))
+        # The rear wall, with the opening of the gangway to the end trailer, closed by a door
+        floor, width, height = layout.gangway
+        passage = rounded_rectangle(-0.5 * width, floor, 0.5 * width, floor + height, GANGWAY_CORNER_RADIUS)
+        rear_wall = SectionExtrusion(outline, [passage], self.wall_thickness, color=ALUMINIUM, name="Rear wall")
         shape = NoseShape(layout)
         windscreen = Windscreen(shape)
-        children = [
-            (machine_room, frame(layout.nose_length)),
+        # Door closing the passage, set in the rear wall
+        door_x = layout.length - 0.5 * self.wall_thickness - 0.02
+        children += [
+            (part, compose(frame(door_x), placement))
+            for part, placement in gangway_door(floor, width, height, "Gangway door")
+        ]
+        children += [
             (rear_wall, frame(layout.length - self.wall_thickness)),
             (windscreen, d3d.OXYZ),
             (self.cab_partition(shape), frame(layout.cab_length)),
@@ -1509,13 +1590,18 @@ class PowerCarCarbody(SystemDesign, SubAssembly):
         children.insert(0, (Nose(shape, openings, bogie_well), d3d.OXYZ))
         return children
 
-    def machine_room_inner_contour(self) -> ClosedRoundedLineSegments2D:
+    def machine_room_inner_contour(self, recessed: bool = True) -> ClosedRoundedLineSegments2D:
         """
         Inner contour of the shell of the machine room: the section offset inwards by the wall thickness, under the
-        recessed flat roof.
+        recessed flat roof, or under the profile of the trainset behind the recess.
         """
         section = self.layout.section
         thickness = self.wall_thickness
+        if not recessed:
+            bottom = self.layout.support_height
+            points = offset_polygon(section.points(bottom), thickness)
+            radii = {i: radius - thickness for i, radius in section.radii(bottom).items()}
+            return ClosedRoundedLineSegments2D([d3d.Point2D(*point) for point in points], radii)
         half_width = section.half_width - thickness
         top = section.recess_height - thickness
         # Inner line of the sloped roof side, at the height of the inner roof
@@ -1573,9 +1659,9 @@ class PowerCarCarbody(SystemDesign, SubAssembly):
 
     def roof_fairings(self) -> list[tuple[Part, d3d.Frame3D]]:
         """
-        Fairings closing the recessed roof with the profile of the trainset, from the nose to the rear end, except
-        over the opening of the pantograph. Their ends along the opening slope down to the flat roof, so that the
-        air flows over the pantograph well.
+        Fairings closing the recessed roof with the profile of the trainset, from the nose to the end of the recess,
+        except over the opening of the pantograph. Their ends along the opening slope down to the flat roof, so that
+        the air flows over the pantograph well.
         """
         layout = self.layout
         section = layout.section
@@ -1587,15 +1673,18 @@ class PowerCarCarbody(SystemDesign, SubAssembly):
         front = SectionExtrusion(
             polygon(fill), [], opening_start - ramp - layout.nose_length, name="Front roof fairing"
         )
-        rear = SectionExtrusion(polygon(fill), [], layout.length - opening_end - ramp, name="Rear roof fairing")
         front_ramp = RoofRamp(fill, low, ramp, name="Front roof fairing ramp")
         rear_ramp = RoofRamp(low, fill, ramp, name="Rear roof fairing ramp")
-        return [
+        fairings = [
             (front, frame(layout.nose_length)),
             (front_ramp, frame(opening_start - ramp)),
             (rear_ramp, frame(opening_end)),
-            (rear, frame(opening_end + ramp)),
         ]
+        rear_length = min(layout.recess_end, layout.length) - opening_end - ramp
+        if rear_length > 1e-6:
+            rear = SectionExtrusion(polygon(fill), [], rear_length, name="Rear roof fairing")
+            fairings.append((rear, frame(opening_end + ramp)))
+        return fairings
 
 
 class RoofRamp(Part):
