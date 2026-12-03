@@ -38,6 +38,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   angle by default, as for a molded part, or their own angles, for instance to keep the thickness of stamped walls.
   A symmetric extrusion spans half its length on each side of the sketch plane, which is the neutral plane of the
   draft
+- High-speed train showcase (scripts/showcases/high_speed_train): a double-deck trainset inspired by the TGV M,
+  designed in two steps. The architecture allocates envelopes, interfaces and mass budgets to the systems (carbodies,
+  Jacobs and motor bogies, transformer, machine room, pantograph, air conditioning, doors, gangways, battery), then
+  the systems are designed in their envelopes at nested detail levels (functional, coarse, detailed) and report their
+  issues, which the architecture resolves before designing again. The trailer carbodies are built from their
+  manufacturing parts (aluminium extrusions with truss cores, machined side walls, welded end underframes), the side
+  wall panels of the zones merged by a boolean union of their side views into one continuous skin on each side, the
+  belt rails carrying the upper floor fastened against its inner face. The power
+  cars share the profile of the trailers, with roof fairings around the pantograph well, a three-pane windscreen in
+  openings cut in the skin of the nose (a trimmed B-spline face), a faired coupling to the end trailers, and a
+  pantograph parametrized by its working height, raised to the contact wire of the catenary on one power car. The
+  bogies have faired wheels with the GV 1/40 profile on 60E1 rails, along a platform, and the gauge, curve
+  negotiation, headrooms, axle loads and reference figures are checked. In the smallest curve, the yaw of the bogies
+  under the bodies sets how close the bodies go down behind the trailer bogies and the gap between the trailers.
+  When an axle load exceeds its limit, the script proposes the carbody parts to redesign in detail to free some mass
+  budget. A summary electrical design of the traction chain, from the traction needs, gives the dimensions and masses
+  of the motors, converters, transformer and auxiliary equipment that the power cars accommodate. The air conditioning
+  unit of each trailer is sized by the heat balance of the trailer, as flat as its space allows: the platforms of the
+  gangways go down over it, with a ramp or a few steps up to the upper floor in the central corridor. The trailers
+  have steps down from a landing at the door threshold to the vestibule, and an L-shaped staircase: the steps of a
+  door, then its threshold landing extended to a flight in the rise of the body over the bogie, along a side wall, as
+  close to it as the headroom under the sloping roof allows, its last steps winders turning onto the platform of the
+  gangway, with a glazed guard rail around the stairwell and a partition closing the flight from the vestibule. The
+  staircase sets the position of the doors, just beyond the foot of its flight. The staircase gives the upper floor
+  its stairwell and a casing over the landing, starting further over the flight for the headroom going down, the
+  stairwell closed by partitions up to the roof in front of it, the upper floor is notched over the doors to keep the
+  headroom of the passengers stepping in, under closed casings, the steps of the doors staying under these casings,
+  the casing over the landing widened as far as the upper floor passage allows and the steps starting earlier for the
+  rest
 - Substation showcase (scripts/showcases/substation): a 63/20 kV outdoor substation designed on a real plot, read
   from an OpenStreetMap export and projected in a local metric frame. The insulation coordination gives the
   clearances in air of IEC 61936-1 and the area of the plot where live parts may stand, and the post insulators are

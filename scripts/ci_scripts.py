@@ -82,6 +82,7 @@ scripts = [
     "showcases/simple_shapes.py",
     "showcases/casing.py",
     "showcases/vessel.py",
+    "showcases/high_speed_train/high_speed_train.py",
     "showcases/substation/substation.py",
     # Mesh
     "mesh/read_msh_file.py",
@@ -104,7 +105,11 @@ scripts = [
 
 
 # Maximum time for a script
-CONTROLED_TIMES = {"showcases/casing.py": 15, "primitives/sweep.py": 15}
+CONTROLED_TIMES = {
+    "showcases/casing.py": 15,
+    "showcases/high_speed_train/high_speed_train.py": 90,
+    "primitives/sweep.py": 15,
+}
 
 # Executing scripts
 print("Executing scripts for CI:")
