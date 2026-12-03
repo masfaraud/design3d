@@ -239,6 +239,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- New logo of design3d, in the README and the documentation, which also gets it as favicon
 - Package metadata for PyPI: description, keywords and classifiers (development status Beta, intended audiences,
   topics), the website as homepage, with the documentation and the showcases
 - `VolumeModel.to_msh`, `VolumeModel.to_msh_stream`, `VolumeModel.to_msh_file` and `Surface2D.to_msh` mesh with
