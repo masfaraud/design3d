@@ -1432,6 +1432,10 @@ class PowerCarLayout:
     :param nose_length: length of the nose, lofted from the tip to the constant cross section.
     :param recess_end: X where the recessed flat roof ends: behind it, the roof follows the profile of the trainset.
     :param gangway: (floor, width, height) of the passage of the gangway to the end trailer, through the rear wall.
+    :param nose_cover: (length, opening angle in degrees) of the cover of the tip of the nose, split in two halves
+        hinged on the sides of the nose, hiding the coupler: closed at 0°.
+    :param coupler_passage: (half width, bottom, top) of the passage of the coupler through the front bulkhead of the
+        nose, behind the cover.
     """
 
     length: float
@@ -1448,6 +1452,8 @@ class PowerCarLayout:
     pantograph_opening: tuple[float, float]
     recess_end: float
     gangway: tuple[float, float, float]
+    nose_cover: tuple[float, float]
+    coupler_passage: tuple[float, float, float]
 
     @property
     def rear_pivot(self) -> float:
@@ -1585,9 +1591,16 @@ class PowerCarCarbody(SystemDesign, SubAssembly):
             window = CabSideWindow(shape, ratios, bottom, 0.05, side, name=f"{side_name} cab window")
             children.append((window, d3d.OXYZ))
             openings.append(window.outline3d())
-        # The skin of the nose, with the openings of the windows, open underneath over the first bogie
+        # The skin of the nose, with the openings of the windows, open underneath over the first bogie. It starts
+        # behind the cover of its tip, closed there by a bulkhead with the passage of the coupler
         bogie_well = (layout.front_pivot - self.bogie_clearance) / layout.nose_length
-        children.insert(0, (Nose(shape, openings, bogie_well), d3d.OXYZ))
+        cover_length, cover_angle = layout.nose_cover
+        cover_end = cover_length / layout.nose_length
+        half_width, bottom, top = layout.coupler_passage
+        passage = rounded_rectangle(-half_width, bottom, half_width, top, 0.05)
+        nose = Nose(shape, openings, bogie_well, start=cover_end, front_opening=passage)
+        children.insert(0, (nose, d3d.OXYZ))
+        children.append((NoseCover(shape, cover_end, cover_angle), d3d.OXYZ))
         return children
 
     def machine_room_roof_side(self) -> tuple[tuple[float, float], tuple[float, float]]:
@@ -1854,13 +1867,26 @@ class Nose(Part):
     # Points sampled along the sides and the roof of each section
     section_points = 41
 
-    def __init__(self, shape: NoseShape, openings: list = None, bottom_end: float = 1.0, name: str = "Nose"):
+    def __init__(
+        self,
+        shape: NoseShape,
+        openings: list = None,
+        bottom_end: float = 1.0,
+        start: float = 0.0,
+        front_opening: ClosedRoundedLineSegments2D = None,
+        name: str = "Nose",
+    ):
         super().__init__(name)
         self.shape = shape
         self.openings = openings or []
         # The bottom of the nose stops at the well of the first bogie, whose sides are the sides of the nose
         self.bottom_end = bottom_end
-        self.stations = sorted(set(self.stations) | {round(bottom_end, 6)})
+        # The skin can start behind the tip, when a cover closes the tip: its front face is then a bulkhead, with an
+        # opening drawn in the (Y, Z) plane
+        self.front_opening = front_opening
+        self.stations = sorted(
+            ratio for ratio in set(self.stations) | {round(bottom_end, 6), round(start, 6)} if ratio >= start - 1e-9
+        )
 
     def sides_and_roof(self, ratio: float) -> list[tuple[float, float]]:
         """Points of a section from its bottom right corner, up the right side, over the roof, down the left side."""
@@ -1901,8 +1927,79 @@ class Nose(Part):
         sides_and_roof = BSplineFace3D(surface, Surface2D(sides_and_roof.surface2d.outer_contour, holes))
         tip_points, tip_radii = self.shape.section(self.stations[0])
         tip_contour = ClosedRoundedLineSegments2D([d3d.Point2D(*point) for point in tip_points], tip_radii)
-        tip = PlaneFace3D(Plane3D(station_frame(self.shape.x(self.stations[0]))), Surface2D(tip_contour, []))
+        holes = [self.front_opening] if self.front_opening else []
+        tip = PlaneFace3D(Plane3D(station_frame(self.shape.x(self.stations[0]))), Surface2D(tip_contour, holes))
         return OpenShell3D([tip, sides_and_roof, bottom], name=self.name)
+
+
+class NoseCoverHalf(Nose):
+    """
+    Half of the cover of the tip of the nose, on one side of the vertical plane of symmetry: the skin of the nose
+    lofted through its half sections, from the tip to the end of the cover, its bottom and its half tip.
+
+    :param side: 1 for the half on the left-hand side (Y > 0), -1 on the right-hand side.
+    """
+
+    def __init__(self, shape: NoseShape, end: float, side: int, name: str = "Nose cover half"):
+        super().__init__(shape, name=name)
+        self.side = side
+        self.stations = [ratio for ratio in Nose.stations if ratio < end - 1e-6] + [end]
+
+    def half_section(self, ratio: float) -> list[tuple[float, float]]:
+        """Points of the sides and roof of a section on the side of the half, from its bottom corner to the top."""
+        points = self.sides_and_roof(ratio)
+        middle = len(points) // 2
+        return points[: middle + 1] if self.side > 0 else points[middle:][::-1]
+
+    def geometry(self):
+        upper_sections, bottom_sections = [], []
+        for ratio in self.stations:
+            x = self.shape.x(ratio)
+            half = self.half_section(ratio)
+            # The middle point is on the plane of symmetry
+            half[-1] = (0.0, half[-1][1])
+            points = [d3d.Point3D(x, y, z) for y, z in half]
+            upper_sections.append(Wire3D([BSplineCurve3D.from_points_interpolation(points, 3)]))
+            bottom_sections.append(Wire3D([LineSegment3D(d3d.Point3D(x, 0.0, half[0][1]), points[0])]))
+        sides_and_roof = loft_faces(upper_sections, self.section_points)[0]
+        bottom = loft_faces(bottom_sections)[0]
+        tip_half = self.half_section(self.stations[0])
+        tip_points = [(0.0, tip_half[0][1]), *tip_half[:-1], (0.0, tip_half[-1][1])]
+        if self.side < 0:
+            tip_points.reverse()
+        tip = PlaneFace3D(Plane3D(station_frame(self.shape.x(self.stations[0]))), Surface2D(polygon(tip_points), []))
+        return OpenShell3D([tip, sides_and_roof, bottom], name=self.name)
+
+
+class NoseCover(SubAssembly):
+    """
+    Cover of the tip of the nose, hiding the coupler: two halves, each hinged on a vertical axis at its rear outer
+    edge, swinging sideways to free the coupler.
+
+    :param end: end of the cover, relative to the nose length.
+    :param angle: opening angle of the halves, in degrees, 0 when closed.
+    """
+
+    def __init__(self, shape: NoseShape, end: float, angle: float = 0.0, name: str = "Nose cover"):
+        super().__init__(name)
+        self.shape = shape
+        self.end = end
+        self.angle = angle
+        self.halves = {
+            side: NoseCoverHalf(shape, end, side, name=f"{'Left' if side > 0 else 'Right'} nose cover")
+            for side in (1, -1)
+        }
+
+    def hinge_frame(self, side: int) -> d3d.Frame3D:
+        """Placement of a half, turned about its hinge: its front swings outwards."""
+        hinge_x, hinge_y = self.shape.x(self.end), side * self.shape.half_width(self.end)
+        angle = -side * math.radians(self.angle)
+        cos, sin = math.cos(angle), math.sin(angle)
+        origin = (hinge_x - (cos * hinge_x - sin * hinge_y), hinge_y - (sin * hinge_x + cos * hinge_y), 0.0)
+        return d3d.Frame3D(d3d.Point3D(*origin), d3d.Vector3D(cos, sin, 0), d3d.Vector3D(-sin, cos, 0), d3d.Z3D)
+
+    def children(self):
+        return [(half, self.hinge_frame(side)) for side, half in self.halves.items()]
 
 
 def resample(points: list[tuple[float, float]], start: float, end: float, number_points: int):

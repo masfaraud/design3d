@@ -16,8 +16,8 @@ platforms of the gangways, lowered over the air conditioning as far as its sizin
 turned in the smallest curve let the bodies go down closer to them. In the power car,
 the transformer needs a longer space between the bogies, which move apart, the pan head of the lowered pantograph
 is wider than the recess of the roof, which widens, the service staircase at the rear end needs the roof at the profile
-of the trainset over it, the recess ending behind the pantograph, and the gangway to the end trailer goes down inside
-the fairing of the coupling.
+of the trainset over it, the recess ending behind the pantograph, the gangway to the end trailer goes down inside
+the fairing of the coupling, and the automatic coupler at the front moves back into the cover of the nose.
 
 The traction equipment of the power cars comes from a summary electrical design (train_components/traction.py): the
 traction needs (maximum speed, residual and starting accelerations, running resistance, adhesion) give the ratings of
@@ -75,6 +75,7 @@ from train_components.architecture import (
     Interface,
     SystemAllocation,
     iterate_design,
+    placed_bounds,
 )
 from train_components.base import SubAssembly, frame, reversed_frame
 from train_components.bogie import Bogie, BogieParameters
@@ -95,6 +96,7 @@ from train_components.comfort import HvacLoad, HvacSpecification, HvacTechnology
 from train_components.equipment import (
     AccessDoor,
     BatteryParameters,
+    CouplerParameters,
     DoorParameters,
     Gangway,
     GangwayParameters,
@@ -104,6 +106,7 @@ from train_components.equipment import (
     PantographParameters,
     PowerCarCoupling,
     PowerCarCouplingParameters,
+    ScharfenbergCoupler,
     TractionBattery,
     TractionEquipment,
     TractionEquipmentParameters,
@@ -202,7 +205,9 @@ class TrailerParameters:
 @dataclass
 class PowerCarParameters:
     """
-    Power car: nose with the cab, machine room with a central corridor, transformer under the body.
+    Power car: nose with the cab, machine room with a central corridor, transformer under the body. The tip of the nose
+    is a cover split in two halves, hinged on the sides of the nose, which hides an automatic coupler of the
+    Scharfenberg type to couple two trainsets.
 
     Its cross section is the one of the trailers, for the aerodynamic continuity of the trainset, except on the roof:
     between two lateral fairings following the profile, a recessed flat roof carries the pantograph and the roof
@@ -219,6 +224,11 @@ class PowerCarParameters:
         headroom.
     :param gangway_height: height of the passage of the gangway to the end trailer, inside the fairing of the
         coupling: initial value too high for it.
+    :param nose_cover_length: length of the cover of the tip of the nose, split in two halves hinged on its sides,
+        which hides the automatic coupler.
+    :param nose_cover_opening: opening angle of the halves of the cover, in degrees: 0 in service, when closed.
+    :param coupler_setback: distance from the tip of the nose to the face plate of the coupler, initial value too
+        close to the tip for the coupler to fit in the cover.
     """
 
     length: float = 17.85
@@ -239,6 +249,9 @@ class PowerCarParameters:
     gangway_height: float = 1.78
     # Length of the rear end of the machine room given to the service staircase, behind the cabinets
     service_stair_space: float = 2.5
+    nose_cover_length: float = 1.0
+    nose_cover_opening: float = 0.0
+    coupler_setback: float = 0.1
 
 
 @dataclass
@@ -340,6 +353,7 @@ class TrainParameters:
     door: DoorParameters = field(default_factory=lambda: DoorParameters(plug_stroke=0.05))
     gangway: GangwayParameters = field(default_factory=GangwayParameters)
     coupling: PowerCarCouplingParameters = field(default_factory=PowerCarCouplingParameters)
+    front_coupler: CouplerParameters = field(default_factory=CouplerParameters)
     traction_needs: TractionNeeds = field(default_factory=TractionNeeds)
     traction_technology: TractionTechnology = field(default_factory=TractionTechnology)
     catenary: CatenaryParameters = field(default_factory=CatenaryParameters)
@@ -535,6 +549,7 @@ class Architecture:
 
     def power_car_layout(self) -> PowerCarLayout:
         power_car = self.parameters.power_car
+        coupler = self.parameters.front_coupler
         return PowerCarLayout(
             length=power_car.length,
             nose_length=power_car.nose_length,
@@ -556,6 +571,8 @@ class Architecture:
                 self.parameters.trailer.gangway_width,
                 power_car.gangway_height,
             ),
+            nose_cover=(power_car.nose_cover_length, power_car.nose_cover_opening),
+            coupler_passage=(0.2, coupler.height - 0.2, coupler.height + 0.15),
         )
 
     def interior_section(self, section: BodySection, floor: float, ceiling: float, chamfer=False) -> list:
@@ -617,6 +634,27 @@ class Architecture:
         else:
             spaces.append(("Rear upper platform", upper, duplex_end, layout.body_rear))
         return spaces
+
+    def coupler_envelope(self, layout: PowerCarLayout, setback: float) -> Envelope:
+        """
+        Envelope of the automatic coupler, inside the cover of the nose, for a face plate at a distance from the tip:
+        the box inscribed in the cross section of the nose at the front of the coupler, with a clearance, up to the
+        first bogie.
+        """
+        coupler = self.parameters.front_coupler
+        shape = NoseShape(layout)
+        front = setback - coupler.cone_length
+        ratio = max(front, 0.0) / layout.nose_length
+        _, bottom, top = shape.station(ratio)
+        half_width = shape.half_width(ratio) - coupler.clearance
+        rear = layout.front_pivot - 0.5 * (
+            self.parameters.motor_bogie.wheelbase + self.parameters.motor_bogie.wheel_diameter
+        )
+        return Envelope(
+            "Inside the nose cover",
+            (coupler.clearance, -half_width, bottom + coupler.clearance),
+            (rear - 0.2, half_width, top - coupler.clearance),
+        )
 
     def allocate(self) -> Allocation:
         parameters = self.parameters
@@ -827,6 +865,11 @@ class Architecture:
             ),
             placement=reversed_frame(rear_wall),
         )
+        # Automatic coupler at the front, hidden by the cover of the nose
+        systems["Front coupler"] = SystemAllocation(
+            self.coupler_envelope(power_car_layout, power_car.coupler_setback),
+            placement=frame(power_car.coupler_setback, 0, parameters.front_coupler.height),
+        )
         # The lowered pantograph stays under the profile of the trainset, on the recessed flat roof, between the
         # lateral fairings (and in the gauge)
         roof, profile_top = power_car.flat_roof_height, power_car_section.roof_height
@@ -912,6 +955,8 @@ class Architecture:
           the same for the gangway between the power car and the end trailer, inside the fairing of the coupling;
         - the service staircase of the power car lacks headroom under the recessed flat roof: the recess ends behind
           the opening of the pantograph, the roof following the profile of the trainset over the staircase;
+        - the coupler does not fit in the cover of the nose: it moves back, to the next centimetre where the nose is
+          wide and high enough for it;
         - the lowered pantograph hits the lateral fairings of the power car roof: the recess widens, as long as the
           fairings keep a width on the body sides;
         - the staircase sets the position of the doors, just beyond the foot of its flight: the doors move there, and
@@ -1022,6 +1067,20 @@ class Architecture:
             if recess_end < current:
                 changes.append(f"power car roof recess end {current * 1000:.0f} -> {recess_end * 1000:.0f} mm")
                 power_car.roof_recess_end = recess_end
+
+        if by_system.get("Front coupler"):
+            layout = self.power_car_layout()
+            minimum, maximum = parameters.front_coupler.occupied_bounds()
+            setback = power_car.coupler_setback
+            while setback < power_car.nose_cover_length:
+                setback = round_up(setback + 0.01, 0.01)
+                placed = placed_bounds(minimum, maximum, frame(setback, 0, parameters.front_coupler.height))
+                if not self.coupler_envelope(layout, setback).overflows(*placed):
+                    break
+            changes.append(
+                f"power car coupler setback {power_car.coupler_setback * 1000:.0f} -> {setback * 1000:.0f} mm"
+            )
+            power_car.coupler_setback = setback
 
         door_issues = [issue for issue in by_system.get("Staircase", []) if issue.quantity == "door start"]
         if door_issues:
@@ -1279,6 +1338,7 @@ def design_systems(allocation: Allocation, parameters: TrainParameters) -> dict:
             levels.equipment,
         ),
         "Pantograph": Pantograph(parameters.pantograph, systems["Pantograph"], levels.equipment),
+        "Front coupler": ScharfenbergCoupler(parameters.front_coupler, systems["Front coupler"], levels.equipment),
     }
     # Service staircase of the power car, from the landing of the gangway to the end trailer down to the corridor
     floor, width, _ = power_car_layout.gangway
@@ -1441,6 +1501,7 @@ class PowerCar(SubAssembly):
                     "Power car coupling",
                     "Power car gangway",
                     "Service staircase",
+                    "Front coupler",
                 )
             ],
             (self.pantograph, designs["Pantograph"].allocation.placement),
@@ -1589,7 +1650,13 @@ class Trainset(SubAssembly):
             + 2 * designs["Motor bogie"].mass()
             + sum(
                 designs[name].mass()
-                for name in ("Main transformer", "Traction equipment", "Pantograph", "Power car gangway")
+                for name in (
+                    "Main transformer",
+                    "Traction equipment",
+                    "Pantograph",
+                    "Power car gangway",
+                    "Front coupler",
+                )
             )
             + self.parameters.masses.power_car_fittings
         )
