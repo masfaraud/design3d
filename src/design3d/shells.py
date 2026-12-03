@@ -686,6 +686,27 @@ class Shell3D(design3d.core.CompositePrimitive3D):
         faces2 = list(shell_decomposition2.values())[index2]
         return faces1, faces2
 
+    def _faces_bounding_boxes_distances(self, other_shell):
+        """
+        Computes the distances between the bounding boxes of the faces of self and those of another shell.
+
+        :param other_shell: other shell.
+        :return: an array of shape (len(self.faces), len(other_shell.faces)), 0 for intersecting bounding boxes.
+        """
+
+        def bounds(faces):
+            bounding_boxes = [face.bounding_box for face in faces]
+            mins = np.array([(bbox.xmin, bbox.ymin, bbox.zmin) for bbox in bounding_boxes])
+            maxs = np.array([(bbox.xmax, bbox.ymax, bbox.zmax) for bbox in bounding_boxes])
+            return mins, maxs
+
+        mins1, maxs1 = bounds(self.faces)
+        mins2, maxs2 = bounds(other_shell.faces)
+        gaps = np.maximum(
+            0.0, np.maximum(mins2[np.newaxis, :, :] - maxs1[:, np.newaxis, :], mins1[:, np.newaxis, :] - maxs2)
+        )
+        return np.linalg.norm(gaps, axis=2)
+
     @single_threaded_blas()
     def minimum_distance(self, other_shell, return_points=False):
         """
@@ -695,11 +716,17 @@ class Shell3D(design3d.core.CompositePrimitive3D):
         :param return_points: weather to return the minimum distance corresponding points.
         :return: minimum distance, and if condition is True, the corresponding points.
         """
-        faces1, faces2 = self.get_minimum_distance_nearby_faces(other_shell)
+        # The distance between the bounding boxes of two faces is a lower bound of the distance between the faces:
+        # face pairs are visited by increasing bounding box distance, and the search stops when this lower bound
+        # cannot improve the best distance found.
+        bbox_distances = self._faces_bounding_boxes_distances(other_shell)
         minimum_distance = math.inf
         best_distance_points = None
-        for face1, face2 in product(faces1, faces2):
-            distance, point1, point2 = face1.face_minimum_distance(face2, True)
+        for index in np.argsort(bbox_distances, axis=None):
+            index1, index2 = np.unravel_index(index, bbox_distances.shape)
+            if bbox_distances[index1, index2] >= minimum_distance:
+                break
+            distance, point1, point2 = self.faces[index1].face_minimum_distance(other_shell.faces[index2], True)
             if distance < minimum_distance:
                 minimum_distance = distance
                 best_distance_points = [point1, point2]

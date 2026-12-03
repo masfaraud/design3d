@@ -480,6 +480,17 @@ class TestClosedShell3D(unittest.TestCase):
         min_distance, point1, point2 = closed_shell.minimum_distance(fm_shell, True)
         self.assertEqual(min_distance, 0.0)
 
+    def test_minimum_distance_parallel_faces(self):
+        # The closest faces are parallel: the distance is the gap between them, not a corner-to-corner distance.
+        block1 = box(0.0, 0.0, 0.0, 0.5, 0.5, 0.5)
+        block2 = box(0.6, 0.0, 0.0, 0.2, 0.2, 0.2)
+        for shell1, shell2 in [(block1, block2), (block2, block1)]:
+            min_distance, point1, point2 = shell1.minimum_distance(shell2, return_points=True)
+            self.assertAlmostEqual(min_distance, 0.25)
+            self.assertAlmostEqual(point1.point_distance(point2), 0.25)
+            self.assertTrue(any(face.point_belongs(point1) for face in shell1.faces))
+            self.assertTrue(any(face.point_belongs(point2) for face in shell2.faces))
+
     def test_volume(self):
         closed_shell = SerializableObject.from_json(os.path.join(folder, "test_shell_volume.json"))
         closed_shell2 = closed_shell.rotation(design3d.O3D - 0.95 * design3d.X3D, design3d.Z3D, numpy.pi / 2)

@@ -1846,6 +1846,16 @@ class PlaneFace3D(Face3D):
                         point1, point2 = dist[1], dist[2]
                 elif dist < min_distance:
                     min_distance = dist
+        # The minimum distance can also be reached between a vertex of one face and the inside of the other one,
+        # for instance between parallel faces facing each other: project the vertices of each face on the other one.
+        for face, other_face, is_self in ((self, other_plane_face, True), (other_plane_face, self, False)):
+            for contour in [face.outer_contour3d] + face.inner_contours3d:
+                for primitive in contour.primitives:
+                    projection = other_face.surface3d.point_projection(primitive.start)
+                    dist = primitive.start.point_distance(projection)
+                    if dist < min_distance and other_face.point_belongs(projection):
+                        min_distance = dist
+                        point1, point2 = (primitive.start, projection) if is_self else (projection, primitive.start)
         if return_points:
             return min_distance, point1, point2
         return min_distance
