@@ -418,12 +418,16 @@ function design3dViewer(ctx) {
    pivotMarker.setEnabled(false);
 
    // Orthonormal frame of the camera for the angles alpha and beta: the derivatives of its direction from the
-   // target with respect to alpha and beta, and this direction, as computed by the babylonjs ArcRotateCamera
+   // target with respect to alpha and beta, and this direction, as computed by the babylonjs ArcRotateCamera.
+   // The rotation from the Y axis to the up vector is computed here as the camera does, rather than read from a
+   // private field of the camera whose name changes between babylonjs versions.
+   var yToUpMatrix = new BABYLON.Matrix();
    function orbitFrame(alpha, beta) {
       var ca = Math.cos(alpha), sa = Math.sin(alpha), cb = Math.cos(beta), sb = Math.sin(beta);
+      BABYLON.Matrix.RotationAlignToRef(BABYLON.Vector3.UpReadOnly, camera.upVector, yToUpMatrix);
       return [new BABYLON.Vector3(-sa, 0, ca), new BABYLON.Vector3(ca * cb, -sb, sa * cb),
               new BABYLON.Vector3(ca * sb, cb, sa * sb)].map(function (v) {
-         return BABYLON.Vector3.TransformNormal(v, camera._YToUpMatrix);
+         return BABYLON.Vector3.TransformNormal(v, yToUpMatrix);
       });
    }
 

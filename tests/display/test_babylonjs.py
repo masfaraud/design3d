@@ -144,6 +144,13 @@ class TestBabylonPage(unittest.TestCase):
         self.assertIn("camera.onAfterCheckInputsObservable.add", page)
         self.assertIn('CreateSphere("d3dPivot"', page)
 
+    def test_orbit_frame_without_private_camera_fields(self):
+        page = VolumeModel.babylonjs_script(self.model.babylon_data(), title="model", use_cdn=True)
+        # Private fields of the camera change between babylonjs versions: _YToUpMatrix became _yToUpMatrix, which
+        # broke the orbit around the pivot on the pages loading the latest babylonjs from the CDN
+        self.assertNotIn("camera._", page)
+        self.assertIn("BABYLON.Matrix.RotationAlignToRef(BABYLON.Vector3.UpReadOnly, camera.upVector", page)
+
     def test_debug_page(self):
         page = VolumeModel.babylonjs_script(self.model.babylon_data(), title="model", debug=True)
         self.assertIn("'debug': 1", page)

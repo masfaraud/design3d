@@ -115,6 +115,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- babylonjs viewer: orbiting around the point under the cursor no longer throws an error on pages that load the
+  latest babylonjs from the CDN, such as the showcases of the website: the viewer read a private field of the camera
+  (`_YToUpMatrix`), renamed `_yToUpMatrix` in babylonjs 9
 - `VolumeModel.save_babylonjs_to_file` writes the same page as `babylonjs()`: the page shows the name of the model,
   which was missing, and the method takes the `merge_meshes` option
 - `SphericalFace3D.bounding_box` contains the whole face, and so does the bounding box of a `Sphere`: it was the one
