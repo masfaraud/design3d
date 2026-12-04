@@ -18,7 +18,16 @@ from design3d.primitives3d import ExtrudedProfile
 
 from .architecture import DesignIssue, DetailLevel, SystemAllocation, SystemDesign
 from .base import Box, Part, SubAssembly, Tube, frame
-from .carbody import GLASS, GLASS_ALPHA, SIDE_VIEW_FRAME, offset_polygon, rounded_rectangle
+from .carbody import (
+    GLASS,
+    GLASS_ALPHA,
+    SIDE_VIEW_FRAME,
+    SectionExtrusion,
+    offset_polygon,
+    polygon,
+    rectangle_points,
+    rounded_rectangle,
+)
 
 CASING = (0.55, 0.58, 0.6)
 DARK = (0.2, 0.2, 0.22)
@@ -169,10 +178,25 @@ class MainTransformer(SizedSystem):
 
 @dataclass
 class TractionEquipmentParameters:
-    """Cabinets of the machine room, along both sides of the central corridor: their height and the gap between them."""
+    """
+    Cabinets of the machine room, along both sides of the central corridor: their height, the gap between them, and
+    their clearance under the sloping sides of the roof, along which their upper outer edge is chamfered.
 
-    cabinet_height: float = 1.75
-    cabinet_gap: float = 0.15
+    The cooling units and the blowers of the motors take the outside air in through grilles on the body sides, facing
+    them, sized for the given air velocity across their area, low enough for the louvres to separate rain and snow. The
+    grilles have the same height, centered on the band of the vertical body side above the floor: the height needed
+    by the grille that spans its cabinet with the given margin at its ends, the others being shorter.
+
+    :param grille_air_velocity: air velocity across the area of a grille, in m/s.
+    :param grille_margin: margin between a grille and the ends of its cabinet, and between the grille and the floor or
+        the top of the vertical body side.
+    """
+
+    cabinet_height: float = 2.25
+    cabinet_gap: float = 0.1
+    roof_clearance: float = 0.05
+    grille_air_velocity: float = 2.5
+    grille_margin: float = 0.1
 
 
 class TractionEquipment(SystemDesign, SubAssembly):
@@ -182,6 +206,9 @@ class TractionEquipment(SystemDesign, SubAssembly):
 
     :param rows: (name, length) of the cabinets on the left-hand side, then on the right-hand side.
     :param cabinets_mass: total mass of the cabinets, in kg.
+    :param airflows: outside airflow taken in by a cabinet, in m³/s, by name of the cabinets cooled by the outside air.
+    :param roof_side: (y, z) points of the inner line of a sloping side of the roof, from the top of the vertical body
+        side to the inner face of the roof, z above the floor of the machine room.
     """
 
     def __init__(
@@ -191,6 +218,8 @@ class TractionEquipment(SystemDesign, SubAssembly):
         cabinets_mass: float,
         cabinet_width: float,
         corridor_width: float,
+        airflows: dict[str, float],
+        roof_side: tuple[tuple[float, float], tuple[float, float]],
         allocation: SystemAllocation,
         level: DetailLevel,
         name: str = "Traction equipment",
@@ -203,6 +232,8 @@ class TractionEquipment(SystemDesign, SubAssembly):
         self.cabinets_mass = cabinets_mass
         self.cabinet_width = cabinet_width
         self.corridor_width = corridor_width
+        self.airflows = airflows
+        self.roof_side = roof_side
 
     def rows(self) -> list[list[tuple[str, float]]]:
         return self.cabinet_rows
@@ -220,6 +251,83 @@ class TractionEquipment(SystemDesign, SubAssembly):
                 x += length + self.parameters.cabinet_gap
         return cabinets
 
+    @property
+    def side_height(self) -> float:
+        """Height of the vertical body side above the floor, where the grilles are."""
+        return self.roof_side[0][1]
+
+    def chamfer_height(self, y: float) -> float:
+        """Height above the floor of the chamfer of the cabinets at a distance y from the axis: under the roof side."""
+        (y1, z1), (y2, z2) = self.roof_side
+        slope = (z2 - z1) / (y2 - y1)
+        return z1 + (y - y1) * slope - self.parameters.roof_clearance * math.sqrt(1 + slope**2)
+
+    def cabinet_section(self) -> list[tuple[float, float]]:
+        """(y, z) points of the cross section of a cabinet on the left-hand side, its upper outer edge chamfered."""
+        height = self.parameters.cabinet_height
+        y_inner = 0.5 * self.corridor_width
+        y_outer = y_inner + self.cabinet_width
+        z_outer = self.chamfer_height(y_outer)
+        if z_outer >= height:
+            return rectangle_points(y_inner, y_outer, 0.0, height)
+        (y1, z1), (y2, z2) = self.roof_side
+        # Where the chamfer meets the top of the cabinet
+        y_top = y_outer + (height - z_outer) * (y2 - y1) / (z2 - z1)
+        return [(y_inner, 0.0), (y_outer, 0.0), (y_outer, z_outer), (y_top, height), (y_inner, height)]
+
+    def grille_area(self, name: str) -> float:
+        """Area of the grille of a cabinet cooled by the outside air, in m²."""
+        return self.airflows[name] / self.parameters.grille_air_velocity
+
+    @property
+    def grille_height(self) -> float:
+        """
+        Height of the grilles, the same for all of them so that their edges are aligned: the height of the grille
+        that needs the most, spanning its cabinet.
+        """
+        margin = self.parameters.grille_margin
+        lengths = {name: length for name, _, _, length in self.cabinets()}
+        return max(self.grille_area(name) / (lengths[name] - 2 * margin) for name in self.airflows)
+
+    def grille(self, name: str) -> tuple[float, float, float]:
+        """
+        (length, height, z of the center above the floor) of the grille of a cabinet cooled by the outside air: at
+        the height of the grilles, its length gives the area required by the airflow.
+        """
+        height = self.grille_height
+        return self.grille_area(name) / height, height, 0.5 * self.side_height
+
+    def design_issues(self):
+        issues = []
+        available = self.side_height - 2 * self.parameters.grille_margin
+        if self.grille_height > available + 1e-9:
+            issues.append(
+                DesignIssue(self.system_name, "body side", "height of the grilles", self.grille_height, available)
+            )
+        # The chamfer must leave the top of the cabinets on the side of the corridor
+        corridor_height = self.chamfer_height(0.5 * self.corridor_width)
+        if self.parameters.cabinet_height > corridor_height + 1e-9:
+            issues.append(
+                DesignIssue(self.system_name, "roof", "cabinet height", self.parameters.cabinet_height, corridor_height)
+            )
+        return issues
+
+    def report(self) -> list[str]:
+        parameters = self.parameters
+        rows = ", ".join(f"{self.row_length(row):.2f}" for row in self.rows())
+        lines = [
+            f"Cabinets {parameters.cabinet_height * 1000:.0f} mm high, chamfered under the roof sides, rows of {rows} m"
+            f" in a machine room of {self.allocation.envelope.sizes[0]:.2f} m"
+        ]
+        for name, airflow in self.airflows.items():
+            length, height, z = self.grille(name)
+            lines.append(
+                f"{name}: airflow {airflow:.2f} m³/s, grille of {self.grille_area(name):.2f} m² at"
+                f" {parameters.grille_air_velocity:.1f} m/s: {length * 1000:.0f} × {height * 1000:.0f} mm on the body"
+                f" side, from {(z - 0.5 * height) * 1000:.0f} to {(z + 0.5 * height) * 1000:.0f} mm above the floor"
+            )
+        return lines
+
     def occupied_bounds(self):
         length = max(self.row_length(row) for row in self.rows())
         half_width = 0.5 * self.corridor_width + self.cabinet_width
@@ -233,14 +341,12 @@ class TractionEquipment(SystemDesign, SubAssembly):
             minimum, maximum = self.occupied_bounds()
             return [(Box(minimum, maximum, color=CABINET_COLOR, alpha=0.5, name="Cabinets volume"), d3d.OXYZ)]
         children = []
-        y_inner = 0.5 * self.corridor_width
+        section = self.cabinet_section()
+        sections = {1: polygon(section), -1: polygon([(-y, z) for y, z in reversed(section)])}
         for name, side, x, length in self.cabinets():
-            y1, y2 = side * y_inner, side * (y_inner + self.cabinet_width)
             color = MOTOR_CABINET if name == "Traction converter" else CABINET_COLOR
-            box = Box(
-                (x, min(y1, y2), 0.0), (x + length, max(y1, y2), self.parameters.cabinet_height), color=color, name=name
-            )
-            children.append((box, d3d.OXYZ))
+            cabinet = SectionExtrusion(sections[side], [], length, color=color, name=name)
+            children.append((cabinet, frame(x)))
         return children
 
 
@@ -605,7 +711,7 @@ class PlatePart(Part):
 
 @dataclass
 class GangwayParameters:
-    """Bellows between two trailers, at the upper deck level."""
+    """Bellows between two trailers, or between a power car and its end trailer, at the upper deck level."""
 
     bellows_depth: float = 0.12
     min_clear_width: float = 0.8
@@ -614,8 +720,8 @@ class GangwayParameters:
 
 class Gangway(SystemDesign, SubAssembly):
     """
-    Gangway bellows. Local frame: origin at the pivot, on the upper floor. The passage is an interface with the end
-    walls of the two trailers.
+    Gangway bellows. Local frame: origin in the middle of the gap between the cars, on the floor of the passage. The
+    passage is an interface with the end walls of the two cars.
     """
 
     def __init__(
@@ -686,8 +792,9 @@ class PowerCarCouplingParameters:
     """
     Link between a power car and its end trailer (TGV M: the greffon module): an articulated link, transmitting the
     traction and braking efforts by a drawbar, with buffers absorbing the energy of a collision (hydraulic-gas units
-    and deformation tubes, SpeedInnov patent US11167778B2). There is no passage between the power car and the
-    trailer: the gap is closed by a rubber fairing following the profile of the trainset, for the aerodynamics.
+    and deformation tubes, SpeedInnov patent US11167778B2). The gap is closed by a rubber fairing following the
+    profile of the trainset, for the aerodynamics, around the gangway of the crew between the power car and the
+    trailer.
     """
 
     drawbar_diameter: float = 0.2
@@ -761,3 +868,130 @@ class PowerCarCoupling(SystemDesign, SubAssembly):
         for side in (-1, 1):
             children.append((buffer, frame(0, side * 0.5 * parameters.buffer_spacing, self.height)))
         return children
+
+
+COUPLER_STEEL = (0.32, 0.34, 0.37)
+COUPLER_FACE = (0.85, 0.65, 0.1)
+
+
+@dataclass
+class CouplerParameters:
+    """
+    Automatic coupler of the Scharfenberg type at the front of the power cars, to couple two trainsets: the coupling
+    head (a face plate with the cone and the funnel), the electrical coupling head under it, the drawbar and the
+    draft gear with its pivot bearing, fixed to the front of the underframe. Orders of magnitude, not the figures of
+    a given supplier.
+
+    :param height: height of the axis of the coupler above the rails.
+    :param length: from the face plate to the pivot bearing.
+    :param clearance: clearance kept between the coupler and the skin of the nose.
+    """
+
+    height: float = 1.0
+    head_width: float = 0.36
+    head_height: float = 0.36
+    head_length: float = 0.3
+    cone_length: float = 0.12
+    electrical_width: float = 0.44
+    electrical_height: float = 0.16
+    electrical_length: float = 0.35
+    drawbar_diameter: float = 0.14
+    bearing_size: tuple[float, float, float] = (0.3, 0.46, 0.42)
+    length: float = 1.6
+    mass: float = 480.0
+    clearance: float = 0.04
+
+    def occupied_bounds(self) -> tuple[tuple, tuple]:
+        """Bounds of the coupler in its local frame: origin at the center of the face plate, X towards the rear."""
+        half_width = 0.5 * max(self.head_width, self.electrical_width, self.bearing_size[1])
+        bottom = -0.5 * self.head_height - self.electrical_height - 0.02
+        top = max(0.5 * self.head_height, 0.5 * self.bearing_size[2])
+        return (-self.cone_length, -half_width, bottom), (self.length, half_width, top)
+
+
+class ScharfenbergCoupler(SystemDesign, SubAssembly):
+    """
+    Automatic coupler at the front of a power car, hidden by the cover of the nose. Local frame: origin at the center
+    of the face plate, X towards the rear of the power car, Z up.
+    """
+
+    def __init__(
+        self,
+        parameters: CouplerParameters,
+        allocation: SystemAllocation,
+        level: DetailLevel,
+        name: str = "Front coupler",
+    ):
+        SubAssembly.__init__(self, name)
+        SystemDesign.__init__(self, allocation, level)
+        self.system_name = name
+        self.parameters = parameters
+
+    def occupied_bounds(self):
+        return self.parameters.occupied_bounds()
+
+    def mass(self):
+        return self.parameters.mass
+
+    def children(self):
+        if self.level == DetailLevel.FUNCTIONAL:
+            minimum, maximum = self.occupied_bounds()
+            return [(Box(minimum, maximum, color=COUPLER_STEEL, alpha=0.5, name="Coupler volume"), d3d.OXYZ)]
+        p = self.parameters
+        half_head = 0.5 * p.head_height
+        head = Box(
+            (0.0, -0.5 * p.head_width, -half_head),
+            (p.head_length, 0.5 * p.head_width, half_head),
+            color=COUPLER_STEEL,
+            name="Coupling head",
+        )
+        # Face plate, painted, with the cone on one side and the funnel on the other
+        face = Box(
+            (0.0, -0.5 * p.head_width, -half_head),
+            (0.03, 0.5 * p.head_width, half_head),
+            color=COUPLER_FACE,
+            name="Face plate",
+        )
+        offset = 0.25 * p.head_width
+        cone = Tube((-p.cone_length, offset, 0.0), (0.0, offset, 0.0), 0.11, color=COUPLER_STEEL, name="Cone")
+        funnel = Tube((-0.005, -offset, 0.0), (0.0, -offset, 0.0), 0.13, color=DARK, name="Funnel")
+        electrical_top = -half_head - 0.02
+        electrical = Box(
+            (0.0, -0.5 * p.electrical_width, electrical_top - p.electrical_height),
+            (p.electrical_length, 0.5 * p.electrical_width, electrical_top),
+            color=CASING,
+            name="Electrical coupling head",
+        )
+        contacts = Box(
+            (-0.01, -0.4 * p.electrical_width, electrical_top - 0.8 * p.electrical_height),
+            (0.0, 0.4 * p.electrical_width, electrical_top - 0.2 * p.electrical_height),
+            color=COPPER,
+            name="Electrical contacts",
+        )
+        bearing_length, bearing_width, bearing_height = p.bearing_size
+        drawbar = Tube(
+            (p.head_length, 0.0, 0.0),
+            (p.length - bearing_length, 0.0, 0.0),
+            p.drawbar_diameter,
+            color=COUPLER_STEEL,
+            name="Drawbar",
+        )
+        bearing = Box(
+            (p.length - bearing_length, -0.5 * bearing_width, -0.5 * bearing_height),
+            (p.length, 0.5 * bearing_width, 0.5 * bearing_height),
+            color=DARK,
+            name="Pivot bearing",
+        )
+        # Air pipes of the main reservoir and of the brake, along the drawbar
+        pipes = [
+            Tube(
+                (0.05, side * 0.12, -0.12),
+                (p.length - bearing_length, side * 0.12, -0.12),
+                0.035,
+                color=DARK,
+                name="Air pipe",
+            )
+            for side in (-1, 1)
+        ]
+        parts = [head, face, cone, funnel, electrical, contacts, drawbar, bearing, *pipes]
+        return [(part, d3d.OXYZ) for part in parts]

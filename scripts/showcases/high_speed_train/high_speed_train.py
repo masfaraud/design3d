@@ -14,20 +14,29 @@ The initial values of some architecture parameters are deliberately tight, to sh
 bogies need a higher carbody support, which leaves less space over the bogies for the air conditioning units, so the
 platforms of the gangways, lowered over the air conditioning as far as its sizing allows, go up again; the bogies
 turned in the smallest curve let the bodies go down closer to them. In the power car,
-the transformer needs a longer space between the bogies, which move apart, and the pan head of the lowered pantograph
-is wider than the recess of the roof, which widens.
+the transformer needs a longer space between the bogies, which move apart, the pan head of the lowered pantograph
+is wider than the recess of the roof, which widens, the service staircase at the rear end needs the roof at the profile
+of the trainset over it, the recess ending behind the pantograph, the gangway to the end trailer goes down inside
+the fairing of the coupling, and the automatic coupler at the front moves back into the cover of the nose.
 
 The traction equipment of the power cars comes from a summary electrical design (train_components/traction.py): the
 traction needs (maximum speed, residual and starting accelerations, running resistance, adhesion) give the ratings of
-the motors, converters, transformer and auxiliary converter, and technology ratios give their dimensions and masses.
-The power cars are designed to accommodate them: the transformer sized this way is the one asking for a longer space
-between the bogies.
+the motors, converters, transformer and auxiliary converter, and of the line filter under the 1.5 kV DC catenary, and
+technology ratios give their dimensions and masses. Their losses give the airflows of the cooling units and of the
+blowers of the motors, and the grilles taking this air in on the body sides. The high and low voltage cabinets, the
+compressor, the brake panel, the signalling cabinet and the low voltage battery complete the machine room, whose
+cabinets go up to the roof. The power cars are designed to accommodate them: the transformer sized this way is the one
+asking for a longer space between the bogies, and the cabinets fill the machine room up to the service staircase.
 
 At the door end of each trailer, an L-shaped staircase (train_components/stairs.py) goes from the steps of a door, by
 its threshold landing, to a flight housed in the rise of the body over the bogie: the steps of the doors are designed
 first, then the steps of the flight, its structure on them, and it gives the upper floor the stairwell to leave and
-the casing over the landing. The vestibule, a step under the door threshold, is under the upper floor, which goes on
-from the end of the car to the upper deck. The staircase sets the position of the doors.
+the casing over the landing. The vestibule, at the level of the lower deck whose floor goes on under it, is under the
+upper floor, which goes on from the end of the car to the upper deck. The staircase sets the position of the doors.
+
+At the rear end of each power car, a gangway inside the fairing of the coupling goes to the end trailer, at the level
+of its upper floor over its own bogie, for the crew: from a landing behind the rear wall, a service staircase goes down
+to the central corridor of the machine room, lower.
 
 The air conditioning of each trailer, at its end without door, is sized by the heat balance of the trailer
 (train_components/comfort.py), which gives the volume of the unit to house: as flat as possible over the length of
@@ -66,6 +75,7 @@ from train_components.architecture import (
     Interface,
     SystemAllocation,
     iterate_design,
+    placed_bounds,
 )
 from train_components.base import SubAssembly, frame, reversed_frame
 from train_components.bogie import Bogie, BogieParameters
@@ -86,6 +96,7 @@ from train_components.comfort import HvacLoad, HvacSpecification, HvacTechnology
 from train_components.equipment import (
     AccessDoor,
     BatteryParameters,
+    CouplerParameters,
     DoorParameters,
     Gangway,
     GangwayParameters,
@@ -95,13 +106,14 @@ from train_components.equipment import (
     PantographParameters,
     PowerCarCoupling,
     PowerCarCouplingParameters,
+    ScharfenbergCoupler,
     TractionBattery,
     TractionEquipment,
     TractionEquipmentParameters,
     TransformerParameters,
 )
 from train_components.gauge import LoadingGauge
-from train_components.stairs import Staircase, StairLayout, StairParameters
+from train_components.stairs import ServiceStaircase, ServiceStairLayout, Staircase, StairLayout, StairParameters
 from train_components.track import Catenary, CatenaryParameters, Platform, Rail, rail_axis_position
 from train_components.traction import Equipment, TractionChain, TractionChainDesign, TractionNeeds, TractionTechnology
 
@@ -161,8 +173,6 @@ class TrailerParameters:
     vestibule_length: float = 2.1
     # Door threshold, above the 550 mm platforms of the French high-speed lines
     door_threshold: float = 0.617
-    # Floor of the vestibule, a step under the door threshold, under the upper floor
-    vestibule_floor: float = 0.38
     # Length of the greffon technical space given to the traction battery, the air conditioning behind it
     battery_space: float = 2.1
     door_width: float = 1.1
@@ -195,14 +205,30 @@ class TrailerParameters:
 @dataclass
 class PowerCarParameters:
     """
-    Power car: nose with the cab, machine room with a central corridor, transformer under the body.
+    Power car: nose with the cab, machine room with a central corridor, transformer under the body. The tip of the nose
+    is a cover split in two halves, hinged on the sides of the nose, which hides an automatic coupler of the
+    Scharfenberg type to couple two trainsets.
 
     Its cross section is the one of the trailers, for the aerodynamic continuity of the trainset, except on the roof:
     between two lateral fairings following the profile, a recessed flat roof carries the pantograph and the roof
     equipment, which stay under the profile.
 
+    At the rear end, a gangway goes to the end trailer, at the level of its upper floor, for the crew, closed by a door
+    in the rear wall of the power car and another one in the front end wall of the end trailer: a service staircase
+    goes down from it to the central corridor of the machine room.
+
     :param pivot_distance: distance between the bogie pivots, initial value deliberately too short for the
         transformer between the bogies.
+    :param roof_recess_end: X where the recessed flat roof ends, the roof following the profile of the trainset
+        behind it; None for a recess up to the rear end, the initial value: the service staircase needs more
+        headroom.
+    :param gangway_height: height of the passage of the gangway to the end trailer, inside the fairing of the
+        coupling: initial value too high for it.
+    :param nose_cover_length: length of the cover of the tip of the nose, split in two halves hinged on its sides,
+        which hides the automatic coupler.
+    :param nose_cover_opening: opening angle of the halves of the cover, in degrees: 0 in service, when closed.
+    :param coupler_setback: distance from the tip of the nose to the face plate of the coupler, initial value too
+        close to the tip for the coupler to fit in the cover.
     """
 
     length: float = 17.85
@@ -219,6 +245,13 @@ class PowerCarParameters:
     pantograph_position: float = 12.0
     # Length of the opening of the roof fairings around the pantograph, which is its envelope along X
     pantograph_opening_length: float = 3.0
+    roof_recess_end: float = None
+    gangway_height: float = 1.78
+    # Length of the rear end of the machine room given to the service staircase, behind the cabinets
+    service_stair_space: float = 2.5
+    nose_cover_length: float = 1.0
+    nose_cover_opening: float = 0.0
+    coupler_setback: float = 0.1
 
 
 @dataclass
@@ -267,8 +300,9 @@ class MassParameters:
     passenger_mass: float = 80.0
     # Interior fittings, toilets, electrical equipment of a trailer
     trailer_fittings: float = 10000.0
-    # Cab, auxiliary equipment and fittings of a power car
-    power_car_fittings: float = 6000.0
+    # Cab fittings (desk, seats), cabling, piping, sanding and fire protection of a power car, its equipment being
+    # sized by the traction chain
+    power_car_fittings: float = 3000.0
     trailer_carbody_budget: float = 11000.0
     end_trailer_carbody_budget: float = 12500.0
     power_car_carbody_budget: float = 21000.0
@@ -319,6 +353,7 @@ class TrainParameters:
     door: DoorParameters = field(default_factory=lambda: DoorParameters(plug_stroke=0.05))
     gangway: GangwayParameters = field(default_factory=GangwayParameters)
     coupling: PowerCarCouplingParameters = field(default_factory=PowerCarCouplingParameters)
+    front_coupler: CouplerParameters = field(default_factory=CouplerParameters)
     traction_needs: TractionNeeds = field(default_factory=TractionNeeds)
     traction_technology: TractionTechnology = field(default_factory=TractionTechnology)
     catenary: CatenaryParameters = field(default_factory=CatenaryParameters)
@@ -474,7 +509,6 @@ class Architecture:
             lower_floor=trailer.lower_floor,
             upper_floor=trailer.upper_floor,
             upper_floor_depth=trailer.upper_floor_depth,
-            vestibule_floor=trailer.vestibule_floor,
             door_threshold=trailer.door_threshold,
             sill_top=trailer.sill_top,
             door_width=trailer.door_width,
@@ -494,6 +528,7 @@ class Architecture:
             platform_drop=trailer.platform_drop,
             platform_corridor_width=trailer.platform_corridor_width,
             **self.platform_transition(),
+            power_car_gangway_height=parameters.power_car.gangway_height if end else 0.0,
         )
 
     def platform_transition(self) -> dict:
@@ -514,6 +549,7 @@ class Architecture:
 
     def power_car_layout(self) -> PowerCarLayout:
         power_car = self.parameters.power_car
+        coupler = self.parameters.front_coupler
         return PowerCarLayout(
             length=power_car.length,
             nose_length=power_car.nose_length,
@@ -529,6 +565,14 @@ class Architecture:
                 power_car.pantograph_position - 0.5 * power_car.pantograph_opening_length,
                 power_car.pantograph_position + 0.5 * power_car.pantograph_opening_length,
             ),
+            recess_end=power_car.length if power_car.roof_recess_end is None else power_car.roof_recess_end,
+            gangway=(
+                self.parameters.trailer.upper_floor,
+                self.parameters.trailer.gangway_width,
+                power_car.gangway_height,
+            ),
+            nose_cover=(power_car.nose_cover_length, power_car.nose_cover_opening),
+            coupler_passage=(0.2, coupler.height - 0.2, coupler.height + 0.15),
         )
 
     def interior_section(self, section: BodySection, floor: float, ceiling: float, chamfer=False) -> list:
@@ -578,7 +622,7 @@ class Architecture:
             ("Upper deck", upper, duplex_start, duplex_end),
             (
                 "Vestibule",
-                self.interior_section(section, layout.vestibule_floor, layout.lower_deck_ceiling),
+                self.interior_section(section, layout.vestibule_floor, layout.lower_deck_ceiling, chamfer=True),
                 vestibule_start,
                 vestibule_end,
             ),
@@ -590,6 +634,27 @@ class Architecture:
         else:
             spaces.append(("Rear upper platform", upper, duplex_end, layout.body_rear))
         return spaces
+
+    def coupler_envelope(self, layout: PowerCarLayout, setback: float) -> Envelope:
+        """
+        Envelope of the automatic coupler, inside the cover of the nose, for a face plate at a distance from the tip:
+        the box inscribed in the cross section of the nose at the front of the coupler, with a clearance, up to the
+        first bogie.
+        """
+        coupler = self.parameters.front_coupler
+        shape = NoseShape(layout)
+        front = setback - coupler.cone_length
+        ratio = max(front, 0.0) / layout.nose_length
+        _, bottom, top = shape.station(ratio)
+        half_width = shape.half_width(ratio) - coupler.clearance
+        rear = layout.front_pivot - 0.5 * (
+            self.parameters.motor_bogie.wheelbase + self.parameters.motor_bogie.wheel_diameter
+        )
+        return Envelope(
+            "Inside the nose cover",
+            (coupler.clearance, -half_width, bottom + coupler.clearance),
+            (rear - 0.2, half_width, top - coupler.clearance),
+        )
 
     def allocate(self) -> Allocation:
         parameters = self.parameters
@@ -704,7 +769,7 @@ class Architecture:
         systems["Staircase"] = SystemAllocation(
             Envelope(
                 "Door end",
-                (intermediate.body_front, -stair_half_width, trailer.vestibule_floor - 0.01),
+                (intermediate.body_front, -stair_half_width, trailer.lower_floor - 0.01),
                 (intermediate.duplex_zone[0], stair_half_width, trailer.upper_floor + 0.01),
             ),
         )
@@ -772,17 +837,38 @@ class Architecture:
             placement=frame(0.5 * (start + stop), 0, under_frame - parameters.transformer.height),
         )
         floor = power_car_layout.floor_height
-        # The electrical equipment starts behind the cab partition
+        # The electrical equipment starts behind the cab partition, and leaves the rear end to the service staircase
         machine_room_start = power_car.cab_length + power_car.cab_partition_thickness + 0.1
         power_car_section = power_car_layout.section
         machine_room_half_width = power_car_section.half_width - trailer.wall_depth
+        rear_wall = power_car.length - PowerCarCarbody.wall_thickness
+        service_start = rear_wall - power_car.service_stair_space
         systems["Traction equipment"] = SystemAllocation(
             Envelope(
                 "Machine room",
                 (machine_room_start, -machine_room_half_width, floor),
-                (power_car.length - 0.3, machine_room_half_width, power_car_section.side_top),
+                (service_start, machine_room_half_width, power_car.flat_roof_height - PowerCarCarbody.wall_thickness),
             ),
             placement=frame(machine_room_start, 0, floor),
+        )
+        # Service staircase at the rear end, from the gangway to the end trailer down to the corridor of the machine
+        # room: under the recessed flat roof, or under the profile of the trainset behind the recess
+        recessed = power_car_layout.recess_end > service_start
+        roof_inner = (power_car.flat_roof_height if recessed else power_car_section.roof_height) - (
+            PowerCarCarbody.wall_thickness
+        )
+        systems["Service staircase"] = SystemAllocation(
+            Envelope(
+                "Rear end of the machine room",
+                (service_start, -machine_room_half_width, floor),
+                (rear_wall, machine_room_half_width, roof_inner),
+            ),
+            placement=reversed_frame(rear_wall),
+        )
+        # Automatic coupler at the front, hidden by the cover of the nose
+        systems["Front coupler"] = SystemAllocation(
+            self.coupler_envelope(power_car_layout, power_car.coupler_setback),
+            placement=frame(power_car.coupler_setback, 0, parameters.front_coupler.height),
         )
         # The lowered pantograph stays under the profile of the trainset, on the recessed flat roof, between the
         # lateral fairings (and in the gauge)
@@ -826,6 +912,25 @@ class Architecture:
             {"Coupling": coupling},
             placement=frame(power_car.length),
         )
+        # Gangway of the crew to the end trailer, inside the fairing of the coupling, at the level of the upper floor
+        # of the trailer, over its own bogie
+        gangway_floor = trailer.upper_floor
+        fairing = parameters.coupling.fairing_inset + parameters.coupling.fairing_depth
+        passage = Interface(
+            "Gangway passage",
+            ("Power car", "End trailer"),
+            (power_car.length + 0.5 * gap, 0, gangway_floor),
+            {"width": trailer.gangway_width, "height": power_car.gangway_height, "length": gap},
+        )
+        systems["Power car gangway"] = SystemAllocation(
+            Envelope(
+                "Inside the coupling fairing",
+                (power_car.length, -0.8, gangway_floor - 0.05),
+                (power_car.length + gap, 0.8, power_car_section.roof_height - fairing),
+            ),
+            {"Gangway passage": passage},
+            placement=frame(power_car.length + 0.5 * gap, 0, gangway_floor),
+        )
 
         spaces = {
             "intermediate trailer": self.passenger_spaces(intermediate),
@@ -847,6 +952,11 @@ class Architecture:
         - the transformer is too long for the space between the bogies of the power car: the bogies move apart, if
           the rear overhang still holds the bogie;
         - the gangway is too high for the space under the roof: its passage is lowered, down to its minimum height;
+          the same for the gangway between the power car and the end trailer, inside the fairing of the coupling;
+        - the service staircase of the power car lacks headroom under the recessed flat roof: the recess ends behind
+          the opening of the pantograph, the roof following the profile of the trainset over the staircase;
+        - the coupler does not fit in the cover of the nose: it moves back, to the next centimetre where the nose is
+          wide and high enough for it;
         - the lowered pantograph hits the lateral fairings of the power car roof: the recess widens, as long as the
           fairings keep a width on the body sides;
         - the staircase sets the position of the doors, just beyond the foot of its flight: the doors move there, and
@@ -936,6 +1046,41 @@ class Architecture:
             if height >= parameters.package.min_gangway_height:
                 changes.append(f"gangway passage height {trailer.gangway_height * 1000:.0f} -> {height * 1000:.0f} mm")
                 trailer.gangway_height = height
+        power_car_gangway_issues = [
+            issue for issue in by_system.get("Power car gangway", []) if issue.quantity == "zmax"
+        ]
+        if power_car_gangway_issues:
+            height = power_car.gangway_height - round_up(
+                max(issue.required - issue.allocated for issue in power_car_gangway_issues)
+            )
+            if height >= parameters.package.min_gangway_height:
+                changes.append(
+                    f"power car gangway passage height {power_car.gangway_height * 1000:.0f} -> {height * 1000:.0f} mm"
+                )
+                power_car.gangway_height = height
+        service_issues = [issue for issue in by_system.get("Service staircase", []) if issue.quantity == "zmax"]
+        if service_issues:
+            recess_end = (
+                power_car.pantograph_position + 0.5 * power_car.pantograph_opening_length + PowerCarCarbody.ramp_length
+            )
+            current = power_car.length if power_car.roof_recess_end is None else power_car.roof_recess_end
+            if recess_end < current:
+                changes.append(f"power car roof recess end {current * 1000:.0f} -> {recess_end * 1000:.0f} mm")
+                power_car.roof_recess_end = recess_end
+
+        if by_system.get("Front coupler"):
+            layout = self.power_car_layout()
+            minimum, maximum = parameters.front_coupler.occupied_bounds()
+            setback = power_car.coupler_setback
+            while setback < power_car.nose_cover_length:
+                setback = round_up(setback + 0.01, 0.01)
+                placed = placed_bounds(minimum, maximum, frame(setback, 0, parameters.front_coupler.height))
+                if not self.coupler_envelope(layout, setback).overflows(*placed):
+                    break
+            changes.append(
+                f"power car coupler setback {power_car.coupler_setback * 1000:.0f} -> {setback * 1000:.0f} mm"
+            )
+            power_car.coupler_setback = setback
 
         door_issues = [issue for issue in by_system.get("Staircase", []) if issue.quantity == "door start"]
         if door_issues:
@@ -1079,11 +1224,11 @@ def roof_inner_profile(section: BodySection, trailer: TrailerParameters) -> list
 
 def cabinet_rows(cabinets: list[Equipment]) -> list[list[tuple[str, float]]]:
     """
-    Arrangement of the cabinets along both sides of the corridor of the machine room: a traction converter and a
-    cooling unit on each side, then the other cabinets on the shorter side.
+    Arrangement of the cabinets along both sides of the corridor of the machine room: a traction converter, a cooling
+    unit and a motor blower on each side, then the other cabinets on the shorter side.
     """
     rows = [[], []]
-    paired = [cabinet for cabinet in cabinets if cabinet.name in ("Traction converter", "Cooling unit")]
+    paired = [cabinet for cabinet in cabinets if cabinet.name in ("Traction converter", "Cooling unit", "Motor blower")]
     others = [cabinet for cabinet in cabinets if cabinet not in paired]
     for i, cabinet in enumerate(paired):
         rows[i % 2].append((cabinet.name, cabinet.length))
@@ -1127,6 +1272,9 @@ def design_systems(allocation: Allocation, parameters: TrainParameters) -> dict:
         specific_mass=1000 * technology.transformer_specific_mass,
     )
     cabinets = chain.equipment("machine room")
+    power_car_carbody = PowerCarCarbody(
+        power_car_layout, gauge, reductions["power car"], systems["Power car carbody"], levels.power_car_carbody
+    )
 
     designs = {
         "Traction chain": TractionChainDesign(chain),
@@ -1146,9 +1294,7 @@ def design_systems(allocation: Allocation, parameters: TrainParameters) -> dict:
             levels.trailer_carbody,
             name="End trailer carbody",
         ),
-        "Power car carbody": PowerCarCarbody(
-            power_car_layout, gauge, reductions["power car"], systems["Power car carbody"], levels.power_car_carbody
-        ),
+        "Power car carbody": power_car_carbody,
         "Trailer bogie": Bogie(
             parameters.trailer_bogie, systems["Trailer bogie"], levels.bogies, "Carbody support", name="Trailer bogie"
         ),
@@ -1170,6 +1316,9 @@ def design_systems(allocation: Allocation, parameters: TrainParameters) -> dict:
             parameters.door, systems["End trailer door"], levels.equipment, name="End trailer door"
         ),
         "Gangway": Gangway(parameters.gangway, systems["Gangway"], levels.equipment),
+        "Power car gangway": Gangway(
+            parameters.gangway, systems["Power car gangway"], levels.equipment, name="Power car gangway"
+        ),
         "Power car coupling": PowerCarCoupling(
             parameters.coupling,
             allocation.intermediate_trailer.section,
@@ -1183,11 +1332,22 @@ def design_systems(allocation: Allocation, parameters: TrainParameters) -> dict:
             sum(cabinet.mass for cabinet in cabinets),
             cabinet_width,
             power_car_layout.corridor_width,
+            {cabinet.name: cabinet.airflow for cabinet in cabinets if cabinet.airflow > 0},
+            tuple((y, z - power_car_layout.floor_height) for y, z in power_car_carbody.machine_room_roof_side()),
             systems["Traction equipment"],
             levels.equipment,
         ),
         "Pantograph": Pantograph(parameters.pantograph, systems["Pantograph"], levels.equipment),
+        "Front coupler": ScharfenbergCoupler(parameters.front_coupler, systems["Front coupler"], levels.equipment),
     }
+    # Service staircase of the power car, from the landing of the gangway to the end trailer down to the corridor
+    floor, width, _ = power_car_layout.gangway
+    designs["Service staircase"] = ServiceStaircase(
+        parameters.stairs,
+        ServiceStairLayout(floor=power_car_layout.floor_height, landing_floor=floor, landing_width=width),
+        systems["Service staircase"],
+        levels.equipment,
+    )
     # Staircase at the door end of the trailers, designed on the end underframe of the intermediate trailer (the same
     # at the door end of the end trailers): it gives the stairwell to the upper floor of both carbodies
     intermediate = allocation.intermediate_trailer
@@ -1204,7 +1364,6 @@ def design_systems(allocation: Allocation, parameters: TrainParameters) -> dict:
         end_wall=local["end wall"],
         vestibule_end=local["vestibule end"],
         underframe_top=intermediate_carbody.underframe_top_line(),
-        lower_floor=intermediate.lower_floor,
         door_threshold=intermediate.door_threshold,
         door_range=(local["door start"], local["door end"]),
         side_half_width=section.half_width - parameters.trailer.wall_depth,
@@ -1219,6 +1378,7 @@ def design_systems(allocation: Allocation, parameters: TrainParameters) -> dict:
         designs[name].stairwell = staircase.stairwell()
         designs[name].landing_casing = staircase.landing_casing()
         designs[name].stair_exit = staircase.exit_strip()
+        designs[name].stair_partition_face = staircase.partition_face()
 
     # Air conditioning of each kind of trailer, sized by its heat balance on its carbody, at its end without door
     for name, carbody_name in (
@@ -1296,16 +1456,18 @@ class Trailer(SubAssembly):
         # the body side, standing out of it by 4 mm
         half_width = layout.section.half_width - 0.002
         hvac_length, _, hvac_height = hvac.sizes
-        hvac_grille = VentilationGrille(min(1.2, hvac_length - 0.2), hvac_height - 0.25, name="HVAC grille")
+        hvac_grille_height = hvac_height - 0.25
+        hvac_grille = VentilationGrille(min(1.2, hvac_length - 0.2), hvac_grille_height, name="HVAC grille")
         hvac_x, _, hvac_z = hvac_placement.origin
-        grilles = [(hvac_grille, hvac_x, hvac_z + 0.5 * hvac_height)]
+        grille_z = hvac_z + 0.5 * hvac_height
+        grilles = [(hvac_grille, hvac_x, grille_z)]
         if self.end:
             battery = self.designs["Traction battery"]
             children.append((self.designs["Trailer bogie"], d3d.OXYZ))
             children.append((battery, battery.allocation.placement))
-            battery_grille = VentilationGrille(battery.sizes[0] - 0.2, battery.sizes[2] - 0.15, name="Battery grille")
-            battery_x, _, battery_z = battery.allocation.placement.origin
-            grilles.append((battery_grille, battery_x, battery_z + 0.5 * battery.sizes[2]))
+            # The grille of the battery is aligned with the grille of the air conditioning: same bottom and top edges
+            battery_grille = VentilationGrille(battery.sizes[0] - 0.2, hvac_grille_height, name="Battery grille")
+            grilles.append((battery_grille, battery.allocation.placement.origin.x, grille_z))
         for grille, x, z in grilles:
             children.extend((grille, frame(x, side * half_width, z)) for side in (-1, 1))
         if SHOW_ARCHITECTURE_VOLUMES:
@@ -1315,7 +1477,8 @@ class Trailer(SubAssembly):
 
 class PowerCar(SubAssembly):
     """
-    Power car: carbody, motor bogies, transformer, machine room cabinets, coupling and pantograph, lowered or raised.
+    Power car: carbody, motor bogies, transformer, machine room cabinets, coupling and pantograph, lowered or raised,
+    gangway to the end trailer and service staircase.
     """
 
     def __init__(self, layout: PowerCarLayout, designs: dict, pantograph_raised: bool, name: str = "Power car"):
@@ -1332,22 +1495,32 @@ class PowerCar(SubAssembly):
             (designs["Motor bogie"], frame(self.layout.rear_pivot)),
             *[
                 (designs[name], designs[name].allocation.placement)
-                for name in ("Main transformer", "Traction equipment", "Power car coupling")
+                for name in (
+                    "Main transformer",
+                    "Traction equipment",
+                    "Power car coupling",
+                    "Power car gangway",
+                    "Service staircase",
+                    "Front coupler",
+                )
             ],
             (self.pantograph, designs["Pantograph"].allocation.placement),
         ]
-        # Ventilation grilles on the body sides, facing the cooling units of the machine room
+        # Ventilation grilles on the body sides, facing the cooling units and the motor blowers of the machine room,
+        # sized by their airflow
         equipment = designs["Traction equipment"]
         machine_room = equipment.allocation.placement.origin
-        cabinet_height = equipment.parameters.cabinet_height
         half_width = self.layout.section.half_width - 0.002
+        grilles = {}
+        for name in equipment.airflows:
+            length, height, z = equipment.grille(name)
+            grilles[name] = (VentilationGrille(length, height, name=f"{name} grille"), z)
         for name, side, x, length in equipment.cabinets():
-            if name == "Cooling unit":
-                grille = VentilationGrille(length - 0.2, 0.6 * cabinet_height, name="Cooling grille")
-                position = frame(
-                    machine_room.x + x + 0.5 * length, side * half_width, machine_room.z + 0.55 * cabinet_height
+            if name in grilles:
+                grille, z = grilles[name]
+                children.append(
+                    (grille, frame(machine_room.x + x + 0.5 * length, side * half_width, machine_room.z + z))
                 )
-                children.append((grille, position))
         return children
 
 
@@ -1475,7 +1648,16 @@ class Trainset(SubAssembly):
         return (
             designs["Power car carbody"].mass()
             + 2 * designs["Motor bogie"].mass()
-            + sum(designs[name].mass() for name in ("Main transformer", "Traction equipment", "Pantograph"))
+            + sum(
+                designs[name].mass()
+                for name in (
+                    "Main transformer",
+                    "Traction equipment",
+                    "Pantograph",
+                    "Power car gangway",
+                    "Front coupler",
+                )
+            )
             + self.parameters.masses.power_car_fittings
         )
 
@@ -1653,6 +1835,12 @@ for check in trainset.reference_checks(ReferenceTrain()):
     print(f"  {check}")
 print("Staircase:")
 for line in designs["Staircase"].report():
+    print(f"  {line}")
+print("Machine room of the power cars:")
+for line in designs["Traction equipment"].report():
+    print(f"  {line}")
+print("Service staircase of the power cars:")
+for line in designs["Service staircase"].report():
     print(f"  {line}")
 print("Air conditioning of an intermediate trailer:")
 for line in designs["HVAC unit"].load.report():
