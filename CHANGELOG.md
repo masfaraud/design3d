@@ -310,7 +310,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `design3d.core.determinant`, `Surface2D.split_at_centers` and `Point3D.babylon_script`, which were unused
 - `RoundedLineSegments2D.get_offset_normal_vectors` and `RoundedLineSegments2D.get_offset_new_points`, helpers of
   `offset_lines` replaced by a simpler computation
-- The tutorial notebook for Google Colab, that installed volmdlr
+- `Stl._dessia_methods`, a leftover of the Dessia platform, and the tutorial notebook for Google Colab
 
 ### Build
 
