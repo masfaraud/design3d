@@ -550,7 +550,7 @@ class Line2D(Line):
             vector_i, vector_a, vector_b, vector_c, vector_d
         )
 
-        if new_c[1] == 0 and new_d[1] == 0:
+        if math.isclose(new_c[1], 0.0, abs_tol=1e-9) and math.isclose(new_d[1], 0.0, abs_tol=1e-9):
             # Segments are on the same line: no solution
             return None, None
 
@@ -567,8 +567,8 @@ class Line2D(Line):
         #   => 2 SOLUTIONS
         # =============================================================================
 
-        line_ab = Line2D(design3d.Point2D(new_a), design3d.Point2D(new_b))
-        line_cd = Line2D(design3d.Point2D(new_c), design3d.Point2D(new_d))
+        line_ab = Line2D(new_a, new_b)
+        line_cd = Line2D(new_c, new_d)
         return self._get_concurrent_segments_tangent_circles(
             vector_i, vector_c, vector_d, design3d.Point2D.line_intersection(line_ab, line_cd), new_basis
         )
@@ -610,8 +610,7 @@ class Line2D(Line):
 
     @staticmethod
     def _change_reference_frame(vector_i, vector_a, vector_b, vector_c, vector_d):
-        new_u = design3d.Vector2D(vector_b - vector_a)
-        new_u = new_u.unit_vector()
+        new_u = (vector_b - vector_a).unit_vector()
         new_v = new_u.unit_normal_vector()
         new_basis = design3d.Frame2D(vector_i, new_u, new_v)
 
@@ -629,11 +628,11 @@ class Line2D(Line):
         """
 
         def vectors_from_line_and_point(line1, line2, point_):
-            vector_i = design3d.Vector2D(point_.x, point_.y)
-            vector_a = design3d.Vector2D(line1.point1.x, line1.point1.y)
-            vector_b = design3d.Vector2D(line1.point2.x, line1.point2.y)
-            vector_c = design3d.Vector2D(line2.point1.x, line2.point1.y)
-            vector_d = design3d.Vector2D(line2.point2.x, line2.point2.y)
+            vector_i = design3d.Point2D(point_.x, point_.y)
+            vector_a = design3d.Point2D(line1.point1.x, line1.point1.y)
+            vector_b = design3d.Point2D(line1.point2.x, line1.point2.y)
+            vector_c = design3d.Point2D(line2.point1.x, line2.point1.y)
+            vector_d = design3d.Point2D(line2.point2.x, line2.point2.y)
             return vector_i, vector_a, vector_b, vector_c, vector_d
 
         if math.isclose(line.point_distance(point), 0, abs_tol=1e-10):
@@ -652,9 +651,9 @@ class Line2D(Line):
         """
         segments_distance = abs(new_c[1] - new_a[1])
         radius = segments_distance / 2
-        new_circle_center = design3d.Point2D((0, np.sign(new_c[1] - new_a[1]) * radius))
+        new_circle_center = design3d.Point2D(0, np.sign(new_c[1] - new_a[1]) * radius)
         circle_center = new_basis.local_to_global_coordinates(new_circle_center)
-        circle = Circle2D(circle_center, radius)
+        circle = Circle2D.from_center_and_radius(circle_center, radius)
         return circle, None
 
     @staticmethod
@@ -663,17 +662,17 @@ class Line2D(Line):
         Computes tangent circle between perpendicular segments.
 
         """
-        line_ab = Line2D(design3d.Point2D(new_a), design3d.Point2D(new_b))
-        line_cd = Line2D(design3d.Point2D(new_c), design3d.Point2D(new_d))
+        line_ab = Line2D(new_a, new_b)
+        line_cd = Line2D(new_c, new_d)
         new_pt_k = design3d.Point2D.line_intersection(line_ab, line_cd)
 
         radius = abs(new_pt_k[0])
-        new_circle_center1 = design3d.Point2D((0, radius))
-        new_circle_center2 = design3d.Point2D((0, -radius))
+        new_circle_center1 = design3d.Point2D(0, radius)
+        new_circle_center2 = design3d.Point2D(0, -radius)
         circle_center1 = new_basis.local_to_global_coordinates(new_circle_center1)
         circle_center2 = new_basis.local_to_global_coordinates(new_circle_center2)
-        circle1 = Circle2D(circle_center1, radius)
-        circle2 = Circle2D(circle_center2, radius)
+        circle1 = Circle2D.from_center_and_radius(circle_center1, radius)
+        circle2 = Circle2D.from_center_and_radius(circle_center2, radius)
 
         return circle1, circle2
 
@@ -701,14 +700,14 @@ class Line2D(Line):
     @staticmethod
     def _get_concurrent_segments_tangent_circles(vector_i, vector_c, vector_d, new_point_k, new_basis):
         """Creates circles tangents to concurrent segments."""
-        point_k = design3d.Point2D(new_basis.local_to_global_coordinates(new_point_k))
+        point_k = new_basis.local_to_global_coordinates(new_point_k)
 
         if point_k.is_close(vector_i):
             return None, None
 
         # CHANGEMENT DE REPERE:
-        new_u2 = design3d.Vector2D(point_k - vector_i).unit_vector()
-        new_v2 = new_u2.copy()
+        new_u2 = (point_k - vector_i).unit_vector()
+        new_v2 = new_u2.unit_normal_vector()
         new_basis2 = design3d.Frame2D(vector_i, new_u2, new_v2)
         new_vector_c = new_basis2.global_to_local_coordinates(vector_c)
         new_vector_d = new_basis2.global_to_local_coordinates(vector_d)
@@ -720,8 +719,12 @@ class Line2D(Line):
         circle_center2 = new_basis2.local_to_global_coordinates(design3d.Point2D(0, radius2))
 
         if new_basis.global_to_local_coordinates(circle_center1)[1] > 0:
-            return Circle2D(circle_center1, radius1), Circle2D(circle_center2, radius2)
-        return Circle2D(circle_center2, radius2), Circle2D(circle_center1, radius1)
+            return Circle2D.from_center_and_radius(circle_center1, radius1), Circle2D.from_center_and_radius(
+                circle_center2, radius2
+            )
+        return Circle2D.from_center_and_radius(circle_center2, radius2), Circle2D.from_center_and_radius(
+            circle_center1, radius1
+        )
 
 
 class Line3D(Line):
