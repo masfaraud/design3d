@@ -207,6 +207,23 @@ class TestFEMMesherSurface2D(unittest.TestCase):
         self.assertAlmostEqual(area, 2 - math.pi * 0.04, delta=0.01)
         self.assertGreater(area, 2 - math.pi * 0.04)
 
+    def test_unordered_inner_contour(self):
+        """An inner contour whose primitives do not follow each other raises an error, instead of a segfault."""
+        outer = self.surface.outer_contour
+        arc1 = design3d.edges.Arc2D.from_3_points(
+            design3d.Point2D(0.8, 0.5), design3d.Point2D(1, 0.3), design3d.Point2D(1.2, 0.5)
+        )
+        arc2 = design3d.edges.Arc2D.from_3_points(
+            design3d.Point2D(1.2, 0.5), design3d.Point2D(1, 0.7), design3d.Point2D(0.8, 0.5)
+        )
+        inner = design3d.wires.Contour2D([arc1, arc2.reverse()])
+        surface = design3d.surfaces.Surface2D(outer, [inner])
+        with self.assertRaisesRegex(ValueError, "not ordered"):
+            FEMMesher.from_surface2d(surface, factor=0.5).generate(2)
+        # The same contour, ordered, is meshed
+        surface = design3d.surfaces.Surface2D(outer, [design3d.wires.Contour2D([arc1, arc2])])
+        self.assertGreater(len(FEMMesher.from_surface2d(surface, factor=0.5).generate(2).nodes.array), 0)
+
     def test_second_order(self):
         mesher = FEMMesher.from_surface2d(self.surface, factor=0.5).generate(2, 2)
         points = mesher.nodes.array
