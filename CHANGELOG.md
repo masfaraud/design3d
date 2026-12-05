@@ -261,6 +261,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   STL files. `scripts/mesh/electric_machine.py` meshes the rotor and stator sections of an electric machine, drawn
   with parameters, and replaces `mesher.py` and `to_be_meshed.py` that held them as serialized volmdlr objects. The
   dessia_common workflows reading STEP and STL files become scripts reading them from streams
+- STEP files of the examples and tests name design3d as their originating system instead of volmdlr
 - babylonjs pages: babylonjs 9.38.1 replaces the 4.1 alpha embedded in the pages generated without the CDN, and the
   CDN is pinned to the same version instead of the latest release, so that both pages behave the same and a new
   babylonjs release cannot break the pages already published. Pages generated without the CDN weigh about 9 MB
