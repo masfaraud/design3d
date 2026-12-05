@@ -23,7 +23,9 @@ class TestConicalSurface3D(unittest.TestCase):
     frame_cone = Frame3D(Point3D(0.0, 0.0, 0.1), X3D, -Y3D, -Z3D)
     conical_surface2 = surfaces.ConicalSurface3D(frame_cone, 0.336674819387)
 
-    # frame = volmdlr.Frame3D(volmdlr.Point3D(0.0, 0.0, -0.0022143719324716786), volmdlr.X3D, volmdlr.Y3D, volmdlr.Z3D)
+    # frame = design3d.Frame3D(
+    #     design3d.Point3D(0.0, 0.0, -0.0022143719324716786), design3d.X3D, design3d.Y3D, design3d.Z3D
+    # )
     # conical_surface3 = surfaces.ConicalSurface3D(frame, 1.0471975511966)
 
     # conical_surface = conical_surfaces.conical_surface1

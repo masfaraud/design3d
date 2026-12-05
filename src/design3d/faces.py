@@ -101,10 +101,6 @@ class Face3D(design3d.core.Primitive3D):
 
         design3d.core.Primitive3D.__init__(self, reference_path=reference_path, name=name)
 
-    # def to_dict(self, *args, **kwargs):
-    #     """Avoids storing points in memo that makes serialization slow."""
-    #     return DessiaObject.to_dict(self, use_pointers=False)
-
     def __hash__(self):
         """Computes the hash."""
         return hash(self.surface3d) + hash(self.surface2d)

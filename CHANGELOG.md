@@ -258,6 +258,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - New logo of design3d, in the README and the documentation, which also gets it as favicon
+- Scripts written for volmdlr are ported to design3d and run by the CI: the tutorials, moved to `scripts/tutorials`,
+  the distance scripts, the gear and random casing showcases, the moving block, the 2D meshes and the alpha wraps of
+  STL files. `scripts/mesh/electric_machine.py` meshes the rotor and stator sections of an electric machine, drawn
+  with parameters, and replaces `mesher.py` and `to_be_meshed.py` that held them as serialized volmdlr objects. The
+  dessia_common workflows reading STEP and STL files become scripts reading them from streams
+- STEP files of the examples and tests name design3d as their originating system instead of volmdlr
 - babylonjs pages: babylonjs 9.38.1 replaces the 4.1 alpha embedded in the pages generated without the CDN, and the
   CDN is pinned to the same version instead of the latest release, so that both pages behave the same and a new
   babylonjs release cannot break the pages already published. Pages generated without the CDN weigh about 9 MB
@@ -307,6 +313,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `design3d.core.determinant`, `Surface2D.split_at_centers` and `Point3D.babylon_script`, which were unused
 - `RoundedLineSegments2D.get_offset_normal_vectors` and `RoundedLineSegments2D.get_offset_new_points`, helpers of
   `offset_lines` replaced by a simpler computation
+- `Stl._dessia_methods`, a leftover of the Dessia platform, and the tutorial notebook for Google Colab
 
 ### Build
 
