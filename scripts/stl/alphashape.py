@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """
+Wraps the STL files of the current folder with alpha wraps, a watertight envelope of their triangles.
+
 Created on Tue Aug 10 14:11:53 2021
 
 @author: dasilva
@@ -7,50 +9,20 @@ Created on Tue Aug 10 14:11:53 2021
 
 import os
 
-import volmdlr.cloud
-import volmdlr.core
+from design3d.cad_simplification import AlphaWrapSimplify
+from design3d.core import VolumeModel
+from design3d.display import Mesh3D
 
-# import volmdlr as d3d
-# import volmdlr.wires as d3dw
-# import volmdlr.faces as d3df
-# import volmdlr.edges as d3de
-# import matplotlib.pyplot as plt
+for stl_file in sorted(os.listdir(os.getcwd())):
+    if not stl_file.endswith(".stl"):
+        continue
+    mesh = Mesh3D.from_stl_file(stl_file)
+    volume_model = VolumeModel([mesh], name=stl_file)
+    wrapped_model = AlphaWrapSimplify(volume_model=volume_model).simplify(relative_alpha=10, relative_offset=300)
 
-shells = []
-path = os.getcwd()
-stl_path = path
-os.chdir(stl_path)
-print("os.listdir(stl_path) :", os.listdir(stl_path))
-for stl_file in os.listdir(stl_path):
-    if len(stl_file.split(".")) > 1:
-        if stl_file.split(".")[1] == "stl":
-            stl = volmdlr.stl.Stl.from_file(stl_file)
-            stl.name = stl_file
-            print("name :", stl.name)
-            # list_points = stl.extract_points_BIS()
-            list_points = stl.extract_points()
-            print("list_points :", len(list_points))
-            pointcloud3d = volmdlr.cloud.PointCloud3D(list_points)
-            if len(list_points) < 10000:
-                alpha = 0.035
-                number_point_samples = 100
-            elif len(list_points) < 100000:
-                alpha = 0.08
-                number_point_samples = 300
-            elif len(list_points) < 200000:
-                alpha = 0.2
-                number_point_samples = 500
-            else:
-                alpha = 0.5
-                number_point_samples = 10000
-            shell = pointcloud3d.alpha_shape(alpha, number_point_samples)
-            shell.color = (1, 0.1, 0.1)
-            shell.alpha = 0.6
-            volum = volmdlr.core.VolumeModel([shell])
-            volum.babylonjs()
-            shells.append(shell)
-            break
-
-
-# volum = volmdlr.core.VolumeModel(shells)
-# volum.babylonjs()
+    for wrapped_shell in wrapped_model.get_shells():
+        wrapped_shell.color = (1, 0.1, 0.1)
+        wrapped_shell.alpha = 0.6
+        volume_model.primitives.append(wrapped_shell)
+    print(f"{stl_file}: {len(mesh.triangles)} triangles, wrapped in {len(wrapped_model.get_shells())} shell(s)")
+    volume_model.babylonjs()

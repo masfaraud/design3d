@@ -1,4 +1,6 @@
 """
+Minimum distance between two random 3D line segments.
+
 Created on Fri May 22 11:14:46 2020
 
 @author: Mack Pro
@@ -6,34 +8,18 @@ Created on Fri May 22 11:14:46 2020
 
 import random
 
-import matplotlib.pyplot as plt
-import volmdlr as volmdlr
+import design3d as d3d
+from design3d import edges
 
-### Cas random
-mini, maxi = -5, 5
+random.seed(6)
 
-pt1 = volmdlr.Point3D((random.randint(mini, maxi), random.randint(mini, maxi), random.randint(mini, maxi)))
-pt2 = volmdlr.Point3D((random.randint(mini, maxi), random.randint(mini, maxi), random.randint(mini, maxi)))
-ptmid = (pt1 + pt2) / 2
-pt3 = volmdlr.Point3D((random.randint(mini, maxi), random.randint(mini, maxi), random.randint(mini, maxi)))
-pt4 = volmdlr.Point3D((random.randint(mini, maxi), random.randint(mini, maxi), random.randint(mini, maxi)))
-ptmid2 = (pt3 + pt4) / 2
+linesegment1 = edges.LineSegment3D(d3d.Point3D.random(-5, 5, -5, 5, -5, 5), d3d.Point3D.random(-5, 5, -5, 5, -5, 5))
+linesegment2 = edges.LineSegment3D(d3d.Point3D.random(-5, 5, -5, 5, -5, 5), d3d.Point3D.random(-5, 5, -5, 5, -5, 5))
 
-LS1 = volmdlr.LineSegment3D(pt1, pt2)
-LS2 = volmdlr.LineSegment3D(pt3, pt4)
+distance, point1, point2 = linesegment1.minimum_distance(linesegment2, return_points=True)
+print("minimum distance:", distance)
 
-
-fig = plt.figure()
-ax = fig.add_subplot(111, projection="3d")
-pt1.MPLPlot(ax=ax)
-pt2.MPLPlot(ax=ax, color="r")
-LS1.MPLPlot(ax=ax)
-
-pt3.MPLPlot(ax=ax, color="g")
-pt4.MPLPlot(ax=ax, color="b")
-LS2.MPLPlot(ax=ax)
-ptmid.MPLPlot(ax=ax)
-ptmid2.MPLPlot(ax=ax)
-
-d_min = LS1.minimum_distance(LS2)
-print(d_min)
+ax = linesegment1.plot()
+linesegment2.plot(ax=ax, edge_style=d3d.core.EdgeStyle(color="b"))
+point1.plot(ax=ax, color="r")
+point2.plot(ax=ax, color="r")

@@ -7523,7 +7523,7 @@ class BSplineSurface3D(Surface3D):
 
     def _data_eq(self, other_object):
         """
-        Defines dessia common object equality.
+        Defines data equality.
         """
         return self == other_object
 
