@@ -3,8 +3,10 @@ Unittest for design3d.Point2D
 """
 
 import unittest
+import warnings
 
 import matplotlib
+import numpy as npy
 
 from design3d import Point2D, Vector2D, Vector3D
 
@@ -102,6 +104,22 @@ class TestPoint2D(unittest.TestCase):
         points = [Point2D(1, 2), Point2D(5, 6), Point2D(7, 8)]
         nearest = self.point2.nearest_point(points)
         self.assertEqual(nearest, Point2D(1, 2))
+
+    def test_array_conversion(self):
+        point = Point2D(1.5, -2.0)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            array = npy.asarray(point)
+            float32_array = npy.array(point, dtype=npy.float32)
+            copied_array = npy.array(point, copy=True)
+        npy.testing.assert_array_equal(array, [1.5, -2.0])
+        self.assertEqual(array.dtype, npy.float64)
+        self.assertEqual(float32_array.dtype, npy.float32)
+        npy.testing.assert_array_equal(copied_array, array)
+        with self.assertRaises(ValueError):
+            npy.array(point, copy=False)
+        # Matrix products need numpy to pass the dtype to __array__
+        npy.testing.assert_array_equal(npy.dot(npy.eye(2), point), array)
 
 
 if __name__ == "__main__":

@@ -128,6 +128,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `-basis` for a `Basis2D`, and `-frame` and `frame1 - frame2` for a `Frame2D` raised a `TypeError`: they indexed
+  the `Matrix22` inverse transfer matrix as a numpy array. The opposite of a `Frame2D` is now its inverse frame, its
+  composition with the frame giving the global frame
+- `Point2D` and `Point3D` follow the numpy 2 array protocol: `__array__` accepts the `dtype` and `copy` arguments.
+  Converting a point no longer emits a `DeprecationWarning`, and products such as `numpy.dot(matrix, point)` no
+  longer raise a `TypeError`
 - `ToroidalFace3D.area` and `SphericalFace3D.area` give the area of the face, not the area of its parametric domain
 - babylonjs viewer: orbiting around the point under the cursor no longer throws an error on pages that load the
   latest babylonjs from the CDN, such as the showcases of the website: the viewer read a private field of the camera
