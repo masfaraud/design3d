@@ -101,10 +101,6 @@ class Face3D(design3d.core.Primitive3D):
 
         design3d.core.Primitive3D.__init__(self, reference_path=reference_path, name=name)
 
-    # def to_dict(self, *args, **kwargs):
-    #     """Avoids storing points in memo that makes serialization slow."""
-    #     return DessiaObject.to_dict(self, use_pointers=False)
-
     def __hash__(self):
         """Computes the hash."""
         return hash(self.surface3d) + hash(self.surface2d)
@@ -2358,6 +2354,35 @@ class PeriodicalFaceMixin:
             return parametric_face_inside(self, face2, abs_tol)
         return super().face_inside(face2, abs_tol)
 
+    @staticmethod
+    def _contour_cos_v_integral(contour2d) -> float:
+        """
+        Integral of cos(v) on the inside of a 2D contour, u and v being its x and y coordinates.
+
+        By Green's theorem, it is the integral of -sin(v) du along the contour, counterclockwise. It is computed
+        exactly on the segments of the polygon of the contour.
+        """
+        points = contour2d.to_polygon(angle_resolution=50).points
+        integral = 0.0
+        signed_area = 0.0
+        for point1, point2 in zip(points, points[1:] + points[:1]):
+            delta_u = point2.x - point1.x
+            delta_v = point2.y - point1.y
+            if abs(delta_v) > 1e-9:
+                integral -= delta_u * (math.cos(point1.y) - math.cos(point2.y)) / delta_v
+            else:
+                integral -= delta_u * math.sin(0.5 * (point1.y + point2.y))
+            signed_area += point1.x * point2.y - point2.x * point1.y
+        if signed_area < 0.0:
+            return -integral
+        return integral
+
+    def _cos_v_integral(self) -> float:
+        """Integral of cos(v) on the 2D surface of the face, u and v being its parametric coordinates."""
+        return self._contour_cos_v_integral(self.surface2d.outer_contour) - sum(
+            self._contour_cos_v_integral(contour) for contour in self.surface2d.inner_contours
+        )
+
 
 class Triangle3D(PlaneFace3D):
     """
@@ -2888,6 +2913,18 @@ class ToroidalFace3D(PeriodicalFaceMixin, Face3D):
         """Returns a copy of the ToroidalFace3D."""
         return ToroidalFace3D(self.surface3d.copy(deep, memo), self.surface2d.copy(), self.name)
 
+    def area(self):
+        """
+        Computes the area of the face.
+
+        The surface element is minor_radius * (major_radius + minor_radius * cos(v)) * du * dv, u being the angle
+        around the axis and v the angle around the tube.
+        """
+        surface = self.surface3d
+        return surface.minor_radius * (
+            surface.major_radius * self.surface2d.area() + surface.minor_radius * self._cos_v_integral()
+        )
+
     def get_bounding_box(self):
         """
         Gets the bounding box of the face: the one of its outer contour, extended to the extrema of the coordinates.
@@ -3189,6 +3226,14 @@ class SphericalFace3D(PeriodicalFaceMixin, Face3D):
     def __init__(self, surface3d: surfaces.SphericalSurface3D, surface2d: surfaces.Surface2D, name: str = ""):
         Face3D.__init__(self, surface3d=surface3d, surface2d=surface2d, name=name)
         self._bbox = None
+
+    def area(self):
+        """
+        Computes the area of the face.
+
+        The surface element is radius**2 * cos(v) * du * dv, u being the longitude and v the latitude.
+        """
+        return self.surface3d.radius**2 * self._cos_v_integral()
 
     def get_bounding_box(self):
         """
