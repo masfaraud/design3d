@@ -130,6 +130,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `ExtrudedProfile.volume` with a negative extrusion length, and `RevolvedProfile.volume` with a negative angle, are
   positive, as the volume of their shell
+- `ToroidalFace3D.area` and `SphericalFace3D.area` give the area of the face, not the area of its parametric domain
 - babylonjs viewer: orbiting around the point under the cursor no longer throws an error on pages that load the
   latest babylonjs from the CDN, such as the showcases of the website: the viewer read a private field of the camera
   (`_YToUpMatrix`), renamed `_yToUpMatrix` in babylonjs 9

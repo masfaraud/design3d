@@ -10,6 +10,13 @@ from design3d import faces, surfaces, wires
 folder = os.path.join(os.path.dirname(os.path.realpath(__file__)), "objects_toroidal_tests")
 
 
+def mesh_area(face):
+    mesh = face.triangulation()
+    triangles = npy.asarray(mesh.vertices)[npy.asarray(mesh.triangles)]
+    normals = npy.cross(triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0])
+    return 0.5 * npy.linalg.norm(normals, axis=1).sum()
+
+
 class TestToroidalFace3D(unittest.TestCase):
     surface1 = surfaces.ToroidalSurface3D(design3d.OXYZ, 0.32, 0.08)
     face1 = faces.ToroidalFace3D.from_surface_rectangular_cut(surface1, -0.1, 1.3, 2, 0.3)
@@ -199,6 +206,41 @@ class TestToroidalFace3D(unittest.TestCase):
                 (bounding_box.xmax, bounding_box.ymax, bounding_box.zmax), points.max(axis=0)
             ):
                 self.assertAlmostEqual(value, expected_value, delta=1e-4)
+
+    def test_area(self):
+        # Sector of a whole torus: the area of a torus is 4 * pi**2 * major_radius * minor_radius
+        surface = surfaces.ToroidalSurface3D(design3d.OXYZ, 0.01, 0.003)
+        face = faces.ToroidalFace3D.from_surface_rectangular_cut(
+            surface, 0.25 * math.pi, 0.25 * math.pi + 4 * math.pi / 3, 0.0, design3d.TWO_PI
+        )
+        self.assertAlmostEqual(face.area(), 4 * math.pi / 3 * design3d.TWO_PI * 0.01 * 0.003)
+
+        # Outer quarter of the tube: the surface element is minor_radius * (major_radius + minor_radius * cos(v))
+        face = faces.ToroidalFace3D.from_surface_rectangular_cut(surface, 0.0, 1.0, 0.0, 0.5 * math.pi)
+        self.assertAlmostEqual(face.area(), 0.003 * (0.01 * 0.5 * math.pi + 0.003))
+        # Inner quarter of the tube, where the surface is smaller
+        face = faces.ToroidalFace3D.from_surface_rectangular_cut(surface, 0.0, 1.0, 0.5 * math.pi, math.pi)
+        self.assertAlmostEqual(face.area(), 0.003 * (0.01 * 0.5 * math.pi - 0.003))
+
+        # Face with a hole: compared with its triangulation
+        hole = wires.Contour2D.from_points(
+            [
+                design3d.Point2D(0.5, -1.0),
+                design3d.Point2D(0.5, 2.0),
+                design3d.Point2D(1.0, 2.5),
+                design3d.Point2D(1.0, -1.0),
+            ]
+        )
+        face = faces.ToroidalFace3D(
+            surface,
+            surfaces.Surface2D(
+                faces.ToroidalFace3D.from_surface_rectangular_cut(
+                    surface, 0.0, 2.0, -math.pi, math.pi
+                ).surface2d.outer_contour,
+                [hole.invert()],
+            ),
+        )
+        self.assertAlmostEqual(face.area(), mesh_area(face), delta=0.01 * face.area())
 
 
 if __name__ == "__main__":
