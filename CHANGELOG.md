@@ -128,6 +128,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- curves: `Line2D.is_between_points`, `Circle2D.split` and `cut_by_line`, `Circle3D.split`, `extrusion` and
+  `revolution`, and `Ellipse3D.trim` raised an `AttributeError` when the edges, wires, surfaces or faces modules had
+  not been imported by the caller: design3d.curves now imports them, lazily to avoid a circular import
 - `ToroidalFace3D.area` and `SphericalFace3D.area` give the area of the face, not the area of its parametric domain
 - babylonjs viewer: orbiting around the point under the cursor no longer throws an error on pages that load the
   latest babylonjs from the CDN, such as the showcases of the website: the viewer read a private field of the camera
