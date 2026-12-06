@@ -12,6 +12,13 @@ from design3d.faces import SphericalFace3D
 folder = os.path.join(os.path.dirname(os.path.realpath(__file__)), "objects_spherical_test")
 
 
+def mesh_area(face):
+    mesh = face.triangulation()
+    triangles = npy.asarray(mesh.vertices)[npy.asarray(mesh.triangles)]
+    normals = npy.cross(triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0])
+    return 0.5 * npy.linalg.norm(normals, axis=1).sum()
+
+
 class TestSphericalFace3D(unittest.TestCase):
     def test_from_contours3d_and_rectangular_cut(self):
         surface = surfaces.SphericalSurface3D.from_json(
@@ -137,6 +144,35 @@ class TestSphericalFace3D(unittest.TestCase):
             )
             expected_bounds = [bound for axis in range(3) for bound in (points[:, axis].min(), points[:, axis].max())]
             self.assert_bounding_box_almost_equal(face.bounding_box, expected_bounds, delta=1e-4)
+
+    def test_area(self):
+        # Whole sphere
+        surface = surfaces.SphericalSurface3D(design3d.OXYZ, 0.2)
+        face = SphericalFace3D.from_surface_rectangular_cut(surface, -math.pi, math.pi, -0.5 * math.pi, 0.5 * math.pi)
+        self.assertAlmostEqual(face.area(), 4 * math.pi * 0.2**2)
+
+        # Spherical zone: its area is 2 * pi * radius * height, here on a quarter turn
+        face = SphericalFace3D.from_surface_rectangular_cut(surface, 0.0, 0.5 * math.pi, -0.3, 0.6)
+        height = 0.2 * (math.sin(0.6) - math.sin(-0.3))
+        self.assertAlmostEqual(face.area(), 0.25 * design3d.TWO_PI * 0.2 * height)
+
+        # Face with a hole: compared with its triangulation
+        hole = wires.Contour2D.from_points(
+            [
+                design3d.Point2D(0.5, -0.5),
+                design3d.Point2D(0.5, 0.5),
+                design3d.Point2D(1.0, 1.0),
+                design3d.Point2D(1.0, -0.5),
+            ]
+        )
+        face = SphericalFace3D(
+            surface,
+            surfaces.Surface2D(
+                SphericalFace3D.from_surface_rectangular_cut(surface, 0.0, 2.0, -1.2, 1.2).surface2d.outer_contour,
+                [hole.invert()],
+            ),
+        )
+        self.assertAlmostEqual(face.area(), mesh_area(face), delta=0.01 * face.area())
 
 
 if __name__ == "__main__":
