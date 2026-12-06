@@ -2,6 +2,7 @@
 Unit tests for design3d.edges.LineSegment2D
 """
 
+import math
 import unittest
 
 import design3d
@@ -54,6 +55,14 @@ class TestLineSegment2D(unittest.TestCase):
         lineseg_9 = edges.LineSegment2D(design3d.Point2D(6, 0), design3d.Point2D(6, 5))
         lineseg_10 = edges.LineSegment2D(design3d.Point2D(6, 0), design3d.Point2D(6, 5))
         self.assertFalse(lineseg_9.delete_shared_section(lineseg_10))
+
+    def test_create_tangent_circle(self):
+        linesegment1 = edges.LineSegment2D(design3d.O2D, design3d.Point2D(4, 0))
+        linesegment2 = edges.LineSegment2D(design3d.O2D, design3d.Point2D(4, 4))
+        # The second circle, tangent to the line of linesegment2 out of the segment, is removed
+        circle1, circle2 = linesegment1.create_tangent_circle(design3d.Point2D(3, 0), linesegment2)
+        self.assertTrue(circle1.center.is_close(design3d.Point2D(3, 3 * math.tan(math.pi / 8))))
+        self.assertIsNone(circle2)
 
 
 if __name__ == "__main__":
