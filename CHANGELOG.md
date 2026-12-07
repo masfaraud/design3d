@@ -134,6 +134,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Point2D` and `Point3D` follow the numpy 2 array protocol: `__array__` accepts the `dtype` and `copy` arguments.
   Converting a point no longer emits a `DeprecationWarning`, and products such as `numpy.dot(matrix, point)` no
   longer raise a `TypeError`
+- `ExtrudedProfile.volume` with a negative extrusion length, and `RevolvedProfile.volume` with a negative angle, are
+  positive, as the volume of their shell
+- `Frame3D.__neg__` returns the inverse frame: its origin is `-P⁻¹·O`, so that `frame + (-frame)` and
+  `(-frame) + frame` are `OXYZ`. The origin lacked the minus sign
 - `ToroidalFace3D.area` and `SphericalFace3D.area` give the area of the face, not the area of its parametric domain
 - babylonjs viewer: orbiting around the point under the cursor no longer throws an error on pages that load the
   latest babylonjs from the CDN, such as the showcases of the website: the viewer read a private field of the camera
