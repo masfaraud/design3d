@@ -10,6 +10,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- parts: library of standard parts, built from the dimension tables of their standards. `StandardPart` gives each
+  part a designation, a detail level (envelope, simplified, detailed), a material giving its mass, and named
+  interfaces. `CustomPart` gives the solids and the interfaces of a part designed by the user, to assemble it with
+  the standard parts
+- parts.interfaces: typed interfaces (plane, cylinder, thread) and `check_compatibility`, telling whether two
+  interfaces can mate and the joint they make (planar, cylindrical, helical), or why not (different thread sizes or
+  pitches, two bores, a shaft larger than its bore)
+- parts.assembly: `PartsAssembly` collects the mates of the interfaces of its parts and solves them at once for the
+  placements of the parts (least squares on the poses). The solution gives the free degrees of freedom and the
+  issues, such as a thread not fully engaged in a nut
+- parts.materials: catalog of materials by standard designation or number (`get_material("S355J2")`,
+  `get_material("1.4301")`): structural, engineering and stainless steels, grey and spheroidal graphite cast irons,
+  wrought and cast aluminium alloys, copper and copper alloys. Each gives its density, its color, typical moduli and
+  the minimum strengths of its standard with their condition
+- parts.fasteners: `SocketHeadCapScrew`, the hexagon socket head cap screws of ISO 4762 from M1.6 to M36, created
+  from their size and length or from their designation (`"M8 x 30 - 12.9"`), `HexagonNut` (ISO 4032) and
+  `PlainWasher` (ISO 7089)
 - Website [design3d.app](https://design3d.app): the documentation and the interactive 3D views of the showcases,
   built and published by the CI on each push to master (`scripts/showcases/export_pages.py` exports the views)
 - Website: sitemaps of the documentation and of the 3D views, robots.txt, and Open Graph tags for link previews.
