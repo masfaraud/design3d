@@ -129,6 +129,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `-basis` for a `Basis2D`, and `-frame` and `frame1 - frame2` for a `Frame2D` raised a `TypeError`: they indexed
+  the `Matrix22` inverse transfer matrix as a numpy array. The opposite of a `Frame2D` is now its inverse frame, its
+  composition with the frame giving the global frame
+- `Point2D` and `Point3D` follow the numpy 2 array protocol: `__array__` accepts the `dtype` and `copy` arguments.
+  Converting a point no longer emits a `DeprecationWarning`, and products such as `numpy.dot(matrix, point)` no
+  longer raise a `TypeError`
 - `ExtrudedProfile.volume` with a negative extrusion length, and `RevolvedProfile.volume` with a negative angle, are
   positive, as the volume of their shell
 - `Frame3D.__neg__` returns the inverse frame: its origin is `-P⁻¹·O`, so that `frame + (-frame)` and
