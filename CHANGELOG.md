@@ -128,6 +128,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- curves: `Line2D.is_between_points`, `Circle2D.split` and `cut_by_line`, `Circle3D.split`, `extrusion` and
+  `revolution`, and `Ellipse3D.trim` raised an `AttributeError` when the edges, wires, surfaces or faces modules had
+  not been imported by the caller: design3d.curves now imports them, lazily to avoid a circular import
 - `ExtrudedProfile.volume` with a negative extrusion length, and `RevolvedProfile.volume` with a negative angle, are
   positive, as the volume of their shell
 - `Frame3D.__neg__` returns the inverse frame: its origin is `-P⁻¹·O`, so that `frame + (-frame)` and

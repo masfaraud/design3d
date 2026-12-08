@@ -22,6 +22,12 @@ matplotlib = lazy_import("matplotlib")
 plt = lazy_import("matplotlib.pyplot")
 scipy_integrate = lazy_import("scipy.integrate")
 
+# edges, wires, surfaces and faces import this module: they are imported lazily to avoid a circular import
+design3d_edges = lazy_import("design3d.edges")
+design3d_wires = lazy_import("design3d.wires")
+design3d_surfaces = lazy_import("design3d.surfaces")
+design3d_faces = lazy_import("design3d.faces")
+
 
 def hyperbola_parabola_control_point_and_weight(start, start_tangent, end, end_tangent, point):
     """Gets control points and weights for hyperbola and parabola curves represented by bsplines."""
@@ -390,7 +396,7 @@ class Line(Curve):
         if point1.is_close(point2):
             return False
 
-        line_segment = design3d.edges.LineSegment2D(point1, point2)
+        line_segment = design3d_edges.LineSegment2D(point1, point2)
         if line_segment.line_intersections(self):
             return True
         return False
@@ -1325,11 +1331,10 @@ class Circle2D(CircleMixin, ClosedCurve):
         if len(intersection_points) == 1:
             raise NotImplementedError
         if len(intersection_points) == 2:
-            linesegment = design3d.edges.LineSegment2D(intersection_points[0], intersection_points[1])
+            linesegment = design3d_edges.LineSegment2D(intersection_points[0], intersection_points[1])
             arc1, arc2 = self.split(intersection_points[0], intersection_points[1])
-            # from design3d import wires
-            contour1 = design3d.wires.Contour2D([arc1, linesegment.copy()])
-            contour2 = design3d.wires.Contour2D([arc2, linesegment.copy()])
+            contour1 = design3d_wires.Contour2D([arc1, linesegment.copy()])
+            contour2 = design3d_wires.Contour2D([arc2, linesegment.copy()])
             return [contour1, contour2]
         raise ValueError
 
@@ -1353,7 +1358,7 @@ class Circle2D(CircleMixin, ClosedCurve):
 
         :return: A list containing the two newly created Arc2D edges resulting from the split.
         """
-        return [design3d.edges.Arc2D(self, split_start, split_end), design3d.edges.Arc2D(self, split_end, split_start)]
+        return [design3d_edges.Arc2D(self, split_start, split_end), design3d_edges.Arc2D(self, split_end, split_start)]
 
     def line_intersections(self, line2d: Line2D, abs_tol=1e-9):
         """
@@ -1752,7 +1757,7 @@ class Circle3D(CircleMixin, ClosedCurve):
         :param object_dict: The dictionary containing all the step primitives that have already been instantiated.
         :type object_dict: dict
         :return: The corresponding Circle3D object.
-        :rtype: :class:`design3d.wires.Circle3D`
+        :rtype: :class:`design3d.curves.Circle3D`
         """
         length_conversion_factor = kwargs.get("length_conversion_factor", 1)
 
@@ -1865,7 +1870,7 @@ class Circle3D(CircleMixin, ClosedCurve):
         :param split_end:  split point 2.
         :return: A list with two split arc 3D.
         """
-        return [design3d.edges.Arc3D(self, split_start, split_end), design3d.edges.Arc3D(self, split_end, split_start)]
+        return [design3d_edges.Arc3D(self, split_start, split_end), design3d_edges.Arc3D(self, split_end, split_start)]
 
     def line_intersections(self, line: Line3D, abs_tol: float = 1e-6):
         """
@@ -1975,9 +1980,9 @@ class Circle3D(CircleMixin, ClosedCurve):
             v = self.normal.cross(u)
             w = extrusion_vector.copy()
             w = w.unit_vector()
-            cylinder = design3d.surfaces.CylindricalSurface3D(design3d.Frame3D(self.center, u, v, w), self.radius)
+            cylinder = design3d_surfaces.CylindricalSurface3D(design3d.Frame3D(self.center, u, v, w), self.radius)
             return [
-                design3d.faces.CylindricalFace3D.from_surface_rectangular_cut(
+                design3d_faces.CylindricalFace3D.from_surface_rectangular_cut(
                     cylinder, 0, design3d.TWO_PI, 0, extrusion_vector.norm()
                 )
             ]
@@ -1999,10 +2004,10 @@ class Circle3D(CircleMixin, ClosedCurve):
             raise NotImplementedError("Outside of plane revolution not supported")
 
         tore_radius = tore_center.point_distance(self.center)
-        surface = design3d.surfaces.ToroidalSurface3D(
+        surface = design3d_surfaces.ToroidalSurface3D(
             design3d.Frame3D(tore_center, u, v, axis), tore_radius, self.radius
         )
-        return [design3d.faces.ToroidalFace3D.from_surface_rectangular_cut(surface, 0, angle, 0, design3d.TWO_PI)]
+        return [design3d_faces.ToroidalFace3D.from_surface_rectangular_cut(surface, 0, angle, 0, design3d.TWO_PI)]
 
     def sweep(self, *args):
         """
@@ -2638,7 +2643,7 @@ class Ellipse3D(ConicMixin, EllipseMixin, ClosedCurve):
         :param object_dict: The dictionary containing all the step primitives that have already been instantiated.
         :type object_dict: dict
         :return: The corresponding Ellipse3D object.
-        :rtype: :class:`design3d.wires.Ellipse3D`
+        :rtype: :class:`design3d.curves.Ellipse3D`
         """
         length_conversion_factor = kwargs.get("length_conversion_factor", 1)
 
@@ -2763,8 +2768,8 @@ class Ellipse3D(ConicMixin, EllipseMixin, ClosedCurve):
         if not same_sense:
             ellipse = self.reverse()
         if point1.is_close(point2, abs_tol):
-            return design3d.edges.FullArcEllipse3D(ellipse, point1, self.name)
-        return design3d.edges.ArcEllipse3D(ellipse, point1, point2)
+            return design3d_edges.FullArcEllipse3D(ellipse, point1, self.name)
+        return design3d_edges.ArcEllipse3D(ellipse, point1, point2)
 
     def linesegment_intersections(self, linesegment, abs_tol: float = 1e-6):
         """
