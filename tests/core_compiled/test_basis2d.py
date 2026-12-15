@@ -22,6 +22,14 @@ class TestBasis2D(unittest.TestCase):
         self.assertEqual(vector_global.x, 3)
         self.assertEqual(vector_global.y, 4)
 
+    def test_neg(self):
+        basis = design3d.Basis2D(design3d.Vector2D(2, 0), design3d.Vector2D(1, 1))
+        inverse_basis = -basis
+        self.assertIsInstance(inverse_basis, design3d.Basis2D)
+        self.assertIsInstance(inverse_basis.u, design3d.Vector2D)
+        self.assertTrue(inverse_basis.u.is_close(design3d.Vector2D(0.5, 0)))
+        self.assertTrue(inverse_basis.v.is_close(design3d.Vector2D(-0.5, 1)))
+
 
 if __name__ == "__main__":
     unittest.main()

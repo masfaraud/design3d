@@ -995,8 +995,15 @@ cdef class Point2D(Vector2D):
             return self.x == other.x and self.y == other.y
         return False
 
-    def __array__(self) -> npy.ndarray:
-        return npy.array([self.x, self.y], dtype=npy.float64)
+    def __array__(self, dtype=None, copy=None) -> npy.ndarray:
+        """
+        Converts the point to a numpy array, following the numpy array protocol.
+
+        The coordinates are always copied in a new array: a copy cannot be avoided when copy is False.
+        """
+        if copy is False:
+            raise ValueError("A copy is required to convert a point to a numpy array.")
+        return npy.array([self.x, self.y], dtype=npy.float64 if dtype is None else dtype)
 
     def _data_eq(self, other):
         return self == other
@@ -1881,8 +1888,15 @@ cdef class Point3D(Vector3D):
             return self.x == other.x and self.y == other.y and self.z == other.z
         return False
 
-    def __array__(self) -> npy.ndarray:
-        return npy.array([self.x, self.y, self.z], dtype=npy.float64)
+    def __array__(self, dtype=None, copy=None) -> npy.ndarray:
+        """
+        Converts the point to a numpy array, following the numpy array protocol.
+
+        The coordinates are always copied in a new array: a copy cannot be avoided when copy is False.
+        """
+        if copy is False:
+            raise ValueError("A copy is required to convert a point to a numpy array.")
+        return npy.array([self.x, self.y, self.z], dtype=npy.float64 if dtype is None else dtype)
 
     def _data_eq(self, other):
         return self == other
@@ -2394,8 +2408,8 @@ class Basis2D(Basis):
 
     def __neg__(self):
         p_inv = self.inverse_transfer_matrix()
-        return Basis2D(Vector3D(p_inv[:, 0]),
-                       Vector3D(p_inv[:, 1]))
+        return Basis2D(Vector2D(p_inv.M11, p_inv.M21),
+                       Vector2D(p_inv.M12, p_inv.M22))
 
     def __repr__(self):
         return "{}: U={}, V={}".format(self.__class__.__name__, *self.vectors)
@@ -2931,10 +2945,10 @@ class Frame2D(Basis2D):
 
     def __neg__(self):
         Pinv = self.inverse_transfer_matrix()
-        new_origin = Point2D(npy.dot(Pinv, self.origin))
+        new_origin = -Pinv.vector_multiplication(self.origin)
         return Frame2D(new_origin,
-                       Vector2D(Pinv[:, 0]),
-                       Vector2D(Pinv[:, 1]))
+                       Vector2D(Pinv.M11, Pinv.M21),
+                       Vector2D(Pinv.M12, Pinv.M22))
 
     def __add__(self, other_frame):
         P1 = self.transfer_matrix()
@@ -2943,20 +2957,15 @@ class Frame2D(Basis2D):
         return Frame2D(new_origin,
                        Vector2D(M.M11, M.M21),
                        Vector2D(M.M12, M.M22))
-        # new_origin = Point2D(npy.dot(P1, other_frame.origin) + self.origin)
-        # M = npy.dot(P1, other_frame.transfer_matrix())
-        # return Frame2D(new_origin,
-        #                Vector2D(M[:, 0]),
-        #                Vector2D(M[:, 1]))
 
     def __sub__(self, other_frame):
         P1inv = other_frame.inverse_transfer_matrix()
         P2 = self.transfer_matrix()
-        new_origin = Point2D(npy.dot(P1inv, (self.origin - other_frame.origin)))
-        M = npy.dot(P1inv, P2)
+        new_origin = P1inv.vector_multiplication(self.origin - other_frame.origin)
+        M = P1inv * P2
         return Frame2D(new_origin,
-                       Vector2D(M[:, 0]),
-                       Vector2D(M[:, 1]))
+                       Vector2D(M.M11, M.M21),
+                       Vector2D(M.M12, M.M22))
 
     def __hash__(self):
         """
