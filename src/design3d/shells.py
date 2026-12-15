@@ -1282,6 +1282,22 @@ class ClosedShell3D(Shell3D):
         ]
         return rays
 
+    @staticmethod
+    def _is_point_on_face_edges(face, point: design3d.Point3D, abs_tol: float = 2e-6) -> bool:
+        """
+        Verifies if a point is on one of the edges of a face.
+
+        :param face: the face.
+        :param point: the point to verify.
+        :param abs_tol: tolerance, above the one of 1e-6 of the intersections between a face and a line segment.
+        :return: True if the point is on an edge of the face.
+        """
+        return any(
+            edge.bounding_box.point_inside(point, abs_tol) and edge.point_belongs(point, abs_tol)
+            for contour in [face.outer_contour3d] + face.inner_contours3d
+            for edge in contour.primitives
+        )
+
     def point_inside(self, point3d: design3d.Point3D, **kwargs):
         """
         Ray Casting algorithm.
@@ -1297,8 +1313,9 @@ class ClosedShell3D(Shell3D):
         ambiguous_rays_votes = []
         for ray in rays:
             intersections = []
+            crossed_faces = []
             ambiguous = False
-            for _, point_inters in self.linesegment_intersections(ray):
+            for face, point_inters in self.linesegment_intersections(ray):
                 for inter in point_inters:
                     if inter.is_close(point3d):
                         return True
@@ -1308,6 +1325,13 @@ class ClosedShell3D(Shell3D):
                         ambiguous = True
                     else:
                         intersections.append(inter)
+                        crossed_faces.append(face)
+            if len(intersections) > 1 and not ambiguous:
+                # A ray passing within the tolerance of an edge may cross its two faces at points further apart than
+                # the tolerance, which would be counted twice.
+                ambiguous = any(
+                    self._is_point_on_face_edges(face, point) for face, point in zip(crossed_faces, intersections)
+                )
             if not ambiguous:
                 return len(intersections) % 2 == 1
             ambiguous_rays_votes.append(len(intersections) % 2 == 1)

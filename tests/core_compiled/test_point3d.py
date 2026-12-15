@@ -1,5 +1,8 @@
 import math
 import unittest
+import warnings
+
+import numpy as npy
 
 from design3d import Point3D, Vector3D
 
@@ -91,6 +94,22 @@ class TestPoint3D(unittest.TestCase):
 
         far_point = Point3D(1.001, 2.001, 3.001)
         self.assertFalse(self.p1.is_close(far_point, tol=1e-6))
+
+    def test_array_conversion(self):
+        point = Point3D(1.5, -2.0, 3.0)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            array = npy.asarray(point)
+            float32_array = npy.array(point, dtype=npy.float32)
+            copied_array = npy.array(point, copy=True)
+        npy.testing.assert_array_equal(array, [1.5, -2.0, 3.0])
+        self.assertEqual(array.dtype, npy.float64)
+        self.assertEqual(float32_array.dtype, npy.float32)
+        npy.testing.assert_array_equal(copied_array, array)
+        with self.assertRaises(ValueError):
+            npy.array(point, copy=False)
+        # Matrix products need numpy to pass the dtype to __array__
+        npy.testing.assert_array_equal(npy.dot(npy.eye(3), point), array)
 
 
 if __name__ == "__main__":

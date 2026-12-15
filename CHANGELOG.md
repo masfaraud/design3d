@@ -149,6 +149,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `-basis` for a `Basis2D`, and `-frame` and `frame1 - frame2` for a `Frame2D` raised a `TypeError`: they indexed
+  the `Matrix22` inverse transfer matrix as a numpy array. The opposite of a `Frame2D` is now its inverse frame, its
+  composition with the frame giving the global frame
+- `Point2D` and `Point3D` follow the numpy 2 array protocol: `__array__` accepts the `dtype` and `copy` arguments.
+  Converting a point no longer emits a `DeprecationWarning`, and products such as `numpy.dot(matrix, point)` no
+  longer raise a `TypeError`
+- curves: `Line2D.is_between_points`, `Circle2D.split` and `cut_by_line`, `Circle3D.split`, `extrusion` and
+  `revolution`, and `Ellipse3D.trim` raised an `AttributeError` when the edges, wires, surfaces or faces modules had
+  not been imported by the caller: design3d.curves now imports them, lazily to avoid a circular import
+- Revolution of a line segment touching the axis for a full turn (end discs of `RevolvedProfile`): the disc is bounded
+  by its circle only, as in `Cylinder`, instead of an arc joined to the axis by two superposed radii. Subtracting a
+  shape around the axis, such as the hexagon socket of a screw, no longer raises an AttributeError
+- Arc2D.point_belongs respects its `abs_tol` argument, instead of accepting points up to 0.5 % of the radius away from
+  the arc. Points slightly outside faces bounded by arcs were considered as on them, and Boolean operations could
+  randomly lose a face
+- ClosedShell3D.point_inside: a ray passing close to an edge of the shell, without crossing it exactly, is ambiguous and
+  another one is used. Its crossings of the two faces of the edge were counted twice, which randomly gave a wrong result
+  and Boolean operations with a missing or an extra face
+- Surface2D.random_point_inside no longer returns points on the edge of a hole: Boolean operations, which classify the
+  faces with these points, could randomly lose a face with a hole
 - `Line2D.create_tangent_circle` and `LineSegment2D.create_tangent_circle` give the circles tangent to two lines at
   a point of one of them, for parallel, perpendicular and concurrent lines. They raised a `TypeError`
 - mesh: `Mesh.point_to_element` finds the element containing a point, inside or on its edges. It raised an
