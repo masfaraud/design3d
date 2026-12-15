@@ -123,6 +123,11 @@ html_theme_options = {
 # so a file named "default.css" will overwrite the builtin "default.css".
 html_static_path = ["_static"]
 html_css_files = ["design3d.css"]
+# Visit statistics with GoatCounter: no cookies and no personal data, so no consent banner. The showcase pages get
+# the same script from scripts/showcases/export_pages.py
+html_js_files = [
+    ("https://gc.zgo.at/count.js", {"async": "async", "data-goatcounter": "https://design3d.goatcounter.com/count"}),
+]
 html_favicon = "../../src/design3d/assets/logos/design3d-logo.svg"
 
 # Files copied as is at the root of the website

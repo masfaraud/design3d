@@ -70,6 +70,13 @@ class TestFrame3D(unittest.TestCase):
         )
         self.assertEqual(step_content, expected_result)
 
+    def test_neg(self):
+        frame = design3d.Frame3D(design3d.Point3D(1, 2, 3), design3d.Y3D, design3d.Z3D, design3d.X3D)
+        inverse_frame = -frame
+        self.assertTrue(inverse_frame.origin.is_close(design3d.Point3D(-2, -3, -1)))
+        self.assertTrue((frame + inverse_frame).is_close(design3d.OXYZ))
+        self.assertTrue((inverse_frame + frame).is_close(design3d.OXYZ))
+
     def test_rotation(self):
         axis = design3d.X3D
         rot1 = design3d.OXYZ.rotation(design3d.Point3D(0, -1, 0), axis, 0.5 * math.pi)
