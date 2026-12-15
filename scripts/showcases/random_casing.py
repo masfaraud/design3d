@@ -3,453 +3,168 @@
 Created on Thu Jul 23 16:14:08 2020
 
 @author: joly
+
+Stepped casing around random electronic components.
+
+Random rectangular components are laid out on a plane and extruded to random heights. The casing follows them: its
+base is built on the convex hull of all the components, closed by a bottom plate and a belt with screw holes. Above
+the belt, the lid is made of floors stepping in: each floor is built on the convex hull of the components that are
+taller than the previous floor, and is closed by a rooftop. A moving volume model reveals the parts step by step.
 """
 
 import math
 import random
 
-import matplotlib.pyplot as plt
-import volmdlr as d3d
-import volmdlr.primitives2D as primitives2D
-import volmdlr.primitives3D as primitives3D
+import design3d as d3d
+from design3d import core, curves, edges, primitives2d, primitives3d, wires
 
-with_borders = False
+random.seed(1)
 
-xmax, xmin, ymax, ymin = 10, -10, 10, -10
-c_min, c_max = 0.5, 6
-h_min, h_max = 5, 20
-extrusion_vector = d3d.Z3D
-x, y = d3d.X3D, d3d.Y3D
-origin = d3d.Point3D((0, 0, 0))
-basis_plane = d3d.Plane3D(origin, x, y)
-alpha = 0.8
+XMIN, XMAX, YMIN, YMAX = -10.0, 10.0, -10.0, 10.0
+SIDE_MIN, SIDE_MAX = 0.5, 6.0
+HEIGHT_MIN, HEIGHT_MAX = 5.0, 20.0
+N_COMPONENTS = 20
 
-nb_step = 1
-nb_components = 20
-thickness = 0.5
-screw_holes_diameter = 0.3
-screw_holes_clearance = 0.4
-n_screws = 25
-thickness_min = 0.3
-height_belt = thickness
-minimum_stepfloor, delta_surface = 0.8, 0.8
+THICKNESS = 0.3
+CORNER_RADIUS = 0.3
+BELT_THICKNESS = 0.5
+SCREW_HOLES_DIAMETER = 0.3
+SCREW_HOLES_CLEARANCE = 0.4
+N_SCREWS = 25
+# A new floor needs this minimal height, and a footprint area smaller than this ratio of the floor below.
+MINIMUM_FLOOR_HEIGHT = 0.8
+FLOOR_AREA_RATIO = 0.8
+
+ALPHA = 0.8
+COMPONENT_COLOR = (0.44313725, 0.27058824, 0.12156863)
 
 
 class Component:
-    def __init__(self, center, compo_side, vector1, vector2, height, plane):
+    """A rectangular electronic component, extruded from the XY plane."""
+
+    def __init__(self, center: d3d.Point2D, length: float, width: float, direction: d3d.Vector2D, height: float):
         self.center = center
-        self.compo_side = compo_side
-        self.vectors = [vector1, vector2]
         self.height = height
-        self.plane = plane
-
-        self.points = self.compo_points()
-        self.primitives = [
-            d3d.LineSegment2D(self.points[0], self.points[1]),
-            d3d.LineSegment2D(self.points[1], self.points[2]),
-            d3d.LineSegment2D(self.points[2], self.points[3]),
-            d3d.LineSegment2D(self.points[3], self.points[0]),
+        u = direction.unit_vector()
+        v = u.unit_normal_vector()
+        half_u, half_v = 0.5 * length * u, 0.5 * width * v
+        # Counterclockwise corners
+        self.points = [
+            center + half_u + half_v,
+            center - half_u + half_v,
+            center - half_u - half_v,
+            center + half_u - half_v,
         ]
-        self.contour = d3d.Contour2D(self.primitives)
-        self.solid = self.compo_solid()
-
-    def compo_points(self):
-        pt1 = self.center + self.vectors[0] * self.compo_side * x_size + self.vectors[1] * self.compo_side * y_size
-        pt2 = self.center + self.vectors[0] * self.compo_side * x_size - self.vectors[1] * self.compo_side * y_size
-        pt3 = self.center - self.vectors[0] * self.compo_side * x_size - self.vectors[1] * self.compo_side * y_size
-        pt4 = self.center - self.vectors[0] * self.compo_side * x_size + self.vectors[1] * self.compo_side * y_size
-        return [pt1, pt2, pt3, pt4]
-
-    def compo_solid(self):
-        extrusion_vector = self.plane.vectors[0].Cross(self.plane.vectors[1])
-        return primitives3D.ExtrudedProfile(
-            self.plane.origin,
-            self.plane.vectors[0],
-            self.plane.vectors[1],
-            self.contour,
-            [],
-            extrusion_vector * self.height,
-            color=(0.44313725, 0.27058824, 0.12156863),
+        self.contour = wires.ClosedPolygon2D(self.points)
+        self.solid = primitives3d.ExtrudedProfile(
+            d3d.OXYZ, self.contour, [], height, color=COMPONENT_COLOR, name="component"
         )
 
-    def update(self, new_height, new_side):
-        return Component(self.center, new_side, self.vectors[0], self.vectors[1], new_height, self.plane)
 
-        self.points = self.compo_points()
-        self.primitives = [
-            d3d.LineSegment2D(self.points[0], self.points[1]),
-            d3d.LineSegment2D(self.points[1], self.points[2]),
-            d3d.LineSegment2D(self.points[2], self.points[3]),
-            d3d.LineSegment2D(self.points[3], self.points[0]),
-        ]
-        self.contour = d3d.Contour2D(self.primitives)
-        self.solid = self.compo_solid()
-        return
-
-    def MPLPlot(self, color_center="k", color_points="k"):
-        fig, ax = plt.subplots()
-        ax.set_aspect("equal")
-        self.center.MPLPlot(ax=ax, color=color_center)
-        [pt.MPLPlot(ax=ax, color=color_points) for pt in self.points]
-        [prim.MPLPlot(ax=ax) for prim in self.primitives]
-
-
-def generate_param_component(xmin, xmax, ymin, ymax, c_min, c_max, h_min, h_max):
-    x, y = random.randrange(xmin * 100, xmax * 100, 1) / 100, random.randrange(ymin * 100, ymax * 100, 1) / 100
-    c = random.randrange(c_min * 100, c_max * 100, 1) / 100
-    x_vec, y_vec = random.randrange(xmin * 100, xmax * 100, 1) / 100, random.randrange(ymin * 100, ymax * 100, 1) / 100
-    vec1 = d3d.Vector2D((x_vec, y_vec))
-    vec1 = vec1.unit_vector()
-    vec2 = vec1.deterministic_unit_normal_vector()
-
-    center = d3d.Point2D((x, y))
-    height = random.randrange(h_min * 100, h_max * 100, 1) / 100
-    return center, c, vec1, vec2, height
-
-
-random_change, list_component_init = [], []
-all_solid_init = []
-for k in range(0, nb_components):
-    percent_side, percent_height = random.randrange(-30, 30, 1) / 100, random.randrange(-30, 30, 1) / 100
-    random_change.append([percent_side, percent_height])
-
-    x_size, y_size = random.randrange(10, 100, 1) / 100, random.randrange(10, 100, 1) / 100
-    center, c, vec1, vec2, height = generate_param_component(xmin, xmax, ymin, ymax, c_min, c_max, h_min, h_max)
-    if k == 0 or nb_components % k == 0:
-        vec1, vec2 = d3d.Vector2D((1, 0)), d3d.Vector2D((0, 1))
-    component = Component(center, c, vec1 * x_size, vec2 * y_size, height, basis_plane)
-    list_component_init.append(component)
-    all_solid_init.append(component.solid)
-
-# for k in range(0, 3) :
-#     list_component_init[k].MPLPlot(color_center='r', color_points='b')
-
-
-for step in range(0, nb_step):
-    list_component, all_solid = [], []
-    all_points, all_height = [], []
-    for k in range(0, nb_components):
-        if step == 0:
-            new_component = list_component_init[k]
-        else:
-            component = list_component_init[k]
-            new_side = component.compo_side * (1 - random_change[k][0] * step / (nb_step - 1))
-            new_height = component.height * (1 - random_change[k][1] * step / (nb_step - 1))
-            new_component = component.update(new_height, new_side)
-
-        list_component.append(new_component)
-        all_solid.append(new_component.solid)
-        all_points.extend(new_component.points)
-        all_height.append(new_component.height)
-
-    height_sorted = sorted(all_height)
-    height, max_height = height_sorted[0], height_sorted[-1]
-
-    fig, ax = plt.subplots()
-    ax.set_aspect("equal")
-    for component in list_component:
-        [pt.MPLPlot(ax=ax) for pt in component.points]
-        component.center.MPLPlot(ax=ax, color="r")
-        [prim.MPLPlot(ax=ax) for prim in component.primitives]
-
-    poly = d3d.Polygon2D.points_convex_hull(all_points)
-    poly.MPLPlot(ax=ax)
-    [pt.MPLPlot(ax=ax, color="m") for pt in poly.points]
-
-    height_bot_belt = height
-    initial_height = height_bot_belt + height_belt
-    initial_area = poly.Area()
-
-    list_polyfloor, list_height_polyfloor = [poly], [initial_height]
-
-    for k, h in enumerate(height_sorted[1:]):
-        points_test = []
-        for component in list_component:
-            if component.height >= h:
-                points_test.extend(component.points)
-        poly_test = d3d.Polygon2D.points_convex_hull(points_test)
-
-        if h > initial_height + minimum_stepfloor or k == len(height_sorted) - 2:
-            if poly_test.Area() < delta_surface * initial_area or k == len(height_sorted) - 2:
-                list_polyfloor.append(poly_test)
-                list_height_polyfloor.append(h)
-                initial_height, initial_area = h, poly_test.Area()
-            else:
-                list_height_polyfloor[-1] = h
-                if len(list_polyfloor) == 1:
-                    height_bot_belt = h
-                    list_height_polyfloor[-1] += height_belt
-        else:
-            vol_seuil = minimum_stepfloor * delta_surface * list_polyfloor[-1].Area()
-            delta_h = h - list_height_polyfloor[-1]
-            vol = delta_h * (list_polyfloor[-1].Area() - poly_test.Area())
-            if vol < vol_seuil and delta_h > 0.9 * minimum_stepfloor:
-                list_polyfloor.append(poly_test)
-                list_height_polyfloor.append(h)
-                initial_height, initial_area = h, poly_test.Area()
-            else:
-                list_height_polyfloor[-1] = h
-                if len(list_polyfloor) == 1:
-                    height_bot_belt = h
-                    list_height_polyfloor[-1] += height_belt
-
-    while list_height_polyfloor[1] - list_height_polyfloor[0] < height_belt:
-        del list_height_polyfloor[1]
-        del list_polyfloor[0]
-
-    # First Floor
-    radius = {0: 0.1, 1: 0.1, 2: 0.1}
-    for k in range(0, len(poly.points) - 3):
-        radius[3 + k] = 0.1 + 0.3 * random.random()
-
-    contour = primitives2D.ClosedRoundedLineSegments2D(poly.points, radius, adapt_radius=True)
-    offset_radius = []
-    for prim in contour.primitives:
-        if prim.__class__ is d3d.core.Arc2D:
-            offset_radius.append(prim.radius)
-
-    inner_contour = contour.Offset(-min(offset_radius))
-    outer_contour = inner_contour.Offset(-thickness_min)
-
-    sides = primitives3D.ExtrudedProfile(
-        origin, x, y, outer_contour, [inner_contour], height_bot_belt * extrusion_vector, alpha=alpha, name="sides"
-    )
-
-    bottom = primitives3D.ExtrudedProfile(
-        origin, x, y, outer_contour, [], -thickness_min * extrusion_vector, alpha=alpha, name="bottom"
-    )
-
-    # Screw
-    screw_holes_rl = inner_contour.Offset(-(thickness + screw_holes_clearance + 0.5 * screw_holes_diameter))
-    screw_holes = []
-    l = screw_holes_rl.Length()
-    for i in range(n_screws):
-        s = i * l / n_screws
-        p = screw_holes_rl.PointAtCurvilinearAbscissa(s)
-        screw_holes.append(d3d.Circle2D(p, screw_holes_diameter * 0.5))
-
-    # Belt
-    belt_outer_contour = inner_contour.Offset(-(2 * screw_holes_clearance + screw_holes_diameter + thickness))
-
-    belt = primitives3D.ExtrudedProfile(
-        origin + basis_plane.normal * height_bot_belt,
-        x,
-        y,
-        belt_outer_contour,
-        [inner_contour] + screw_holes,
-        height_belt * extrusion_vector,
-        alpha=alpha,
-        name="belt",
-    )
-
-    # Hat floors
-    list_component_hat, list_contour_floor = [], []
-    list_inner, list_outer = [], []
-    primitives_floor = []
-    for enum, polyfloor in enumerate(list_polyfloor[1:]):
-        primitive_of_floor = []
-        radius_floor = {0: 0.1, 1: 0.1}
-        for k in range(0, len(polyfloor.points) - 2):
-            radius_floor[2 + k] = 0.1 + 0.3 * random.random()
-
-        contour_floor = primitives2D.ClosedRoundedLineSegments2D(polyfloor.points, radius_floor, adapt_radius=True)
-
-        offset_radius_floor = []
-        for prim in contour_floor.primitives:
-            if prim.__class__ is d3d.core.Arc2D:
-                offset_radius_floor.append(prim.radius)
-
-        inner_contour_floor = contour_floor.Offset(-min(offset_radius_floor))
-        outer_contour_floor = inner_contour_floor.Offset(-thickness_min)
-
-        list_inner.append(inner_contour_floor)
-        list_outer.append(outer_contour_floor)
-
-        height_origin = list_height_polyfloor[enum]
-
-        if enum == 0:
-            belt_top = primitives3D.ExtrudedProfile(
-                origin + basis_plane.normal * height_origin,
-                x,
-                y,
-                belt_outer_contour,
-                [inner_contour_floor] + screw_holes,
-                height_belt * basis_plane.normal,
-                alpha=alpha,
-                name="belt_top",
-            )
-            list_component_hat.append(belt_top)
-            height_origin += height_belt
-
-        sides_floor = primitives3D.ExtrudedProfile(
-            origin + extrusion_vector * height_origin,
-            x,
-            y,
-            outer_contour_floor,
-            [inner_contour_floor],
-            (list_height_polyfloor[enum + 1] - height_origin) * basis_plane.normal,
-            alpha=alpha,
-            name="sides_floor",
-        )
-
-        list_component_hat.append(sides_floor)
-        primitive_of_floor.append(sides_floor)
-
-        if with_borders:
-            r = 0.15
-            arc = d3d.Arc2D(
-                d3d.Point2D((0, 0)),
-                d3d.Point2D(((-1 + math.sqrt(2) / 2) * r, r * math.sqrt(2) / 2)),
-                d3d.Point2D((-r, r)),
-            )
-
-            contour_sweep = outer_contour_floor.Offset(r)
-
-            contour = d3d.Contour2D([arc])
-            wire_sweep = d3d.Wire3D(
-                [
-                    p.To3D(origin + extrusion_vector * list_height_polyfloor[enum + 1], x, y)
-                    for p in contour_sweep.primitives
-                ]
-            )
-            sweep = primitives3D.Sweep(contour, wire_sweep, alpha=alpha, name="congé")
-
-            list_component_hat.append(sweep)
-            list_contour_floor.append(contour_sweep)
-        else:
-            r = 0
-
-        if enum == len(list_polyfloor) - 2:
-            if with_borders:
-                list_component_hat.pop()
-                r_top = thickness_min
-                arc_top = d3d.Arc2D(
-                    d3d.Point2D((0, 0)),
-                    d3d.Point2D(((-1 + math.sqrt(2) / 2) * r_top, r_top * math.sqrt(2) / 2)),
-                    d3d.Point2D((-r_top, r_top)),
-                )
-                contour_top = d3d.Contour2D([arc_top])
-                contour_sweep_top = outer_contour_floor.Offset(r_top)
-
-                new_wire_sweep = d3d.Wire3D(
-                    [
-                        p.To3D(origin + extrusion_vector * (list_height_polyfloor[enum + 1]), x, y)
-                        for p in contour_sweep_top.primitives
-                    ]
-                )
-                sweep = primitives3D.Sweep(contour_top, new_wire_sweep, alpha=alpha, name="congé")
-                list_component_hat.append(sweep)
-
-                top = primitives3D.ExtrudedProfile(
-                    origin + extrusion_vector * list_height_polyfloor[enum + 1],
-                    x,
-                    y,
-                    contour_sweep_top,
-                    [],
-                    thickness_min * basis_plane.normal,
-                    alpha=alpha,
-                    name="top",
-                )
-            else:
-                top = primitives3D.ExtrudedProfile(
-                    origin + extrusion_vector * list_height_polyfloor[enum + 1],
-                    x,
-                    y,
-                    outer_contour_floor,
-                    [],
-                    thickness_min * basis_plane.normal,
-                    alpha=alpha,
-                    name="top",
-                )
-
-            list_component_hat.append(top)
-            primitive_of_floor.append(top)
-        primitives_floor.append(primitive_of_floor)
-
-    # fig, ax = plt.subplots()
-    # ax.set_aspect('equal')
-    # belt_top.outer_contour2d.MPLPlot(ax=ax)
-    # [pt.MPLPlot(ax=ax, color='r') for pt in belt_top.outer_contour2d.points]
-    # [inner.MPLPlot(ax=ax) for inner in belt_top.inner_contours2d]
-    # for inner in belt_top.inner_contours2d :
-    #     [pt.MPLPlot(ax=ax, color='g') for pt in inner.points]
-
-    if with_borders:
-        for k, contour_floor in enumerate(list_contour_floor):
-            if k < len(list_contour_floor) - 1:
-                rooftop = primitives3D.ExtrudedProfile(
-                    origin + extrusion_vector * list_height_polyfloor[k + 1],
-                    x,
-                    y,
-                    contour_floor,
-                    [list_inner[k + 1]],
-                    r * basis_plane.normal,
-                    alpha=alpha,
-                    name="rooftop",
-                )
-            else:
-                rooftop = primitives3D.ExtrudedProfile(
-                    origin + extrusion_vector * list_height_polyfloor[k + 1],
-                    x,
-                    y,
-                    contour_floor,
-                    [],
-                    r * basis_plane.normal,
-                    alpha=alpha,
-                    name="rooftop",
-                )
-            list_component_hat.append(rooftop)
-
+def random_component(index: int) -> Component:
+    """Draws a component with a random position, size, orientation and height. One in three is axis aligned."""
+    center = d3d.Point2D(random.uniform(XMIN, XMAX), random.uniform(YMIN, YMAX))
+    side = random.uniform(SIDE_MIN, SIDE_MAX)
+    length, width = side * random.uniform(0.2, 1.0), side * random.uniform(0.2, 1.0)
+    if index % 3 == 0:
+        direction = d3d.X2D
     else:
-        for k, outer_contour in enumerate(list_outer):
-            if k < len(list_outer) - 1:
-                rooftop = primitives3D.ExtrudedProfile(
-                    origin + extrusion_vector * list_height_polyfloor[k + 1],
-                    x,
-                    y,
-                    outer_contour,
-                    [list_inner[k + 1]],
-                    thickness_min * basis_plane.normal,
-                    alpha=alpha,
-                    name="rooftop",
-                )
-            else:
-                rooftop = primitives3D.ExtrudedProfile(
-                    origin + extrusion_vector * list_height_polyfloor[k + 1],
-                    x,
-                    y,
-                    outer_contour,
-                    [],
-                    thickness_min * basis_plane.normal,
-                    alpha=alpha,
-                    name="rooftop",
-                )
-            list_component_hat.append(rooftop)
+        angle = random.uniform(0, math.pi)
+        direction = d3d.Vector2D(math.cos(angle), math.sin(angle))
+    return Component(center, length, width, direction, random.uniform(HEIGHT_MIN, HEIGHT_MAX))
 
-    # m = d3d.VolumeModel(all_solid+[bottom])
-    # m.babylonjs(debug=True)
 
-    # m = d3d.VolumeModel(all_solid+[sides,bottom, belt])
-    # m.babylonjs(debug=True)
+def convex_hull(components: list[Component]) -> wires.ClosedPolygon2D:
+    """Counterclockwise convex hull of the corners of components."""
+    return wires.ClosedPolygon2D.points_convex_hull([point for component in components for point in component.points])
 
-    # m = d3d.VolumeModel(all_solid+list_component_hat)
-    # m.babylonjs(debug=True)
 
-    # m = d3d.VolumeModel(all_solid+[sides,bottom, belt]+list_component_hat)
-    # m.babylonjs()
-    primitives = all_solid + [bottom, sides, belt] + list_component_hat
+def inner_contour_of(polygon: wires.ClosedPolygon2D) -> primitives2d.ClosedRoundedLineSegments2D:
+    """
+    Rounds the corners of the hull, then offsets it outward so that the components fit inside.
 
-nb_primitives = len(primitives)
-away_frame = d3d.Frame3D(d3d.Point3D((100, 100, 100)), d3d.X3D, d3d.Y3D, d3d.Z3D)
-steps = [
-    [d3d.OXYZ] * nb_components + [away_frame] * (nb_primitives - nb_components),
-    [d3d.OXYZ] * (nb_components + 1) + [away_frame] * (nb_primitives - nb_components - 1),
-    [d3d.OXYZ] * (nb_components + 3) + [away_frame] * (nb_primitives - nb_components - 3),
-    [d3d.OXYZ] * (nb_components + 3 + len(primitives_floor[0]))
-    + [away_frame] * (nb_primitives - nb_components - 3 - len(primitives_floor[0])),
-    [d3d.OXYZ] * (nb_components + 3 + len(primitives_floor[0]) + len(primitives_floor[1]))
-    + [away_frame] * (nb_primitives - nb_components - 3 - len(primitives_floor[0]) - len(primitives_floor[1])),
-    [d3d.OXYZ] * nb_primitives,
-]
-volmod = d3d.MovingVolumeModel(primitives, steps)
-volmod.babylonjs()
+    The same corner radius for all the floors keeps the inner contour of a floor inside the one of the floor below.
+    """
+    radius = {i: CORNER_RADIUS for i in range(len(polygon.points))}
+    rounded = primitives2d.ClosedRoundedLineSegments2D(polygon.points, radius, adapt_radius=True)
+    return rounded.offset(CORNER_RADIUS)
+
+
+def extrusion(z: float, outer_contour, inner_contours, length: float, name: str) -> primitives3d.ExtrudedProfile:
+    """Extrusion along Z of a profile sketched in the horizontal plane at height z."""
+    frame = d3d.Frame3D(d3d.Point3D(0, 0, z), d3d.X3D, d3d.Y3D, d3d.Z3D)
+    return primitives3d.ExtrudedProfile(frame, outer_contour, inner_contours, length, alpha=ALPHA, name=name)
+
+
+components = [random_component(k) for k in range(N_COMPONENTS)]
+heights = sorted(component.height for component in components)
+
+# The belt lies on the lowest component, the lid starts above it.
+belt_z = heights[0]
+lid_z = belt_z + 2 * BELT_THICKNESS
+
+# Floors of the lid, as (footprint, ceiling height): the first floor contains all the components that go through the
+# belt, and a new floor starts when the components taller than a height have a footprint small enough compared to the
+# current floor.
+floors = []
+floor_z = lid_z
+footprint = convex_hull([component for component in components if component.height > belt_z])
+if footprint is None:
+    floors.append((convex_hull(components), lid_z + MINIMUM_FLOOR_HEIGHT))
+else:
+    for height in heights:
+        if height <= floor_z + MINIMUM_FLOOR_HEIGHT:
+            continue
+        next_footprint = convex_hull([component for component in components if component.height > height])
+        if next_footprint is None:
+            break
+        if next_footprint.area() < FLOOR_AREA_RATIO * footprint.area():
+            floors.append((footprint, height))
+            floor_z, footprint = height, next_footprint
+    floors.append((footprint, max(heights[-1], floor_z + MINIMUM_FLOOR_HEIGHT)))
+
+# Base: bottom plate, sides and lower half of the belt with the screw holes
+inner_contour = inner_contour_of(convex_hull(components))
+outer_contour = inner_contour.offset(THICKNESS)
+bottom = extrusion(-THICKNESS, outer_contour, [], THICKNESS, "bottom")
+sides = extrusion(0.0, outer_contour, [inner_contour], belt_z, "sides")
+
+screw_holes_line = inner_contour.offset(BELT_THICKNESS + SCREW_HOLES_CLEARANCE + 0.5 * SCREW_HOLES_DIAMETER)
+screw_holes_length = screw_holes_line.length()
+screw_holes = []
+for i in range(N_SCREWS):
+    point = screw_holes_line.point_at_abscissa(i * screw_holes_length / N_SCREWS)
+    circle = curves.Circle2D(d3d.Frame2D(point, d3d.X2D, d3d.Y2D), 0.5 * SCREW_HOLES_DIAMETER)
+    screw_holes.append(wires.Contour2D([edges.FullArc2D.from_curve(circle)]))
+
+belt_outer_contour = inner_contour.offset(2 * SCREW_HOLES_CLEARANCE + SCREW_HOLES_DIAMETER + BELT_THICKNESS)
+belt = extrusion(belt_z, belt_outer_contour, [inner_contour] + screw_holes, BELT_THICKNESS, "belt")
+
+# Lid: upper half of the belt, then the sides and the rooftop of each floor
+floor_inner_contours = [inner_contour_of(footprint) for footprint, _ in floors]
+belt_top = extrusion(
+    belt_z + BELT_THICKNESS, belt_outer_contour, [floor_inner_contours[0]] + screw_holes, BELT_THICKNESS, "belt top"
+)
+floor_primitives = []
+floor_z = lid_z
+for i, ((_, ceiling_z), floor_inner_contour) in enumerate(zip(floors, floor_inner_contours)):
+    floor_outer_contour = floor_inner_contour.offset(THICKNESS)
+    floor_sides = extrusion(floor_z, floor_outer_contour, [floor_inner_contour], ceiling_z - floor_z, f"floor {i + 1}")
+    # The rooftop is open on the next floor, if any
+    rooftop_holes = floor_inner_contours[i + 1 : i + 2]
+    rooftop = extrusion(ceiling_z, floor_outer_contour, rooftop_holes, THICKNESS, f"rooftop {i + 1}")
+    floor_primitives.append([floor_sides, rooftop])
+    floor_z = ceiling_z
+
+# Steps reveal the components, then the bottom, the sides and the belt, the top of the belt, and the floors one by one
+groups = [[component.solid for component in components], [bottom], [sides, belt], [belt_top]] + floor_primitives
+primitives = [primitive for group in groups for primitive in group]
+away_frame = d3d.Frame3D(d3d.Point3D(100, 100, 100), d3d.X3D, d3d.Y3D, d3d.Z3D)
+steps = []
+n_shown = 0
+for group in groups:
+    n_shown += len(group)
+    steps.append([d3d.OXYZ] * n_shown + [away_frame] * (len(primitives) - n_shown))
+
+model = core.MovingVolumeModel(primitives, steps, name="Random casing")
+model.babylonjs()

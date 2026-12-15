@@ -328,11 +328,11 @@ class MeshMixin:
         return hash(self) == hash(other)
 
     def _data_hash(self):
-        """Computation of hash for Dessia platform usage."""
+        """Computation of the data hash."""
         return hash(self)
 
     def _data_eq(self, other_object) -> bool:
-        """Equality for Dessia platform usage."""
+        """Data equality."""
         if other_object.__class__.__name__ != self.__class__.__name__:
             return False
         return self == other_object

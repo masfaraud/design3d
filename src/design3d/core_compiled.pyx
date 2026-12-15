@@ -3206,7 +3206,7 @@ class Frame3D(Basis3D):
 
     def __neg__(self):
         M = self.inverse_transfer_matrix()
-        new_origin = M.vector_multiplication(self.origin)
+        new_origin = -M.vector_multiplication(self.origin)
         return Frame3D(new_origin,
                        Vector3D(M.M11, M.M21, M.M31),
                        Vector3D(M.M12, M.M22, M.M32),

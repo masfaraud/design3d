@@ -56,8 +56,6 @@ class Stl:
 
     _standalone_in_db = True
 
-    _dessia_methods = ["from_text_stream", "from_text_stream", "to_closed_shell", "to_open_shell"]
-
     def __init__(self, triangles: list[d3df.Triangle3D], name: str = ""):
         warnings.warn(
             "'design3d.stl.Stl' class is deprecated. Use 'design3d.display.Mesh3D' instead",
