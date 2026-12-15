@@ -35,6 +35,17 @@ SHOWCASES = {
     "Motorcycle": "motorcycle_design.py",
 }
 
+# Visit statistics with GoatCounter, like the pages of the documentation (html_js_files in docs/source/conf.py)
+ANALYTICS_SCRIPT = (
+    '<script data-goatcounter="https://design3d.goatcounter.com/count" async src="https://gc.zgo.at/count.js">'
+    "</script>\n"
+)
+
+
+def add_analytics(page: str) -> str:
+    """Add the script of the visit statistics at the end of the head of an HTML page."""
+    return page.replace("</head>", ANALYTICS_SCRIPT + "</head>", 1)
+
 
 def slug(name: str) -> str:
     """File name of a page from the name of its model: ASCII, lowercase, words joined by hyphens."""
@@ -52,9 +63,12 @@ def export_showcase(script: str, output_folder: str) -> list[tuple[str, str]]:
 
     def save_page(model, *args, **kwargs):
         file_name = f"{slug(model.name)}.html"
-        model.save_babylonjs_to_file(
-            os.path.join(output_folder, file_name), merge_meshes=kwargs.get("merge_meshes", True)
-        )
+        file_path = os.path.join(output_folder, file_name)
+        model.save_babylonjs_to_file(file_path, merge_meshes=kwargs.get("merge_meshes", True))
+        with open(file_path, encoding="utf-8") as file:
+            page = file.read()
+        with open(file_path, "w", encoding="utf-8") as file:
+            file.write(add_analytics(page))
         pages.append((model.name, file_name))
         return file_name
 
@@ -128,7 +142,7 @@ def main(output_folder: str, base_url: str = "https://design3d.app/showcases/"):
         showcases_pages[title] = export_showcase(script, output_folder)
         print(f"{title}: {len(showcases_pages[title])} pages in {time.time() - start:.0f} s")
     with open(os.path.join(output_folder, "index.html"), "w", encoding="utf-8") as file:
-        file.write(index_page(showcases_pages))
+        file.write(add_analytics(index_page(showcases_pages)))
     file_names = [""] + [file_name for pages in showcases_pages.values() for _, file_name in pages]
     with open(os.path.join(output_folder, "sitemap.xml"), "w", encoding="utf-8") as file:
         file.write(sitemap(base_url, file_names))
