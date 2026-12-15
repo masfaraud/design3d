@@ -501,6 +501,24 @@ class TestClosedShell3D(unittest.TestCase):
             self.assertTrue(any(face.point_belongs(point1) for face in shell1.faces))
             self.assertTrue(any(face.point_belongs(point2) for face in shell2.faces))
 
+    def test_linesegment_intersections_near_circle(self):
+        # A segment leaving a tube close to the rim of its end face, bounded by arcs, crosses one face only
+        radius = 0.0065
+        contour = wires.ClosedPolygon2D(
+            [design3d.Point2D(x, y) for x, y in [(0.002, 0), (radius, 0), (radius, 0.008), (0.002, 0.008)]]
+        )
+        frame = design3d.Frame3D(design3d.O3D, design3d.X3D, design3d.Z3D, -design3d.Y3D)
+        tube = primitives3d.RevolvedProfile(frame, contour, design3d.O3D, design3d.Z3D)
+        direction = design3d.Vector3D(0.6, 0.8, 0.0)
+        for distance, face_class in ((0.998 * radius, faces.PlaneFace3D), (1.002 * radius, faces.CylindricalFace3D)):
+            with self.subTest(distance=distance):
+                # The segment crosses the plane of the end face at the given distance from the axis
+                middle = design3d.Point3D(0.0, 0.0, 0.008) + distance * direction
+                offset = 0.5 * radius * direction + 0.002 * design3d.Z3D
+                segment = edges.LineSegment3D(middle - offset, middle + offset)
+                intersections = list(tube.linesegment_intersections(segment))
+                self.assertEqual([type(face) for face, _ in intersections], [face_class])
+
     def test_volume(self):
         closed_shell = SerializableObject.from_json(os.path.join(folder, "test_shell_volume.json"))
         closed_shell2 = closed_shell.rotation(design3d.O3D - 0.95 * design3d.X3D, design3d.Z3D, numpy.pi / 2)

@@ -3286,9 +3286,13 @@ class Arc2D(ArcMixin, Edge):
         Check if a Point2D belongs to the Arc2D.
 
         """
-        distance_point_to_center = point.point_distance(self.circle.center)
-        if not math.isclose(distance_point_to_center, self.circle.radius, rel_tol=0.005):
-            return False
+        center, radius = self.circle.center, self.circle.radius
+        radial_deviation = abs(point.point_distance(center) - radius)
+        if radial_deviation > abs_tol:
+            # The extremities of an arc read from a file may be slightly off its circle: so are the points between them.
+            extremities_deviation = max(abs(end.point_distance(center) - radius) for end in (self.start, self.end))
+            if radial_deviation > extremities_deviation + abs_tol:
+                return False
         if point.is_close(self.start, abs_tol) or point.is_close(self.end, abs_tol):
             return True
         clockwise_arc = self.reverse() if self.is_trigo else self

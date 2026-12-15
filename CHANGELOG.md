@@ -129,6 +129,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Arc2D.point_belongs respects its `abs_tol` argument, instead of accepting points up to 0.5 % of the radius away from
+  the arc. Points slightly outside faces bounded by arcs were considered as on them, and Boolean operations could
+  randomly lose a face
 - ClosedShell3D.point_inside: a ray passing close to an edge of the shell, without crossing it exactly, is ambiguous and
   another one is used. Its crossings of the two faces of the edge were counted twice, which randomly gave a wrong result
   and Boolean operations with a missing or an extra face
