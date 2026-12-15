@@ -51,12 +51,13 @@ class TestExtrudedProfile(unittest.TestCase):
         self._assert_volume(profile, LENGTH)
 
     def test_negative_length(self):
-        """A negative length extrudes along -w, with or without draft, and gives a negative volume."""
+        """A negative length extrudes along -w, with or without draft, and gives the same positive volume."""
         for draft_angle in (0.0, DRAFT_ANGLE):
             profile = ExtrudedProfile(design3d.OXYZ, SQUARE, [], -LENGTH, draft_angle=draft_angle)
             self._assert_z_bounds(profile, -LENGTH, 0.0)
-            self.assertLess(profile.volume(), 0.0)
-            self.assertAlmostEqual(-profile.volume(), abs(shells.ClosedShell3D.volume(profile)))
+            positive_profile = ExtrudedProfile(design3d.OXYZ, SQUARE, [], LENGTH, draft_angle=draft_angle)
+            self.assertAlmostEqual(profile.volume(), positive_profile.volume())
+            self.assertAlmostEqual(profile.volume(), shells.ClosedShell3D.volume(profile))
 
     def test_draft_square(self):
         profile = ExtrudedProfile(design3d.OXYZ, SQUARE, [], LENGTH, draft_angle=DRAFT_ANGLE)

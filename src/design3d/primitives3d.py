@@ -760,17 +760,17 @@ class ExtrudedProfile(shells.ClosedShell3D):
 
         With a draft, each contour of a section is offset by a distance proportional to the height, so the area of
         the section is a quadratic function of the height and Simpson's rule gives the exact volume of each part.
+        The volume is positive, whatever the sign of the extrusion length.
 
         :return: the volume.
         """
         if not self._has_draft():
-            return self.area() * self.extrusion_length
+            return self.area() * abs(self.extrusion_length)
         volume = 0.0
         for start_height, end_height in self._parts():
             length = abs(end_height - start_height)
             volume += length / 6 * (self.area() + 4 * self._section_area(0.5 * length) + self._section_area(length))
-        # As for a straight extrusion, the volume has the sign of the extrusion length.
-        return math.copysign(volume, self.extrusion_length)
+        return volume
 
     def frame_mapping(self, frame: design3d.Frame3D, side: str):
         """
@@ -922,6 +922,7 @@ class RevolvedProfile(shells.ClosedShell3D):
         """
         Volume from Guldin formulae.
 
+        The volume is positive, whatever the sign of the revolution angle.
         """
         # Revolution axis expressed in the contour frame, both points with the frame origin as reference
         p1_2d = self.axis_point.to_2d(self.frame.origin, self.frame.u, self.frame.v)
@@ -930,7 +931,7 @@ class RevolvedProfile(shells.ClosedShell3D):
         com = self.contour2d.center_of_mass()
         if com is not False:
             dist = axis_2d.point_distance(com)
-            return self.angle * dist * self.contour2d.area()
+            return abs(self.angle) * dist * self.contour2d.area()
         return 0.0
 
     def rotation(self, center: design3d.Point3D, axis: design3d.Vector3D, angle: float):

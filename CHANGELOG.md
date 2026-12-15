@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   built and published by the CI on each push to master (`scripts/showcases/export_pages.py` exports the views)
 - Website: sitemaps of the documentation and of the 3D views, robots.txt, and Open Graph tags for link previews.
   The home page of the documentation presents the showcases
+- Website: visit statistics with GoatCounter (no cookies) on the documentation and the showcase pages
 - Blog on the website (ABlog, posts in Markdown with MyST): how the substation and high-speed train showcases were
   designed with a coding agent, and the prompts to do it again
 - babylonjs pages have a description and Open Graph tags for search engines and link previews, the name of the
@@ -130,6 +131,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `Line2D.create_tangent_circle` and `LineSegment2D.create_tangent_circle` give the circles tangent to two lines at
   a point of one of them, for parallel, perpendicular and concurrent lines. They raised a `TypeError`
+- mesh: `Mesh.point_to_element` finds the element containing a point, inside or on its edges. It raised an
+  `AttributeError`: `TriangularElement2D` had no primitives
+- `ExtrudedProfile.volume` with a negative extrusion length, and `RevolvedProfile.volume` with a negative angle, are
+  positive, as the volume of their shell
+- `Frame3D.__neg__` returns the inverse frame: its origin is `-P⁻¹·O`, so that `frame + (-frame)` and
+  `(-frame) + frame` are `OXYZ`. The origin lacked the minus sign
 - `ToroidalFace3D.area` and `SphericalFace3D.area` give the area of the face, not the area of its parametric domain
 - babylonjs viewer: orbiting around the point under the cursor no longer throws an error on pages that load the
   latest babylonjs from the CDN, such as the showcases of the website: the viewer read a private field of the camera
