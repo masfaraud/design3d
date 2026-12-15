@@ -6,7 +6,7 @@ import matplotlib.pyplot as plt
 
 import design3d
 from design3d.core import Assembly, VolumeModel
-from design3d.parts import DetailLevel, Interface, Material, StandardPart, get_material
+from design3d.parts import DetailLevel, Interface, Material, Part, StandardPart, get_material
 from design3d.primitives3d import Block
 
 
@@ -16,24 +16,17 @@ class Cube(StandardPart):
     standard = "TEST 1"
 
     def __init__(self, side: float, **kwargs):
-        StandardPart.__init__(self, **kwargs)
         self.side = side
+        frame = design3d.Frame3D(design3d.O3D, side * design3d.X3D, side * design3d.Y3D, side * design3d.Z3D)
+        interfaces = [
+            Interface("bottom", design3d.OXYZ.translation(design3d.Vector3D(0.0, 0.0, -0.5 * side))),
+            Interface("top", design3d.OXYZ.translation(design3d.Vector3D(0.0, 0.0, 0.5 * side))),
+        ]
+        StandardPart.__init__(self, Block(frame), interfaces, **kwargs)
 
     @property
     def designation(self) -> str:
         return f"{self.standard} - {1e3 * self.side:g}"
-
-    def _interfaces(self):
-        return [
-            Interface("bottom", design3d.OXYZ.translation(design3d.Vector3D(0.0, 0.0, -0.5 * self.side))),
-            Interface("top", design3d.OXYZ.translation(design3d.Vector3D(0.0, 0.0, 0.5 * self.side))),
-        ]
-
-    def _solid(self):
-        frame = design3d.Frame3D(
-            design3d.O3D, self.side * design3d.X3D, self.side * design3d.Y3D, self.side * design3d.Z3D
-        )
-        return Block(frame)
 
 
 class TestDetailLevel(unittest.TestCase):
@@ -43,6 +36,46 @@ class TestDetailLevel(unittest.TestCase):
 
     def test_from_int(self):
         self.assertIs(Cube(0.01, detail_level=2).detail_level, DetailLevel.DETAILED)
+
+
+class Spacer(Part):
+    """Part designed by a user, without interfaces nor designation of its own."""
+
+    def __init__(self, length: float, name: str = ""):
+        self.length = length
+        frame = design3d.Frame3D(design3d.O3D, 0.01 * design3d.X3D, 0.01 * design3d.Y3D, length * design3d.Z3D)
+        super().__init__(Block(frame), name=name)
+
+
+class TestPart(unittest.TestCase):
+    def test_from_solid(self):
+        solid = Block(design3d.OXYZ)
+        part = Part(solid, [Interface("center", design3d.OXYZ)], material=get_material("C45"), name="Cover")
+        self.assertIs(part.solid, solid)
+        self.assertEqual((part.name, part.designation, solid.name), ("Cover",) * 3)
+        self.assertEqual(solid.color, get_material("C45").color)
+        self.assertEqual(list(part.interfaces), ["center"])
+        self.assertEqual(repr(part), "Part('Cover')")
+
+    def test_subclass(self):
+        spacer = Spacer(0.02)
+        self.assertEqual((spacer.name, spacer.designation), ("Spacer", "Spacer"))
+        self.assertEqual(spacer.interfaces, {})
+        self.assertAlmostEqual(spacer.mass(), 2e-6 * 7850.0)
+        placed = spacer.placed(design3d.OXYZ.translation(design3d.Vector3D(1.0, 0.0, 0.0)))
+        self.assertIsInstance(placed, Spacer)
+        self.assertEqual(placed.length, 0.02)
+        self.assertAlmostEqual(placed.bounding_box.xmax, 1.005)
+
+    def test_rename(self):
+        # The solid follows the name of the part, as it is written in the STEP files
+        spacer = Spacer(0.02)
+        spacer.name = "Left spacer"
+        self.assertEqual(spacer.solid.name, "Left spacer")
+
+    def test_standard_part_needs_a_designation(self):
+        with self.assertRaises(TypeError):
+            StandardPart(Block(design3d.OXYZ), [])
 
 
 class TestStandardPart(unittest.TestCase):
@@ -75,7 +108,6 @@ class TestStandardPart(unittest.TestCase):
 
     def test_solid(self):
         solid = self.cube.solid
-        self.assertIs(solid, self.cube.solid)
         steel = get_material("S235JR")
         self.assertIs(self.cube.material, steel)
         self.assertEqual(solid.color, steel.color)

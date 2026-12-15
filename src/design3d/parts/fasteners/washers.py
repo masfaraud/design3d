@@ -54,15 +54,20 @@ class PlainWasher(StandardPart):
                 f"Unknown hardness class {hardness_class!r} for {self.standard}, "
                 f"available: {', '.join(self.HARDNESS_CLASSES)}"
             )
-        StandardPart.__init__(
-            self, detail_level=detail_level, material=self.HARDNESS_CLASSES[hardness_class], name=name
-        )
         inside_diameter, outside_diameter, thickness = iso_7089.DIMENSIONS[size]
         self.size = size
         self.hardness_class = hardness_class
         self.inside_diameter = 1e-3 * inside_diameter
         self.outside_diameter = 1e-3 * outside_diameter
         self.thickness = 1e-3 * thickness
+        StandardPart.__init__(
+            self,
+            self._solid(),
+            self._interfaces(),
+            detail_level=detail_level,
+            material=self.HARDNESS_CLASSES[hardness_class],
+            name=name,
+        )
 
     @property
     def designation(self) -> str:

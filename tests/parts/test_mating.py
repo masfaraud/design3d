@@ -6,7 +6,7 @@ import unittest
 import design3d
 from design3d import curves, edges, primitives3d, wires
 from design3d.core import Assembly, VolumeModel
-from design3d.parts import CustomPart, CylinderInterface, Interface, MateSolver, PlaneInterface, Side, axial_frame
+from design3d.parts import CylinderInterface, Interface, MateSolver, Part, PlaneInterface, Side, axial_frame
 from design3d.parts.fasteners import HexagonNut, PlainWasher, SocketHeadCapScrew
 
 PLATE_THICKNESS = 0.01
@@ -19,33 +19,32 @@ def cube() -> primitives3d.Block:
     )
 
 
-def holed_plate(top_origin: tuple[float, float] = (0.0, 0.0)) -> CustomPart:
+class HoledPlate(Part):
     """
     Plate of 60 x 40 x 10 mm with a clearance hole of 9 mm for M8 (ISO 273, medium series), as designed by a user.
 
     The hole is centered on the local frame, the plate lying between z = 0 and z = 10 mm. The origin of the top face
     interface can be moved away from the hole: any point of the face defines the plane.
     """
-    rectangle = wires.ClosedPolygon2D(
-        [design3d.Point2D(x, y) for x, y in ((-0.03, -0.02), (0.03, -0.02), (0.03, 0.02), (-0.03, 0.02))]
-    )
-    hole = wires.Contour2D([edges.FullArc2D.from_curve(curves.Circle2D(design3d.OXY, 0.0045))])
-    solid = primitives3d.ExtrudedProfile(design3d.OXYZ, rectangle, [hole], PLATE_THICKNESS)
-    top_frame = axial_frame(PLATE_THICKNESS).translation(design3d.Vector3D(*top_origin, 0.0))
-    return CustomPart(
-        "Plate",
-        solid,
-        [
+
+    def __init__(self, top_origin: tuple[float, float] = (0.0, 0.0)):
+        rectangle = wires.ClosedPolygon2D(
+            [design3d.Point2D(x, y) for x, y in ((-0.03, -0.02), (0.03, -0.02), (0.03, 0.02), (-0.03, 0.02))]
+        )
+        hole = wires.Contour2D([edges.FullArc2D.from_curve(curves.Circle2D(design3d.OXY, 0.0045))])
+        solid = primitives3d.ExtrudedProfile(design3d.OXYZ, rectangle, [hole], PLATE_THICKNESS)
+        top_frame = axial_frame(PLATE_THICKNESS).translation(design3d.Vector3D(*top_origin, 0.0))
+        interfaces = [
             PlaneInterface("top", top_frame, "Top face"),
             PlaneInterface("bottom", axial_frame(0.0, reverse=True), "Bottom face"),
             CylinderInterface("hole", axial_frame(0.0), diameter=0.009, length=PLATE_THICKNESS, side=Side.INTERNAL),
-        ],
-    )
+        ]
+        super().__init__(solid, interfaces, name="Plate")
 
 
-def bolted_plate(screw_length: float, plate: CustomPart = None, plate_placement=design3d.OXYZ):
+def bolted_plate(screw_length: float, plate: Part = None, plate_placement=design3d.OXYZ):
     """Screw, two washers and a nut through the hole of the plate, the head on the top face."""
-    plate = plate or holed_plate()
+    plate = plate or HoledPlate()
     screw = SocketHeadCapScrew("M8", screw_length)
     head_washer, nut_washer, nut = PlainWasher("M8"), PlainWasher("M8"), HexagonNut("M8")
     solver = MateSolver()
@@ -108,7 +107,7 @@ class TestBoltedPlate(unittest.TestCase):
         plate_placement = design3d.Frame3D(
             design3d.Point3D(0.1, -0.2, 0.3), design3d.Y3D, design3d.Z3D, design3d.X3D
         ).rotation(design3d.Point3D(0.1, -0.2, 0.3), design3d.Vector3D(1.0, 2.0, 3.0).unit_vector(), 0.7)
-        solver, parts = bolted_plate(0.025, holed_plate(top_origin=(0.02, 0.01)), plate_placement)
+        solver, parts = bolted_plate(0.025, HoledPlate(top_origin=(0.02, 0.01)), plate_placement)
         solution = solver.solve()
         self.assertTrue(solution.converged, solution.issues)
         self.check_stack(solution, parts, plate_placement)
@@ -158,8 +157,8 @@ class TestMateSolver(unittest.TestCase):
 
     def test_rigid_mate_and_unconnected_part(self):
         support, block, alone = (
-            CustomPart(
-                name, cube(), [Interface("frame", design3d.OXYZ.translation(design3d.Vector3D(0.0, 0.0, offset)))]
+            Part(
+                cube(), [Interface("frame", design3d.OXYZ.translation(design3d.Vector3D(0.0, 0.0, offset)))], name=name
             )
             for name, offset in (("Support", 0.1), ("Block", -0.05), ("Alone", 0.0))
         )
@@ -173,13 +172,13 @@ class TestMateSolver(unittest.TestCase):
         self.assertEqual(solution.free_degrees_of_freedom, 6)
         self.assertIn("Alone is not connected", solution.issues[0])
         with self.assertRaises(KeyError):
-            solution.placement(CustomPart("Other", cube(), []))
+            solution.placement(Part(cube(), name="Other"))
 
     def test_rotated_rigid_mate(self):
         # Initial guess exact: the solver keeps it
         target = design3d.OXYZ.rotation(design3d.O3D, design3d.X3D, 0.5 * math.pi)
-        support = CustomPart("Support", cube(), [Interface("frame", target)])
-        block = CustomPart("Block", cube(), [Interface("frame", design3d.OXYZ)])
+        support = Part(cube(), [Interface("frame", target)], name="Support")
+        block = Part(cube(), [Interface("frame", design3d.OXYZ)], name="Block")
         solver = MateSolver()
         solver.fix(support)
         solver.mate(support, "frame", block, "frame")

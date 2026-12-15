@@ -101,9 +101,6 @@ class SocketHeadCapScrew(StandardPart):
                     f"{', '.join(f'{standard_length:g}' for standard_length in lengths)}. "
                     "Use standard_length_only=False for another length."
                 )
-        StandardPart.__init__(
-            self, detail_level=detail_level, material=self.PROPERTY_CLASSES[property_class], name=name
-        )
         self.size = size
         self.length = length
         self.property_class = property_class
@@ -116,6 +113,14 @@ class SocketHeadCapScrew(StandardPart):
         # Reference thread length b of the standard, longer for the screws longer than 125 mm
         reference_thread_length = 1e-3 * (thread_length if length <= 0.125 + 1e-9 else thread_length + 6)
         self.thread_length = min(reference_thread_length, length)
+        StandardPart.__init__(
+            self,
+            self._solid(detail_level),
+            self._interfaces(),
+            detail_level=detail_level,
+            material=self.PROPERTY_CLASSES[property_class],
+            name=name,
+        )
 
     @staticmethod
     def standard_lengths(size: str) -> list[float]:
@@ -247,15 +252,15 @@ class SocketHeadCapScrew(StandardPart):
         faces = [face for face in body.faces if face is not top_face]
         return ClosedShell3D([holed_top_face, *faces, *socket_faces])
 
-    def _solid(self) -> ClosedShell3D:
+    def _solid(self, detail_level: DetailLevel) -> ClosedShell3D:
         """
-        Computes the solid of the screw at its detail level, in its local frame.
+        Computes the solid of the screw at a detail level, in its local frame.
         """
-        if self.detail_level == DetailLevel.ENVELOPE:
+        if detail_level == DetailLevel.ENVELOPE:
             return self._revolved_body(-self.head_height, 0.0, 0.0)
         head_chamfer = HEAD_CHAMFER_RATIO * self.head_height
         tip_chamfer = THREAD_HEIGHT_RATIO * self.pitch
-        if self.detail_level == DetailLevel.SIMPLIFIED:
+        if detail_level == DetailLevel.SIMPLIFIED:
             return self._revolved_body(-self.head_height, head_chamfer, tip_chamfer)
         return self._socket_body(head_chamfer, tip_chamfer)
 

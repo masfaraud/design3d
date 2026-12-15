@@ -70,9 +70,6 @@ class HexagonNut(StandardPart):
                 f"Unknown property class {property_class!r} for {self.standard}, "
                 f"available: {', '.join(self.PROPERTY_CLASSES)}"
             )
-        StandardPart.__init__(
-            self, detail_level=detail_level, material=self.PROPERTY_CLASSES[property_class], name=name
-        )
         pitch, width_across_flats, height = iso_4032.DIMENSIONS[size]
         self.size = size
         self.property_class = property_class
@@ -81,6 +78,14 @@ class HexagonNut(StandardPart):
         self.width_across_flats = 1e-3 * width_across_flats
         self.height = 1e-3 * height
         self.minor_diameter = self.nominal_diameter - MINOR_DIAMETER_RATIO * self.pitch
+        StandardPart.__init__(
+            self,
+            self._solid(detail_level),
+            self._interfaces(),
+            detail_level=detail_level,
+            material=self.PROPERTY_CLASSES[property_class],
+            name=name,
+        )
 
     @property
     def width_across_corners(self) -> float:
@@ -115,11 +120,11 @@ class HexagonNut(StandardPart):
             ),
         ]
 
-    def _solid(self):
+    def _solid(self, detail_level: DetailLevel):
         """
-        Computes the solid of the nut at its detail level, in its local frame.
+        Computes the solid of the nut at a detail level, in its local frame.
         """
-        if self.detail_level == DetailLevel.ENVELOPE:
+        if detail_level == DetailLevel.ENVELOPE:
             outer_contour = _circle_contour(0.5 * self.width_across_corners)
             inner_contours = []
         else:

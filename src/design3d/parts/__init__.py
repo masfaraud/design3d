@@ -1,12 +1,13 @@
 """
 Library of standard parts: parametric solids built from the dimension tables of the standards.
 
-Each part is a :class:`design3d.parts.base.StandardPart`: it has a designation, a detail level, a material from
+Each standard part is a :class:`design3d.parts.base.StandardPart`: it has a designation, a detail level, a material from
 :mod:`design3d.parts.materials` and named interfaces, and gives its solid in its own frame. The parts are grouped
-by theme in subpackages, for instance :mod:`design3d.parts.fasteners`.
+by theme in subpackages, for instance :mod:`design3d.parts.fasteners`. The parts designed by the user are made
+with :class:`design3d.parts.base.Part`, used as is or subclassed.
 """
 
-from design3d.parts.base import CustomPart, DetailLevel, Part, StandardPart
+from design3d.parts.base import DetailLevel, Part, StandardPart
 from design3d.parts.bill_of_materials import BillOfMaterials, BillOfMaterialsLine, bill_of_materials
 from design3d.parts.interfaces import (
     Compatibility,
@@ -27,7 +28,6 @@ __all__ = [
     "BillOfMaterials",
     "BillOfMaterialsLine",
     "Compatibility",
-    "CustomPart",
     "CylinderInterface",
     "DetailLevel",
     "Interface",

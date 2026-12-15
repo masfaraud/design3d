@@ -12,8 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - parts: library of standard parts, built from the dimension tables of their standards. `StandardPart` gives each
   part a designation, a detail level (envelope, simplified, detailed), a material giving its mass, and named
-  interfaces. `CustomPart` gives the solid and the interfaces of a part designed by the user, to assemble it with
-  the standard parts. A part is one solid in one material, and is a component of `core.Assembly` as the shells are
+  interfaces. The parts designed by the user subclass `Part`, or give it their solid and their interfaces, to be
+  assembled with the standard parts. A part is one solid in one material, and is a component of `core.Assembly` as the
+  shells are
 - parts.interfaces: typed interfaces (plane, cylinder, thread) and `check_compatibility`, telling whether two
   interfaces can mate and the joint they make (planar, cylindrical, helical), or why not (different thread sizes or
   pitches, two bores, a shaft larger than its bore)

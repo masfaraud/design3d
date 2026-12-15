@@ -9,15 +9,16 @@ the typed surfaces given in this local frame where other parts mate with it: the
 thread of a nut, the bore of a washer. The parts are placed from their interfaces by solving their mates
 with :class:`design3d.parts.mating.MateSolver`, or one part at a time with :meth:`Part.placement`.
 
-The standard parts are subclasses of :class:`StandardPart`. The parts designed by the user are :class:`CustomPart`,
-built from their solid and their interfaces.
+The parts designed by the user are subclasses of :class:`Part`, that compute their solid and their interfaces from
+their parameters and give them to its constructor. A solid that exists already, read from a STEP file for instance, is
+given to :class:`Part` itself. The standard parts are subclasses of :class:`StandardPart`.
 """
 
 from abc import ABC, abstractmethod
+from collections.abc import Iterable
 from copy import copy
 from dataclasses import replace
 from enum import IntEnum
-from functools import cached_property
 from typing import ClassVar
 
 import design3d
@@ -47,14 +48,31 @@ class DetailLevel(IntEnum):
 DEFAULT_MATERIAL = get_material("S235JR")
 
 
-class Part(ABC):
+class Part:
     """
-    Abstract part: one physical body, with a designation, a detail level, a material, interfaces and a solid.
+    Part: one physical body, with a designation, a material, interfaces and a solid.
 
-    A subclass gives its designation, its interfaces and its solid at each detail level. The solid is computed once, on first use: the parameters of a part must not be changed after its creation, a new part is created
-    instead.
+    It is used as is for a solid that exists already, or subclassed for a parametric part. The subclass sets its
+    parameters, computes its solid and its interfaces from them, and calls the constructor of `Part` last::
 
-    :param detail_level: The detail level of the solid of the part.
+        class Spacer(Part):
+            def __init__(self, diameter, length, name=""):
+                self.diameter = diameter
+                self.length = length
+                solid = Cylinder(axial_frame(0.5 * length), 0.5 * diameter, length)
+                interfaces = [PlaneInterface("top", axial_frame(length))]
+                super().__init__(solid, interfaces, name=name)
+
+            @property
+            def designation(self):
+                return f"Spacer {1e3 * self.diameter:g} x {1e3 * self.length:g}"
+
+    The parameters of a part must not be changed after its creation, as its solid would not follow: a new part is
+    created instead.
+
+    :param solid: The solid of the part, in its local frame. It gets the color of the material and the name of the
+        part.
+    :param interfaces: The interfaces of the part, in its local frame. Defaults to none.
     :param material: The material of the part, giving its mass and its color, from
         :mod:`design3d.parts.materials`. Defaults to S235JR.
     :param name: The name of the part in the models. Defaults to the designation of the part.
@@ -62,23 +80,28 @@ class Part(ABC):
 
     def __init__(
         self,
-        detail_level: DetailLevel = DetailLevel.SIMPLIFIED,
+        solid: ClosedShell3D,
+        interfaces: Iterable[Interface] = (),
         material: Material = DEFAULT_MATERIAL,
         name: str = "",
     ):
-        self.detail_level = DetailLevel(detail_level)
         self.material = material
         self._name = name
+        self.solid = self._dressed(solid)
+        self.interfaces = {interface.name: interface for interface in interfaces}
 
     def __repr__(self):
-        return f"{self.__class__.__name__}({self.designation!r}, detail_level={self.detail_level.name})"
+        return f"{self.__class__.__name__}({self.designation!r})"
 
     @property
-    @abstractmethod
     def designation(self) -> str:
         """
-        Designation of the part, as written on a bill of materials, for instance "ISO 4762 - M8 x 30 - 12.9".
+        Designation of the part, as written on a bill of materials: its name, or else the name of its class.
+
+        A parametric part should override it with its dimensions: a bill of materials counts together the parts of
+        same designation, material and mass.
         """
+        return self._name or self.__class__.__name__
 
     @property
     def name(self) -> str:
@@ -90,25 +113,7 @@ class Part(ABC):
     @name.setter
     def name(self, name: str):
         self._name = name
-
-    @abstractmethod
-    def _interfaces(self) -> list[Interface]:
-        """
-        Computes the interfaces of the part, in its local frame.
-        """
-
-    @abstractmethod
-    def _solid(self) -> ClosedShell3D:
-        """
-        Computes the solid of the part at its detail level, in its local frame.
-        """
-
-    @cached_property
-    def interfaces(self) -> dict[str, Interface]:
-        """
-        Interfaces of the part by name, their frames being given in the local frame of the part.
-        """
-        return {interface.name: interface for interface in self._interfaces()}
+        self.solid.name = self.name
 
     def interface(self, name: str) -> Interface:
         """
@@ -150,13 +155,6 @@ class Part(ABC):
         """
         return target_frame + (-self.interface(interface_name).frame)
 
-    @cached_property
-    def solid(self) -> ClosedShell3D:
-        """
-        Solid of the part at its detail level, colored by its material and named after the part.
-        """
-        return self._dressed(self._solid())
-
     def _dressed(self, solid: ClosedShell3D) -> ClosedShell3D:
         """
         Gives a solid the color of the material and the name of the part.
@@ -169,13 +167,13 @@ class Part(ABC):
 
     def volume(self) -> float:
         """
-        Volume of the solid of the part at its detail level, in m³.
+        Volume of the solid of the part, in m³.
         """
         return self.solid.volume()
 
     def mass(self) -> float:
         """
-        Mass of the part at its detail level, in kg, from the volume of its solid and the density of its material.
+        Mass of the part, in kg, from the volume of its solid and the density of its material.
         """
         return self.volume() * self.material.density
 
@@ -188,7 +186,6 @@ class Part(ABC):
         :return: A new part, with the same designation, material and dimensions.
         """
         part = copy(self)
-        # The cached properties are replaced in the copy only
         part.solid = self._dressed(self.solid.frame_mapping(frame, side))
         part.interfaces = {
             name: replace(interface, frame=interface.frame.frame_mapping(frame, side))
@@ -233,55 +230,37 @@ class Part(ABC):
         return self.solid.plot(ax, **kwargs)
 
 
-class StandardPart(Part):
+class StandardPart(Part, ABC):
     """
-    Abstract standard part, built from the dimension tables of its standard.
+    Abstract standard part, built from the dimension tables of its standard at a detail level.
+
+    :param solid: The solid of the part at its detail level, in its local frame.
+    :param interfaces: The interfaces of the part, in its local frame.
+    :param detail_level: The detail level of the solid of the part.
+    :param material: The material of the part, giving its mass and its color.
+    :param name: The name of the part in the models. Defaults to the designation of the part.
     """
 
     #: Reference of the standard defining the part, for instance "ISO 4762"
     standard: ClassVar[str] = ""
 
-
-class CustomPart(Part):
-    """
-    Part designed by the user, given by its solid and its interfaces, to be assembled with the standard parts.
-
-    For instance, a plate with a clearance hole gives its faces as :class:`design3d.parts.interfaces.PlaneInterface`
-    and its hole as an internal :class:`design3d.parts.interfaces.CylinderInterface`, to mate with a screw, washers
-    and a nut.
-
-    :param name: The name of the part, also its designation.
-    :param solid: The solid of the part, in its local frame. It gets the color of the material.
-    :param interfaces: The interfaces of the part, in its local frame.
-    :param material: The material of the part, giving its mass and its color.
-    """
-
     def __init__(
         self,
-        name: str,
         solid: ClosedShell3D,
-        interfaces: list[Interface],
+        interfaces: Iterable[Interface],
+        detail_level: DetailLevel = DetailLevel.SIMPLIFIED,
         material: Material = DEFAULT_MATERIAL,
+        name: str = "",
     ):
-        Part.__init__(self, material=material, name=name)
-        self._custom_solid = solid
-        self._custom_interfaces = list(interfaces)
+        self.detail_level = DetailLevel(detail_level)
+        Part.__init__(self, solid, interfaces, material=material, name=name)
+
+    def __repr__(self):
+        return f"{self.__class__.__name__}({self.designation!r}, detail_level={self.detail_level.name})"
 
     @property
+    @abstractmethod
     def designation(self) -> str:
         """
-        Designation of the part: its name.
+        Designation of the part in its standard, for instance "ISO 4762 - M8 x 30 - 12.9".
         """
-        return self._name
-
-    def _interfaces(self) -> list[Interface]:
-        """
-        Gives the interfaces of the part.
-        """
-        return self._custom_interfaces
-
-    def _solid(self) -> ClosedShell3D:
-        """
-        Gives the solid of the part.
-        """
-        return self._custom_solid
