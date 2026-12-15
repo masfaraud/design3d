@@ -1,5 +1,5 @@
 """
-Some Volmdlr models for curves.
+Some design3d models for curves.
 
 """
 

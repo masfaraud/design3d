@@ -28,6 +28,7 @@ scripts = [
     "wires/polygon2D.py",
     "wires/polygon3d.py",
     "wires/triangle2D.py",
+    "wires/rolling_circle_in_polygon.py",
     "wires/axial_symmetry.py",
     # Primitives
     "primitives/extrusion.py",
@@ -73,22 +74,44 @@ scripts = [
     "contours/contour_cut_by_wire.py",
     # Steps
     "step/read_steps.py",
+    "step/read_step_stream.py",
     # Stl
     "stl/read_stls.py",
+    "stl/read_stl_stream.py",
+    "stl/alphashape.py",
     # Distance
     "distance/arc3D_arc3D.py",
     "distance/arc3D_ls3D.py",
+    "distance/ls3D_ls3D.py",
+    "distance/cyl_cyl.py",
+    "distance/cyl_pf.py",
+    "distance/tore_cyl.py",
+    "distance/tore_pf.py",
+    "distance/tore_tore.py",
+    "distance/sweep_sweep.py",
     # Showcases
     "showcases/simple_shapes.py",
     "showcases/casing.py",
     "showcases/vessel.py",
     "showcases/high_speed_train/high_speed_train.py",
     "showcases/substation/substation.py",
+    "showcases/gear.py",
+    "showcases/random_casing.py",
+    # Tutorials
+    "tutorials/assembly.py",
+    "tutorials/cylinder_step_export.py",
+    "tutorials/ellipse_extrusion.py",
+    "tutorials/plane_face_with_holes.py",
+    "tutorials/toroidal_face.py",
+    # Moving volume models
+    "moving_volume_models/moving_block.py",
     # Mesh
     "mesh/read_msh_file.py",
     "mesh/geo_file_1.py",
     "mesh/geo_file_2.py",
     "mesh/geo_file_3.py",
+    "mesh/mesh2D.py",
+    "mesh/electric_machine.py",
     # display.py
     "display/mesh3d.py",
     "display/mesh_decimation.py",
@@ -101,6 +124,7 @@ scripts = [
     # Pixelization
     # Others
     "grid.py",
+    "bspline_curves.py",
 ]
 
 
@@ -136,10 +160,6 @@ for script_name in scripts:
     # Like the python interpreter, make the modules next to the script importable
     sys.path.insert(0, os.getcwd())
     with open(file_name, encoding="utf-8") as script:
-        # # Call babylon_data instead of babylonjs to avoid opening browser windows
-        # pattern = r'\.babylonjs\(.*?\)'
-        # replacement = r'.volmdlr_volume_model().babylon_data()'
-        # exec(re.sub(pattern, replacement, script.read()))
         exec(script.read())
 
     sys.path.pop(0)

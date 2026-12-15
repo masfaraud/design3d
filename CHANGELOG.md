@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   built and published by the CI on each push to master (`scripts/showcases/export_pages.py` exports the views)
 - Website: sitemaps of the documentation and of the 3D views, robots.txt, and Open Graph tags for link previews.
   The home page of the documentation presents the showcases
+- Website: visit statistics with GoatCounter (no cookies) on the documentation and the showcase pages
 - Blog on the website (ABlog, posts in Markdown with MyST): how the substation and high-speed train showcases were
   designed with a coding agent, and the prompts to do it again
 - babylonjs pages have a description and Open Graph tags for search engines and link previews, the name of the
@@ -130,6 +131,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - fem_mesher: a face whose contour primitives do not follow each other raises a `ValueError`, instead of crashing
   the process in the triangle library
+- `ExtrudedProfile.volume` with a negative extrusion length, and `RevolvedProfile.volume` with a negative angle, are
+  positive, as the volume of their shell
+- `Frame3D.__neg__` returns the inverse frame: its origin is `-P⁻¹·O`, so that `frame + (-frame)` and
+  `(-frame) + frame` are `OXYZ`. The origin lacked the minus sign
+- `ToroidalFace3D.area` and `SphericalFace3D.area` give the area of the face, not the area of its parametric domain
 - babylonjs viewer: orbiting around the point under the cursor no longer throws an error on pages that load the
   latest babylonjs from the CDN, such as the showcases of the website: the viewer read a private field of the camera
   (`_YToUpMatrix`), renamed `_yToUpMatrix` in babylonjs 9
@@ -258,6 +264,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - New logo of design3d, in the README and the documentation, which also gets it as favicon
+- Scripts written for volmdlr are ported to design3d and run by the CI: the tutorials, moved to `scripts/tutorials`,
+  the distance scripts, the gear and random casing showcases, the moving block, the 2D meshes and the alpha wraps of
+  STL files. `scripts/mesh/electric_machine.py` meshes the rotor and stator sections of an electric machine, drawn
+  with parameters, and replaces `mesher.py` and `to_be_meshed.py` that held them as serialized volmdlr objects. The
+  dessia_common workflows reading STEP and STL files become scripts reading them from streams
+- STEP files of the examples and tests name design3d as their originating system instead of volmdlr
 - babylonjs pages: babylonjs 9.38.1 replaces the 4.1 alpha embedded in the pages generated without the CDN, and the
   CDN is pinned to the same version instead of the latest release, so that both pages behave the same and a new
   babylonjs release cannot break the pages already published. Pages generated without the CDN weigh about 9 MB
@@ -307,6 +319,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `design3d.core.determinant`, `Surface2D.split_at_centers` and `Point3D.babylon_script`, which were unused
 - `RoundedLineSegments2D.get_offset_normal_vectors` and `RoundedLineSegments2D.get_offset_new_points`, helpers of
   `offset_lines` replaced by a simpler computation
+- `Stl._dessia_methods`, a leftover of the Dessia platform, and the tutorial notebook for Google Colab
 
 ### Build
 

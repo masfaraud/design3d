@@ -54,6 +54,9 @@ class TestRevolvedProfile(unittest.TestCase):
         self.assertAlmostEqual(profile.volume(), math.pi * (r_out**2 - r_in**2) * height)
         half_profile = RevolvedProfile(frame, contour, design3d.O3D, design3d.Z3D, angle=math.pi)
         self.assertAlmostEqual(half_profile.volume(), 0.5 * math.pi * (r_out**2 - r_in**2) * height)
+        # A negative angle revolves the other way, and gives the same positive volume
+        half_profile = RevolvedProfile(frame, contour, design3d.O3D, design3d.Z3D, angle=-math.pi)
+        self.assertAlmostEqual(half_profile.volume(), 0.5 * math.pi * (r_out**2 - r_in**2) * height)
 
     def test_volume_frame_origin_off_axis(self):
         # The contour frame origin is not on the revolution axis: the section spans radii 0.2 to 0.25
