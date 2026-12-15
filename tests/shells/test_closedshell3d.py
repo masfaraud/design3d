@@ -501,6 +501,52 @@ class TestClosedShell3D(unittest.TestCase):
             self.assertTrue(any(face.point_belongs(point1) for face in shell1.faces))
             self.assertTrue(any(face.point_belongs(point2) for face in shell2.faces))
 
+    def test_subtract_hexagon_socket_from_revolved_profile(self):
+        # Screw with a hexagon socket: the outline of the socket surrounds the center of the top disc of the head
+        head_diameter, head_height, width, depth, length = 0.013, 0.008, 0.006, 0.004, 0.030
+        profiles = {
+            "head": [(0, -head_height), (0.0065, -head_height), (0.0065, 0), (0, 0)],
+            "screw": [
+                (0, -head_height),
+                (0.006, -head_height),
+                (0.0065, -head_height + 0.0005),
+                (0.0065, 0),
+                (0.004, 0),
+                (0.004, length - 0.00125),
+                (0.00275, length),
+                (0, length),
+            ],
+        }
+        hexagon = primitives2d.RegularPolygon2D(6, width / math.sqrt(3))
+        socket_frame = design3d.Frame3D(
+            design3d.Point3D(0, 0, -head_height - 0.001), design3d.X3D, design3d.Y3D, design3d.Z3D
+        )
+        socket = primitives3d.ExtrudedProfile(socket_frame, hexagon, [], depth + 0.001)
+        frame = design3d.Frame3D(design3d.O3D, design3d.X3D, design3d.Z3D, -design3d.Y3D)
+        socket_volume = depth * math.sqrt(3) / 2 * width**2
+        for name, points in profiles.items():
+            with self.subTest(profile=name):
+                contour = wires.ClosedPolygon2D([design3d.Point2D(x, y) for x, y in points])
+                body = primitives3d.RevolvedProfile(frame, contour, design3d.O3D, design3d.Z3D)
+                # The volume of a shell comes from its triangulation, 0.5 % under the exact volume of the body here.
+                # The reference is the body with the edges split as in the result, for the same triangulation of the
+                # curved faces.
+                reference = shells.ClosedShell3D(shells.ClosedShell3D._imprint_vertices(body.faces))
+                # Repeated, as the classification of the faces casts random rays
+                for _ in range(5):
+                    result = body.subtract_to_closed_shell(socket)
+                    self.assertEqual(len(result), 1)
+                    # The bottom and the six sides of the socket are added
+                    self.assertEqual(len(result[0].faces), len(body.faces) + 7)
+                self.assertAlmostEqual(result[0].volume() / (reference.volume() - socket_volume), 1.0, places=9)
+                self.assertAlmostEqual(result[0].volume() / (body.volume() - socket_volume), 1.0, delta=0.006)
+                bbox = result[0].bounding_box
+                for bound, expected_bound in zip(
+                    (bbox.xmin, bbox.xmax, bbox.ymin, bbox.ymax, bbox.zmin, bbox.zmax),
+                    [-head_diameter / 2, head_diameter / 2] * 2 + [-head_height, points[-1][1]],
+                ):
+                    self.assertAlmostEqual(bound, expected_bound, places=9)
+
     def test_linesegment_intersections_near_circle(self):
         # A segment leaving a tube close to the rim of its end face, bounded by arcs, crosses one face only
         radius = 0.0065
