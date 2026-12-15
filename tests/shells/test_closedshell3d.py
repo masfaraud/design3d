@@ -440,6 +440,16 @@ class TestClosedShell3D(unittest.TestCase):
             shell.get_ray_casting_line_segment = lambda _point, rays=rays: rays
             self.assertFalse(shell.point_inside(point))
 
+    def test_point_inside_ray_near_edge(self):
+        # The first ray leaves the block by its top face, and crosses the plane of the side face 8e-7 above it: both
+        # faces are crossed within the tolerance, at two points further apart than it.
+        block = box(0, 0, 0, 1, 1, 1)
+        ray_near_edge = edges.LineSegment3D(design3d.O3D, design3d.Point3D(1 - 1.6e-6, 0, 1))
+        clean_ray = edges.LineSegment3D(design3d.O3D, design3d.Point3D(0.1, 0.2, 1))
+        self.assertEqual(sum(len(points) for _, points in block.linesegment_intersections(ray_near_edge)), 2)
+        block.get_ray_casting_line_segment = lambda _point: [ray_near_edge, clean_ray]
+        self.assertTrue(block.point_inside(design3d.O3D))
+
     def test_point_belongs(self):
         closed_shell = SerializableObject.from_json(
             os.path.join(folder, "test_closed_shell_point_belongs2.json")
