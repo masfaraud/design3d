@@ -3286,9 +3286,13 @@ class Arc2D(ArcMixin, Edge):
         Check if a Point2D belongs to the Arc2D.
 
         """
-        distance_point_to_center = point.point_distance(self.circle.center)
-        if not math.isclose(distance_point_to_center, self.circle.radius, rel_tol=0.005):
-            return False
+        center, radius = self.circle.center, self.circle.radius
+        radial_deviation = abs(point.point_distance(center) - radius)
+        if radial_deviation > abs_tol:
+            # The extremities of an arc read from a file may be slightly off its circle: so are the points between them.
+            extremities_deviation = max(abs(end.point_distance(center) - radius) for end in (self.start, self.end))
+            if radial_deviation > extremities_deviation + abs_tol:
+                return False
         if point.is_close(self.start, abs_tol) or point.is_close(self.end, abs_tol):
             return True
         clockwise_arc = self.reverse() if self.is_trigo else self
@@ -5161,12 +5165,18 @@ class LineSegment3D(LineSegment):
                 arc_point1 = design3d.O2D - design3d.X2D * radius
             else:
                 arc_point1 = design3d.O2D + design3d.X2D * radius
-            arc_point2 = arc_point1.rotation(design3d.O2D, angle / 2)
-            arc_point3 = arc_point1.rotation(design3d.O2D, angle)
-            arc = Arc2D.from_3_points(arc_point1, arc_point2, arc_point3)
-            outer_contour = design3d.wires.Contour2D(
-                [LineSegment2D(design3d.O2D, arc_point1), arc, LineSegment2D(arc_point3, design3d.O2D)]
-            )
+            if math.isclose(abs(angle), design3d.TWO_PI, abs_tol=1e-6):
+                # A full disc is bounded by its circle only. Joining the circle to the axis by two superposed radii
+                # would leave a slit in the disc, and a hole around the axis would cross the outer contour.
+                circle = design3d_curves.Circle2D(design3d.OXY, radius)
+                outer_contour = design3d.wires.Contour2D([FullArc2D(circle, arc_point1)])
+            else:
+                arc_point2 = arc_point1.rotation(design3d.O2D, angle / 2)
+                arc_point3 = arc_point1.rotation(design3d.O2D, angle)
+                arc = Arc2D.from_3_points(arc_point1, arc_point2, arc_point3)
+                outer_contour = design3d.wires.Contour2D(
+                    [LineSegment2D(design3d.O2D, arc_point1), arc, LineSegment2D(arc_point3, design3d.O2D)]
+                )
             face = design3d.faces.PlaneFace3D(surface, design3d.surfaces.Surface2D(outer_contour, []))
             faces.append(face)
         return faces

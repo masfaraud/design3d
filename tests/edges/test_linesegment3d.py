@@ -111,6 +111,20 @@ class TestLineSegment3D(unittest.TestCase):
         self.assertAlmostEqual(conical_face.surface3d.ref_radius, 0.5)
         self.assertAlmostEqual(conical_face.surface3d.semi_angle, math.pi / 4)
 
+    def test_revolution_full_turn_disc(self):
+        # The disc is bounded by its circle only, without a slit from the axis to the circle
+        for segment in (
+            edges.LineSegment3D(design3d.O3D, design3d.Point3D(1.0, 0.0, 0.0)),
+            edges.LineSegment3D(design3d.Point3D(1.0, 0.0, 0.0), design3d.O3D),
+        ):
+            for angle in (2 * math.pi, -2 * math.pi):
+                with self.subTest(start=segment.start, angle=angle):
+                    (disc,) = segment.revolution(design3d.O3D, design3d.Z3D, angle)
+                    self.assertAlmostEqual(disc.area(), math.pi)
+                    self.assertEqual(disc.surface2d.inner_contours, [])
+                    self.assertAlmostEqual(disc.outer_contour3d.length(), 2 * math.pi)
+                    self.assertTrue(disc.random_point_inside().is_close(design3d.O3D))
+
 
 if __name__ == "__main__":
     unittest.main()
