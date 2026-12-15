@@ -129,6 +129,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- curves: `Line2D.is_between_points`, `Circle2D.split` and `cut_by_line`, `Circle3D.split`, `extrusion` and
+  `revolution`, and `Ellipse3D.trim` raised an `AttributeError` when the edges, wires, surfaces or faces modules had
+  not been imported by the caller: design3d.curves now imports them, lazily to avoid a circular import
 - Revolution of a line segment touching the axis for a full turn (end discs of `RevolvedProfile`): the disc is bounded
   by its circle only, as in `Cylinder`, instead of an arc joined to the axis by two superposed radii. Subtracting a
   shape around the axis, such as the hexagon socket of a screw, no longer raises an AttributeError
