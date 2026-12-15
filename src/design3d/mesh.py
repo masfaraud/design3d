@@ -242,8 +242,10 @@ class TriangularElement2D(TriangularElement, d3dw.ClosedPolygon2D):
 
     def __init__(self, points, name: str = ""):
         super().__init__(points)
-        # self.points = points
         self.name = name
+        # The primitives of the contour, used by the methods inherited from Contour2D. Contour2D.__init__ is not
+        # called: its cache attribute _area would shadow the method _area of the element.
+        d3dw.Wire2D.__init__(self, self.line_segments, name=name)
         self.linear_elements = self._to_linear_elements()
         self.form_functions = self._form_functions()
         # self._line_segments = None
@@ -486,16 +488,16 @@ class ElementsGroup:
 
     def point_to_element(self, point):
         """
-        Checks if a point belongs to an element.
+        Searches the element containing a point, inside or on its edges.
 
-        :param point: A point2d/3d
-        :type point: Point2D/Point3D
+        :param point: A point2d
+        :type point: Point2D
 
-        :return: The input Element OR None
+        :return: The first element containing the point, or None
         """
 
         for element in self.elements:
-            if element.point_belongs(point):
+            if element.point_inside(point, include_edge_points=True):
                 return element
         return None
 
