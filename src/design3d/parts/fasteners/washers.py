@@ -27,7 +27,7 @@ class PlainWasher(StandardPart):
     :param size: The size of the thread of the screw the washer is for, for instance "M8".
     :param hardness_class: The hardness class: "200 HV" or "300 HV" for steel, "A2" or "A4" for stainless steel. It
         gives the material of the washer, a typical grade of this class (:attr:`HARDNESS_CLASSES`).
-    :param detail_level: The detail level of the solids of the washer.
+    :param detail_level: The detail level of the solid of the washer.
     :param name: The name of the washer in the models. Defaults to its designation.
     """
 
@@ -88,12 +88,12 @@ class PlainWasher(StandardPart):
             ),
         ]
 
-    def _solids(self):
+    def _solid(self):
         """
         Computes the solid of the washer, in its local frame.
         """
         # The hollow cylinder is centered on its frame
         frame = design3d.OXYZ.translation(design3d.Vector3D(0.0, 0.0, 0.5 * self.thickness))
-        return [
-            primitives3d.HollowCylinder(frame, 0.5 * self.inside_diameter, 0.5 * self.outside_diameter, self.thickness)
-        ]
+        return primitives3d.HollowCylinder(
+            frame, 0.5 * self.inside_diameter, 0.5 * self.outside_diameter, self.thickness
+        )

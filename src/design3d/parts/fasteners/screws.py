@@ -6,11 +6,16 @@ import math
 import re
 
 import design3d
-from design3d import curves, edges, primitives3d, wires
+from design3d import primitives3d, wires
+from design3d.edges import LineSegment2D
+from design3d.faces import PlaneFace3D
 from design3d.parts.base import DetailLevel, StandardPart
 from design3d.parts.data import iso_4762
 from design3d.parts.interfaces import CylinderInterface, PlaneInterface, Side, ThreadInterface, axial_frame
 from design3d.parts.materials import get_material
+from design3d.shells import ClosedShell3D
+from design3d.surfaces import Surface2D
+from design3d.wires import Contour2D
 
 # Height of the external thread profile, as a fraction of the pitch (ISO 68-1), used for the chamfer at the tip
 THREAD_HEIGHT_RATIO = 0.6134
@@ -45,14 +50,13 @@ class SocketHeadCapScrew(StandardPart):
 
     - ENVELOPE: a cylinder for the head and one for the shank.
     - SIMPLIFIED: chamfers of the top edge of the head and of the tip.
-    - DETAILED: hexagon socket in the head, and chamfer of the tip. The head is then made of two solids, the top of the
-      head holding the socket, and the top edge of the head is not chamfered.
+    - DETAILED: the same with the hexagon socket in the head.
 
     :param size: The size of the screw, for instance "M8".
     :param length: The nominal length l of the screw, under the head, in m.
     :param property_class: The property class: "8.8", "10.9" or "12.9" for steel, "A2-70" or "A4-70" for stainless
         steel. It gives the material of the screw, a typical grade of this class (:attr:`PROPERTY_CLASSES`).
-    :param detail_level: The detail level of the solids of the screw.
+    :param detail_level: The detail level of the solid of the screw.
     :param standard_length_only: If True, the length must be one of the nominal lengths of the standard for this size.
     :param name: The name of the screw in the models. Defaults to its designation.
     """
@@ -133,7 +137,7 @@ class SocketHeadCapScrew(StandardPart):
         to 8.8.
 
         :param designation: The designation of the screw.
-        :param detail_level: The detail level of the solids of the screw.
+        :param detail_level: The detail level of the solid of the screw.
         :param name: The name of the screw in the models. Defaults to its designation.
         :return: The screw.
         """
@@ -209,38 +213,62 @@ class SocketHeadCapScrew(StandardPart):
         section_frame = design3d.Frame3D(design3d.O3D, design3d.X3D, design3d.Z3D, -design3d.Y3D)
         return primitives3d.RevolvedProfile(section_frame, section, design3d.O3D, design3d.Z3D)
 
-    def _socket_head_top(self):
+    def _socket_body(self, head_chamfer: float, tip_chamfer: float) -> ClosedShell3D:
         """
-        Builds the top of the head holding the hexagon socket, over the socket depth.
+        Builds the body with the hexagon socket in its head, from its faces.
+
+        The top face of the solid body is replaced by the same face around the hexagon of the socket, and the sides
+        and the bottom of the socket are added. No boolean operation is needed.
         """
-        circle = curves.Circle2D(design3d.OXY, 0.5 * self.head_diameter)
-        outer_contour = wires.Contour2D([edges.FullArc2D.from_curve(circle)])
+        body = self._revolved_body(-self.head_height, head_chamfer, tip_chamfer)
+        top_face = min(body.faces, key=lambda face: face.bounding_box.zmax)
         # Hexagon of the socket, of circumradius s / √3 for a size s across flats
         circumradius = self.socket_size / math.sqrt(3)
-        socket = wires.ClosedPolygon2D(
-            [
-                design3d.Point2D(circumradius * math.cos(i * math.pi / 3), circumradius * math.sin(i * math.pi / 3))
-                for i in range(6)
-            ]
-        )
-        frame = design3d.Frame3D(
-            design3d.Point3D(0.0, 0.0, -self.head_height), design3d.X3D, design3d.Y3D, design3d.Z3D
-        )
-        return primitives3d.ExtrudedProfile(frame, outer_contour, [socket], self.socket_depth)
-
-    def _solids(self):
-        """
-        Computes the solids of the screw at its detail level, in its local frame.
-        """
-        tip_chamfer = THREAD_HEIGHT_RATIO * self.pitch
-        if self.detail_level == DetailLevel.ENVELOPE:
-            return [self._revolved_body(-self.head_height, 0.0, 0.0)]
-        if self.detail_level == DetailLevel.SIMPLIFIED:
-            head_chamfer = HEAD_CHAMFER_RATIO * self.head_height
-            return [self._revolved_body(-self.head_height, head_chamfer, tip_chamfer)]
-        # The socket is not subtracted from the head by a boolean operation: the head is split at the bottom of the
-        # socket, the top of the head being an extrusion of its outer circle around the hexagon of the socket
-        return [
-            self._revolved_body(-self.head_height + self.socket_depth, 0.0, tip_chamfer),
-            self._socket_head_top(),
+        corners = [
+            design3d.Point2D(circumradius * math.cos(i * math.pi / 3), circumradius * math.sin(i * math.pi / 3))
+            for i in range(6)
         ]
+        socket = primitives3d.ExtrudedProfile(
+            axial_frame(-self.head_height), wires.ClosedPolygon2D(corners), [], self.socket_depth
+        )
+        # Sides and bottom of the socket: all the faces of the prism but the one closing it in the top of the head
+        socket_top = min(socket.faces, key=lambda face: face.bounding_box.zmax)
+        socket_faces = [face for face in socket.faces if face is not socket_top]
+        plane = top_face.surface3d
+        hexagon = wires.ClosedPolygon2D(
+            [plane.point3d_to_2d(design3d.Point3D(corner.x, corner.y, -self.head_height)) for corner in corners]
+        )
+        # The contour of the disc made by the revolution goes to its center and back, through the socket: only its arcs
+        # are kept
+        edge_circle = Contour2D(
+            [edge for edge in top_face.surface2d.outer_contour.primitives if not isinstance(edge, LineSegment2D)]
+        )
+        holed_top_face = PlaneFace3D(plane, Surface2D(edge_circle, [hexagon]))
+        faces = [face for face in body.faces if face is not top_face]
+        return ClosedShell3D([holed_top_face, *faces, *socket_faces])
+
+    def _solid(self) -> ClosedShell3D:
+        """
+        Computes the solid of the screw at its detail level, in its local frame.
+        """
+        if self.detail_level == DetailLevel.ENVELOPE:
+            return self._revolved_body(-self.head_height, 0.0, 0.0)
+        head_chamfer = HEAD_CHAMFER_RATIO * self.head_height
+        tip_chamfer = THREAD_HEIGHT_RATIO * self.pitch
+        if self.detail_level == DetailLevel.SIMPLIFIED:
+            return self._revolved_body(-self.head_height, head_chamfer, tip_chamfer)
+        return self._socket_body(head_chamfer, tip_chamfer)
+
+    def volume(self) -> float:
+        """
+        Volume of the screw at its detail level, in m³.
+
+        With the socket, it is computed from the body and the hexagonal prism: the volume of the shell, computed on
+        its triangulation, would be 0.5 % lower.
+        """
+        if self.detail_level < DetailLevel.DETAILED:
+            return self.solid.volume()
+        body = self._revolved_body(
+            -self.head_height, HEAD_CHAMFER_RATIO * self.head_height, THREAD_HEIGHT_RATIO * self.pitch
+        )
+        return body.volume() - 0.5 * math.sqrt(3) * self.socket_size**2 * self.socket_depth

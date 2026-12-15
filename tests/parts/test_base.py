@@ -1,8 +1,11 @@
-import math
+import io
+import re
 import unittest
 
+import matplotlib.pyplot as plt
+
 import design3d
-from design3d.core import Assembly
+from design3d.core import Assembly, VolumeModel
 from design3d.parts import DetailLevel, Interface, Material, StandardPart, get_material
 from design3d.primitives3d import Block
 
@@ -26,11 +29,11 @@ class Cube(StandardPart):
             Interface("top", design3d.OXYZ.translation(design3d.Vector3D(0.0, 0.0, 0.5 * self.side))),
         ]
 
-    def _solids(self):
+    def _solid(self):
         frame = design3d.Frame3D(
             design3d.O3D, self.side * design3d.X3D, self.side * design3d.Y3D, self.side * design3d.Z3D
         )
-        return [Block(frame)]
+        return Block(frame)
 
 
 class TestDetailLevel(unittest.TestCase):
@@ -70,14 +73,14 @@ class TestStandardPart(unittest.TestCase):
         # The center of the cube is half a side along the w axis of the target
         self.assertTrue(placement.origin.is_close(target.origin + 0.01 * target.w))
 
-    def test_solids(self):
-        solids = self.cube.solids
-        self.assertIs(solids, self.cube.solids)
+    def test_solid(self):
+        solid = self.cube.solid
+        self.assertIs(solid, self.cube.solid)
         steel = get_material("S235JR")
         self.assertIs(self.cube.material, steel)
-        self.assertEqual(solids[0].color, steel.color)
-        self.assertTrue(all(face.color == steel.color for face in solids[0].faces))
-        self.assertEqual(solids[0].name, "TEST 1 - 20")
+        self.assertEqual(solid.color, steel.color)
+        self.assertTrue(all(face.color == steel.color for face in solid.faces))
+        self.assertEqual(solid.name, "TEST 1 - 20")
 
     def test_volume_mass(self):
         self.assertAlmostEqual(self.cube.volume(), 8e-6)
@@ -85,14 +88,49 @@ class TestStandardPart(unittest.TestCase):
         aluminium = Material("Aluminium", 2700.0, (0.8, 0.8, 0.82))
         self.assertAlmostEqual(Cube(0.02, material=aluminium).mass(), 8e-6 * 2700.0)
 
-    def test_assembly(self):
-        placement = self.cube.placement("bottom", design3d.OXYZ)
-        assembly = self.cube.assembly(placement)
-        self.assertIsInstance(assembly, Assembly)
-        self.assertEqual(assembly.name, "TEST 1 - 20")
-        bounding_box = assembly.bounding_box
-        self.assertTrue(math.isclose(bounding_box.zmin, 0.0, abs_tol=1e-9))
-        self.assertTrue(math.isclose(bounding_box.zmax, 0.02, abs_tol=1e-9))
+    def test_placed(self):
+        # The solid and the interfaces move together, the designation, material and color are kept
+        target = design3d.Frame3D(design3d.Point3D(1.0, 2.0, 3.0), design3d.Y3D, design3d.Z3D, design3d.X3D)
+        placed = self.cube.placed(self.cube.placement("bottom", target))
+        self.assertIsInstance(placed, Cube)
+        self.assertTrue(placed.interface("bottom").frame.is_close(target))
+        self.assertAlmostEqual(placed.bounding_box.xmin, 1.0)
+        self.assertAlmostEqual(placed.bounding_box.xmax, 1.02)
+        self.assertEqual(placed.designation, self.cube.designation)
+        self.assertEqual(placed.solid.color, self.cube.material.color)
+        self.assertAlmostEqual(placed.mass(), self.cube.mass())
+        # The part itself is not moved
+        self.assertAlmostEqual(self.cube.bounding_box.xmax, 0.01)
+        self.assertTrue(self.cube.interface("bottom").frame.origin.is_close(design3d.Point3D(0.0, 0.0, -0.01)))
+
+    def test_in_assembly(self):
+        # A part is a component of an assembly as a shell is, and stays a part once placed
+        placement = design3d.OXYZ.translation(design3d.Vector3D(0.1, 0.0, 0.0))
+        assembly = Assembly([self.cube, self.cube], [design3d.OXYZ, placement], name="Cubes")
+        self.assertIsInstance(assembly.primitives[1], Cube)
+        self.assertAlmostEqual(assembly.bounding_box.xmax, 0.11)
+        model = VolumeModel([assembly, self.cube])
+        self.assertEqual(len(model.get_shells()), 3)
+        self.assertAlmostEqual(sum(shell.volume() for shell in model.get_shells()), 3 * 8e-6)
+        tree = model.babylon_data()["tree"]
+        self.assertEqual([node["name"] for node in tree[0]["children"]], ["TEST 1 - 20"] * 2)
+
+    def test_to_step(self):
+        # The entity numbers are unique, and the position of the part is written in the assembly
+        placement = design3d.OXYZ.translation(design3d.Vector3D(0.125, 0.0, 0.0))
+        for primitive in (self.cube, Assembly([self.cube], [placement], name="Cubes")):
+            with self.subTest(primitive=primitive.name):
+                stream = io.StringIO()
+                VolumeModel([primitive]).to_step_stream(stream)
+                content = stream.getvalue()
+                numbers = re.findall(r"^#(\d+) =", content, re.MULTILINE)
+                self.assertEqual(len(numbers), len(set(numbers)))
+                self.assertEqual(content.count("MANIFOLD_SOLID_BREP"), 1)
+                self.assertIn("TEST 1 - 20", content)
+
+    def test_plot(self):
+        self.addCleanup(plt.close, "all")
+        self.assertIsNotNone(self.cube.plot())
 
 
 if __name__ == "__main__":

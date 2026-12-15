@@ -12,14 +12,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - parts: library of standard parts, built from the dimension tables of their standards. `StandardPart` gives each
   part a designation, a detail level (envelope, simplified, detailed), a material giving its mass, and named
-  interfaces. `CustomPart` gives the solids and the interfaces of a part designed by the user, to assemble it with
-  the standard parts
+  interfaces. `CustomPart` gives the solid and the interfaces of a part designed by the user, to assemble it with
+  the standard parts. A part is one solid in one material, and is a component of `core.Assembly` as the shells are
 - parts.interfaces: typed interfaces (plane, cylinder, thread) and `check_compatibility`, telling whether two
   interfaces can mate and the joint they make (planar, cylindrical, helical), or why not (different thread sizes or
   pitches, two bores, a shaft larger than its bore)
-- parts.assembly: `PartsAssembly` collects the mates of the interfaces of its parts and solves them at once for the
-  placements of the parts (least squares on the poses). The solution gives the free degrees of freedom and the
-  issues, such as a thread not fully engaged in a nut
+- parts.mating: `MateSolver` collects the mates of the interfaces of parts and solves them at once for the placements
+  of the parts (least squares on the poses). The solution gives a `core.Assembly` of the parts, the free degrees of
+  freedom and the issues, such as a thread not fully engaged in a nut
+- parts.bill_of_materials: parts and mass of an assembly, going through its sub-assemblies. The components without
+  material are listed apart
 - parts.materials: catalog of materials by standard designation or number (`get_material("S355J2")`,
   `get_material("1.4301")`): structural, engineering and stainless steels, grey and spheroidal graphite cast irons,
   wrought and cast aluminium alloys, copper and copper alloys. Each gives its density, its color, typical moduli and

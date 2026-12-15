@@ -42,7 +42,7 @@ class HexagonNut(StandardPart):
     :param size: The size of the nut, for instance "M8".
     :param property_class: The property class: "6", "8" or "10" for steel, "A2-70" or "A4-70" for stainless steel. It
         gives the material of the nut, a typical grade of this class (:attr:`PROPERTY_CLASSES`).
-    :param detail_level: The detail level of the solids of the nut.
+    :param detail_level: The detail level of the solid of the nut.
     :param name: The name of the nut in the models. Defaults to its designation.
     """
 
@@ -115,9 +115,9 @@ class HexagonNut(StandardPart):
             ),
         ]
 
-    def _solids(self):
+    def _solid(self):
         """
-        Computes the solids of the nut at its detail level, in its local frame.
+        Computes the solid of the nut at its detail level, in its local frame.
         """
         if self.detail_level == DetailLevel.ENVELOPE:
             outer_contour = _circle_contour(0.5 * self.width_across_corners)
@@ -132,4 +132,4 @@ class HexagonNut(StandardPart):
                 ]
             )
             inner_contours = [_circle_contour(0.5 * self.minor_diameter)]
-        return [primitives3d.ExtrudedProfile(design3d.OXYZ, outer_contour, inner_contours, self.height)]
+        return primitives3d.ExtrudedProfile(design3d.OXYZ, outer_contour, inner_contours, self.height)

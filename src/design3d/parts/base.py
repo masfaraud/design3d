@@ -1,22 +1,27 @@
 """
-Contract shared by the parts: designation, detail level, material, interfaces and solids.
+Contract shared by the parts: designation, detail level, material, interfaces and solid.
+
+A part is one physical body: one solid, in one material. A product made of several bodies, such as a bearing, is an
+assembly of parts. The parts are components of :class:`design3d.core.Assembly`, as the shells are.
 
 A part is built in its own frame, its local frame. Its interfaces, defined in :mod:`design3d.parts.interfaces`, are
 the typed surfaces given in this local frame where other parts mate with it: the bearing face under a screw head, the
-thread of a nut, the bore of a washer. The parts are placed from their interfaces by solving the joints of an assembly
-with :class:`design3d.parts.assembly.PartsAssembly`, or one part at a time with :meth:`Part.placement`.
+thread of a nut, the bore of a washer. The parts are placed from their interfaces by solving their mates
+with :class:`design3d.parts.mating.MateSolver`, or one part at a time with :meth:`Part.placement`.
 
 The standard parts are subclasses of :class:`StandardPart`. The parts designed by the user are :class:`CustomPart`,
-built from their solids and their interfaces.
+built from their solid and their interfaces.
 """
 
 from abc import ABC, abstractmethod
+from copy import copy
+from dataclasses import replace
 from enum import IntEnum
 from functools import cached_property
 from typing import ClassVar
 
 import design3d
-from design3d.core import Assembly
+from design3d.core import BoundingBox
 from design3d.parts.interfaces import Interface
 from design3d.parts.materials import Material, get_material
 from design3d.shells import ClosedShell3D
@@ -44,13 +49,12 @@ DEFAULT_MATERIAL = get_material("S235JR")
 
 class Part(ABC):
     """
-    Abstract part, with a designation, a detail level, a material, interfaces and solids.
+    Abstract part: one physical body, with a designation, a detail level, a material, interfaces and a solid.
 
-    A subclass gives its designation, its interfaces and its solids at each detail level. The solids are computed
-    once, on first use: the parameters of a part must not be changed after its creation, a new part is created
+    A subclass gives its designation, its interfaces and its solid at each detail level. The solid is computed once, on first use: the parameters of a part must not be changed after its creation, a new part is created
     instead.
 
-    :param detail_level: The detail level of the solids of the part.
+    :param detail_level: The detail level of the solid of the part.
     :param material: The material of the part, giving its mass and its color, from
         :mod:`design3d.parts.materials`. Defaults to S235JR.
     :param name: The name of the part in the models. Defaults to the designation of the part.
@@ -83,6 +87,10 @@ class Part(ABC):
         """
         return self._name or self.designation
 
+    @name.setter
+    def name(self, name: str):
+        self._name = name
+
     @abstractmethod
     def _interfaces(self) -> list[Interface]:
         """
@@ -90,9 +98,9 @@ class Part(ABC):
         """
 
     @abstractmethod
-    def _solids(self) -> list[ClosedShell3D]:
+    def _solid(self) -> ClosedShell3D:
         """
-        Computes the solids of the part at its detail level, in its local frame.
+        Computes the solid of the part at its detail level, in its local frame.
         """
 
     @cached_property
@@ -133,48 +141,96 @@ class Part(ABC):
 
         The frames are made to coincide whatever the types of the interfaces: this places a part on a known frame,
         for instance a screw on the frame at the entry of a hole. To place parts from the joints of their
-        interfaces, use :class:`design3d.parts.assembly.PartsAssembly`.
+        interfaces, use :class:`design3d.parts.mating.MateSolver`.
 
         :param interface_name: The name of the interface of the part to place on the target frame.
         :param target_frame: The frame, in the global frame, on which the interface is placed.
-        :return: The frame where the local frame of the part is placed, to pass to :meth:`assembly`.
+        :return: The frame where the local frame of the part is placed, to pass to :meth:`placed` or to an
+            assembly.
         """
         return target_frame + (-self.interface(interface_name).frame)
 
     @cached_property
-    def solids(self) -> list[ClosedShell3D]:
+    def solid(self) -> ClosedShell3D:
         """
-        Solids of the part at its detail level, in its local frame, colored by its material.
+        Solid of the part at its detail level, colored by its material and named after the part.
         """
-        solids = self._solids()
-        for solid in solids:
-            solid.color = self.material.color
-            for face in solid.faces:
-                face.color = self.material.color
-            solid.name = self.name
-        return solids
+        return self._dressed(self._solid())
+
+    def _dressed(self, solid: ClosedShell3D) -> ClosedShell3D:
+        """
+        Gives a solid the color of the material and the name of the part.
+        """
+        solid.color = self.material.color
+        for face in solid.faces:
+            face.color = self.material.color
+        solid.name = self.name
+        return solid
 
     def volume(self) -> float:
         """
-        Volume of the solids of the part at its detail level, in m³.
+        Volume of the solid of the part at its detail level, in m³.
         """
-        return sum(solid.volume() for solid in self.solids)
+        return self.solid.volume()
 
     def mass(self) -> float:
         """
-        Mass of the part at its detail level, in kg, from the volume of its solids and the density of its material.
+        Mass of the part at its detail level, in kg, from the volume of its solid and the density of its material.
         """
         return self.volume() * self.material.density
 
-    def assembly(self, placement: design3d.Frame3D = design3d.OXYZ) -> Assembly:
+    def frame_mapping(self, frame: design3d.Frame3D, side: str) -> "Part":
         """
-        Gives the part as an assembly of its solids, placed at a given frame, to add to a model or to export.
+        Gives the part moved by a frame mapping, its solid and its interfaces being moved together.
+
+        :param frame: The frame of the mapping.
+        :param side: "old" to place in the global frame the part given in the frame, "new" for the inverse.
+        :return: A new part, with the same designation, material and dimensions.
+        """
+        part = copy(self)
+        # The cached properties are replaced in the copy only
+        part.solid = self._dressed(self.solid.frame_mapping(frame, side))
+        part.interfaces = {
+            name: replace(interface, frame=interface.frame.frame_mapping(frame, side))
+            for name, interface in self.interfaces.items()
+        }
+        return part
+
+    def placed(self, placement: design3d.Frame3D) -> "Part":
+        """
+        Gives the part placed at a given frame, to add to a model. In an assembly, the part itself is given with its
+        position: `Assembly([part], [placement])`.
 
         :param placement: The frame where the local frame of the part is placed, for instance given by
             :meth:`placement`.
-        :return: The assembly of the solids of the part, named after the part.
+        :return: A new part, its solid and its interfaces being given in the global frame.
         """
-        return Assembly(self.solids, [placement] * len(self.solids), name=self.name)
+        return self.frame_mapping(placement, "old")
+
+    @property
+    def bounding_box(self) -> BoundingBox:
+        """
+        Bounding box of the solid of the part.
+        """
+        return self.solid.bounding_box
+
+    def babylon_meshes(self, merge_meshes: bool = True) -> list[dict]:
+        """
+        Gives the babylonjs meshes of the solid of the part.
+        """
+        return self.solid.babylon_meshes(merge_meshes=merge_meshes)
+
+    def to_step_product(self, current_id: int):
+        """
+        Writes the part as a STEP product, named after the part.
+        """
+        return self.solid.to_step_product(current_id)
+
+    def plot(self, ax=None, **kwargs):
+        """
+        Plots the solid of the part with matplotlib.
+        """
+        return self.solid.plot(ax, **kwargs)
 
 
 class StandardPart(Part):
@@ -188,14 +244,14 @@ class StandardPart(Part):
 
 class CustomPart(Part):
     """
-    Part designed by the user, given by its solids and its interfaces, to be assembled with the standard parts.
+    Part designed by the user, given by its solid and its interfaces, to be assembled with the standard parts.
 
     For instance, a plate with a clearance hole gives its faces as :class:`design3d.parts.interfaces.PlaneInterface`
     and its hole as an internal :class:`design3d.parts.interfaces.CylinderInterface`, to mate with a screw, washers
     and a nut.
 
     :param name: The name of the part, also its designation.
-    :param solids: The solids of the part, in its local frame. They get the color of the material.
+    :param solid: The solid of the part, in its local frame. It gets the color of the material.
     :param interfaces: The interfaces of the part, in its local frame.
     :param material: The material of the part, giving its mass and its color.
     """
@@ -203,12 +259,12 @@ class CustomPart(Part):
     def __init__(
         self,
         name: str,
-        solids: list[ClosedShell3D],
+        solid: ClosedShell3D,
         interfaces: list[Interface],
         material: Material = DEFAULT_MATERIAL,
     ):
         Part.__init__(self, material=material, name=name)
-        self._custom_solids = list(solids)
+        self._custom_solid = solid
         self._custom_interfaces = list(interfaces)
 
     @property
@@ -224,8 +280,8 @@ class CustomPart(Part):
         """
         return self._custom_interfaces
 
-    def _solids(self) -> list[ClosedShell3D]:
+    def _solid(self) -> ClosedShell3D:
         """
-        Gives the solids of the part.
+        Gives the solid of the part.
         """
-        return self._custom_solids
+        return self._custom_solid

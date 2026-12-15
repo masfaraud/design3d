@@ -1,7 +1,6 @@
 import math
 import unittest
 
-from design3d.core import VolumeModel
 from design3d.parts import DetailLevel, Side, get_material
 from design3d.parts.data import iso_4032
 from design3d.parts.fasteners import HexagonNut
@@ -46,7 +45,7 @@ class TestHexagonNut(unittest.TestCase):
     def test_all_sizes(self):
         for size, (_, width_across_flats, height) in iso_4032.DIMENSIONS.items():
             with self.subTest(size=size):
-                bounding_box = VolumeModel(HexagonNut(size).solids).bounding_box
+                bounding_box = HexagonNut(size).bounding_box
                 self.assertAlmostEqual(bounding_box.zmax, 1e-3 * height, 9)
                 # Two flats parallel to the x axis
                 self.assertAlmostEqual(bounding_box.ymax, 0.5e-3 * width_across_flats, 9)

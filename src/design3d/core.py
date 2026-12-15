@@ -161,6 +161,19 @@ def map_primitive_with_initial_and_final_frames(primitive, initial_frame, final_
     return primitive.frame_mapping(initial_frame, "new").frame_mapping(final_frame, "old")
 
 
+def _is_step_product(primitive) -> bool:
+    """
+    Tells if a primitive is written as a STEP product by its `to_step_product` method.
+
+    It is the case of the shells, and of the parts (`design3d.parts.Part`), that hold a solid.
+    """
+    return (
+        primitive.__class__.__name__ in ("OpenShell3D", "ClosedShell3D")
+        or hasattr(primitive, "shell_faces")
+        or hasattr(primitive, "solid")
+    )
+
+
 def _babylon_tree_node(primitive) -> dict:
     """Empty node of the babylonjs scene tree, describing a primitive of a model."""
     return {
@@ -1163,7 +1176,7 @@ class Assembly(DataEqualityObject):
         step_content += product_content
         assembly_frames = assembly_data[-1]
         for i, primitive in enumerate(self.components):
-            if primitive.__class__.__name__ in ("OpenShell3D", "ClosedShell3D") or hasattr(primitive, "shell_faces"):
+            if _is_step_product(primitive):
                 primitive_content, current_id, primitive_data = primitive.to_step_product(current_id)
                 assembly_frame_id = assembly_frames[0]
                 component_frame_id = assembly_frames[i + 1]
@@ -1654,7 +1667,7 @@ class VolumeModel(DataEqualityObject):
         current_id = 2
 
         for primitive in self.primitives:
-            if primitive.__class__.__name__ in ("OpenShell3D", "ClosedShell3D") or hasattr(primitive, "shell_faces"):
+            if _is_step_product(primitive):
                 primitive_content, primitive_id, _ = primitive.to_step_product(current_id)
             elif primitive.__class__.__name__ in ("Assembly", "Compound"):
                 primitive_content, primitive_id, _ = primitive.to_step(current_id)
@@ -2109,12 +2122,16 @@ class VolumeModel(DataEqualityObject):
             for prim in assembly.primitives:
                 if prim.__class__.__name__ in ("Assembly", "Compound"):
                     unpack_assembly(prim)
+                elif hasattr(prim, "solid"):
+                    list_shells.append(prim.solid)
                 elif hasattr(prim, "faces") or hasattr(prim, "shell_faces"):
                     list_shells.append(prim)
 
         for primitive in self.primitives:
             if primitive.__class__.__name__ in ("Assembly", "Compound"):
                 unpack_assembly(primitive)
+            elif hasattr(primitive, "solid"):
+                list_shells.append(primitive.solid)
             elif hasattr(primitive, "faces") or hasattr(primitive, "shell_faces"):
                 list_shells.append(primitive)
 

@@ -13,7 +13,7 @@ An interface has a type giving its geometry, and a frame given in the local fram
   with an internal thread of the same diameter, pitch and hand: a helical joint.
 
 :func:`check_compatibility` tells whether two interfaces can mate, and gives the joint they make. The joints are
-solved for the placement of the parts by :class:`design3d.parts.assembly.PartsAssembly`.
+solved for the placement of the parts by :class:`design3d.parts.mating.MateSolver`.
 """
 
 from dataclasses import dataclass, field

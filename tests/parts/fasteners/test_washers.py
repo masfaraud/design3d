@@ -1,7 +1,6 @@
 import math
 import unittest
 
-from design3d.core import VolumeModel
 from design3d.parts import Side, get_material
 from design3d.parts.data import iso_7089
 from design3d.parts.fasteners import PlainWasher
@@ -39,7 +38,7 @@ class TestPlainWasher(unittest.TestCase):
     def test_all_sizes(self):
         for size, (_, outside_diameter, thickness) in iso_7089.DIMENSIONS.items():
             with self.subTest(size=size):
-                bounding_box = VolumeModel(PlainWasher(size).solids).bounding_box
+                bounding_box = PlainWasher(size).bounding_box
                 self.assertAlmostEqual(bounding_box.zmin, 0.0, 9)
                 self.assertAlmostEqual(bounding_box.zmax, 1e-3 * thickness, 9)
                 self.assertAlmostEqual(bounding_box.xmax, 0.5e-3 * outside_diameter, 9)

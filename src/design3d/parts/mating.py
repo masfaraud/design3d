@@ -1,16 +1,18 @@
 """
-Assemblies of parts placed by solving the joints of their interfaces.
+Placement of the parts of an assembly by solving the mates of their interfaces.
 
-The mates of an assembly are collected, each one checked by :func:`design3d.parts.interfaces.check_compatibility`,
+The mates are collected, each one checked by :func:`design3d.parts.interfaces.check_compatibility`,
 and all of them are solved at once for the placements of the parts, by a least squares on the six degrees of freedom of
 each part that is not fixed:
 
->>> assembly = PartsAssembly()
->>> assembly.fix(plate)
->>> assembly.mate(screw, "shank", plate, "hole")
->>> assembly.mate(screw, "head_bearing", plate, "top")
->>> solution = assembly.solve()
->>> model = VolumeModel([solution.assembly()])
+>>> solver = MateSolver()
+>>> solver.fix(plate)
+>>> solver.mate(screw, "shank", plate, "hole")
+>>> solver.mate(screw, "head_bearing", plate, "top")
+>>> assembly = solver.solve().assembly("Bolted plate")
+
+The result is a :class:`design3d.core.Assembly`, whose components are the parts and whose positions are the solution
+of the mates. It does not keep the mates: to change a part, the solver is run again.
 
 The equations of the joints:
 
@@ -154,7 +156,7 @@ def _thread_engagement(mate: Mate, pose1: _Pose, pose2: _Pose) -> tuple[float, f
 
 
 @dataclass
-class AssemblySolution:
+class MateSolution:
     """
     Placements of the parts of an assembly, solution of its mates.
 
@@ -196,24 +198,20 @@ class AssemblySolution:
 
     def assembly(self, name: str = "") -> Assembly:
         """
-        Gives the placed parts as an assembly, to add to a model or to export.
+        Gives the assembly of the parts at their placements, to add to a model or to export.
 
         :param name: The name of the assembly.
-        :return: The assembly of the placed parts, each one being an assembly of its solids.
+        :return: The assembly, whose components are the parts and positions their placements.
         """
-        components = [part.assembly(placement) for part, placement in zip(self.parts, self.placements)]
-        return Assembly(components, [design3d.OXYZ] * len(components), name=name)
+        return Assembly(self.parts, self.placements, name=name)
 
 
-class PartsAssembly:
+class MateSolver:
     """
-    Assembly of parts, placed by solving the mates of their interfaces.
-
-    :param name: The name of the assembly.
+    Collects the mates of the interfaces of parts, and solves them for the placements of the parts.
     """
 
-    def __init__(self, name: str = ""):
-        self.name = name
+    def __init__(self):
         self.parts: list[Part] = []
         self.mates: list[Mate] = []
         self._fixed: dict[int, design3d.Frame3D] = {}
@@ -319,7 +317,7 @@ class PartsAssembly:
         placed2 = self._index(mate.part2) in placements
         return placed1 != placed2
 
-    def solve(self) -> AssemblySolution:
+    def solve(self) -> MateSolution:
         """
         Solves the mates of the assembly for the placements of its parts.
 
@@ -376,7 +374,7 @@ class PartsAssembly:
                         f"Thread not fully engaged in {mate}: {1e3 * engaged_length:.3g} mm engaged out of "
                         f"{1e3 * internal_length:.3g} mm"
                     )
-        return AssemblySolution(
+        return MateSolution(
             parts=list(self.parts),
             placements=[pose.to_frame() for pose in solved_poses],
             converged=converged,
