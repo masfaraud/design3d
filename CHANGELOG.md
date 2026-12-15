@@ -129,6 +129,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `Line2D.create_tangent_circle` and `LineSegment2D.create_tangent_circle` give the circles tangent to two lines at
+  a point of one of them, for parallel, perpendicular and concurrent lines. They raised a `TypeError`
 - mesh: `Mesh.point_to_element` finds the element containing a point, inside or on its edges. It raised an
   `AttributeError`: `TriangularElement2D` had no primitives
 - `ExtrudedProfile.volume` with a negative extrusion length, and `RevolvedProfile.volume` with a negative angle, are
