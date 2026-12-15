@@ -129,6 +129,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Surface2D.random_point_inside no longer returns points on the edge of a hole: Boolean operations, which classify the
+  faces with these points, could randomly lose a face with a hole
 - mesh: `Mesh.point_to_element` finds the element containing a point, inside or on its edges. It raised an
   `AttributeError`: `TriangularElement2D` had no primitives
 - `ExtrudedProfile.volume` with a negative extrusion length, and `RevolvedProfile.volume` with a negative angle, are
