@@ -97,6 +97,10 @@ scripts = [
     "showcases/substation/substation.py",
     "showcases/gear.py",
     "showcases/random_casing.py",
+    # Parts
+    "parts/screws.py",
+    "parts/nuts.py",
+    "parts/washers.py",
     # Tutorials
     "tutorials/assembly.py",
     "tutorials/cylinder_step_export.py",
