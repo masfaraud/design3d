@@ -101,6 +101,8 @@ scripts = [
     "parts/screws.py",
     "parts/nuts.py",
     "parts/washers.py",
+    "parts/steel_profiles.py",
+    "parts/rebars.py",
     # Tutorials
     "tutorials/assembly.py",
     "tutorials/cylinder_step_export.py",

@@ -30,12 +30,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - parts.fasteners: `SocketHeadCapScrew`, the hexagon socket head cap screws of ISO 4762 from M1.6 to M36, created
   from their size and length or from their designation (`"M8 x 30 - 12.9"`), `HexagonNut` (ISO 4032) and
   `PlainWasher` (ISO 7089)
-- parts.materials: reinforcing steel B500B, concretes from C20/25 to C50/60, softwood C24 and glued laminated timbers
-  GL24h and GL28h, with `Material.compressive_strength`
+- parts.structures: steel profiles cut to length, with the radii of their standards and their mass by meter: `IProfile`
+  (IPE, HEA and HEB of EN 10365), `ChannelProfile` (UPN), `EqualAngleProfile` (EN 10056-1), `SquareHollowProfile` and
+  `CircularHollowProfile` (EN 10210-2), and `ReinforcingBar` (EN 10080)
 - parts.fasteners: `HexagonHeadBolt`, the hexagon head bolts of ISO 4014 from M5 to M36. `HeadedScrew` is the base class
   shared with `SocketHeadCapScrew`
-- Scripts of the standard parts (`scripts/parts`): the screws, nuts and washers on a grid, one line per type, the sizes
-  in increasing order along the line
+- parts.materials: reinforcing steel B500B, concretes from C20/25 to C50/60, softwood C24 and glued laminated timbers
+  GL24h and GL28h, with `Material.compressive_strength`
+- Scripts of the standard parts (`scripts/parts`): the screws, nuts, washers, steel profiles and reinforcing bars on a
+  grid, one line per type, the sizes in increasing order along the line
 - Website [design3d.app](https://design3d.app): the documentation and the interactive 3D views of the showcases,
   built and published by the CI on each push to master (`scripts/showcases/export_pages.py` exports the views)
 - Website: sitemaps of the documentation and of the 3D views, robots.txt, and Open Graph tags for link previews.
