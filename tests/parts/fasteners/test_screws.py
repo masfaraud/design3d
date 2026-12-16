@@ -38,8 +38,8 @@ class TestSocketHeadCapScrew(unittest.TestCase):
         # Fully threaded when shorter than the reference thread length b = 28 mm
         self.assertAlmostEqual(SocketHeadCapScrew("M8", 0.02).thread_length, 0.02)
         self.assertAlmostEqual(self.screw.thread_length, 0.028)
-        # b is 6 mm longer for the screws longer than 125 mm
-        self.assertAlmostEqual(SocketHeadCapScrew("M20", 0.15).thread_length, 0.058)
+        # ISO 4762 gives a single thread length by size, b = 2 d + 12 mm, for the long screws too
+        self.assertAlmostEqual(SocketHeadCapScrew("M20", 0.15).thread_length, 0.052)
 
     def test_standard_lengths(self):
         lengths = SocketHeadCapScrew.standard_lengths("M8")

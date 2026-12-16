@@ -2,8 +2,8 @@
 Dimensions of the hexagon socket head cap screws, from ISO 4762:2004.
 
 Values in millimeters. For each size: thread pitch P (coarse thread), maximum head diameter dk of plain heads, maximum
-head height k, nominal socket size s (across flats), minimum socket depth t, reference thread length b (for the
-nominal lengths up to 125 mm), and the range of nominal lengths l of the standard.
+head height k, nominal socket size s (across flats), minimum socket depth t, reference thread length b, and
+the range of nominal lengths l of the standard.
 """
 
 # Nominal lengths of the standard, in millimeters

@@ -110,9 +110,8 @@ class SocketHeadCapScrew(StandardPart):
         self.head_height = 1e-3 * head_height
         self.socket_size = 1e-3 * socket_size
         self.socket_depth = 1e-3 * socket_depth
-        # Reference thread length b of the standard, longer for the screws longer than 125 mm
-        reference_thread_length = 1e-3 * (thread_length if length <= 0.125 + 1e-9 else thread_length + 6)
-        self.thread_length = min(reference_thread_length, length)
+        # Reference thread length b of the standard
+        self.thread_length = min(1e-3 * thread_length, length)
         StandardPart.__init__(
             self,
             self._solid(detail_level),
