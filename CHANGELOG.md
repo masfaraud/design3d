@@ -32,6 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `PlainWasher` (ISO 7089)
 - parts.materials: reinforcing steel B500B, concretes from C20/25 to C50/60, softwood C24 and glued laminated timbers
   GL24h and GL28h, with `Material.compressive_strength`
+- parts.fasteners: `HexagonHeadBolt`, the hexagon head bolts of ISO 4014 from M5 to M36. `HeadedScrew` is the base class
+  shared with `SocketHeadCapScrew`
 - Scripts of the standard parts (`scripts/parts`): the screws, nuts and washers on a grid, one line per type, the sizes
   in increasing order along the line
 - Website [design3d.app](https://design3d.app): the documentation and the interactive 3D views of the showcases,
