@@ -179,7 +179,8 @@ class Surface2D(DataEqualityObject):
         while True:
             inside_inner_contour = False
             for inner_contour in self.inner_contours:
-                if inner_contour.point_inside(point_inside_outer_contour):
+                # A point on the edge of a hole, within the tolerance, is not inside the surface.
+                if inner_contour.point_inside(point_inside_outer_contour, include_edge_points=True):
                     inside_inner_contour = True
             if not inside_inner_contour and point_inside_outer_contour is not None:
                 break

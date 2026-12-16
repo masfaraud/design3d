@@ -22,6 +22,12 @@ matplotlib = lazy_import("matplotlib")
 plt = lazy_import("matplotlib.pyplot")
 scipy_integrate = lazy_import("scipy.integrate")
 
+# edges, wires, surfaces and faces import this module: they are imported lazily to avoid a circular import
+design3d_edges = lazy_import("design3d.edges")
+design3d_wires = lazy_import("design3d.wires")
+design3d_surfaces = lazy_import("design3d.surfaces")
+design3d_faces = lazy_import("design3d.faces")
+
 
 def hyperbola_parabola_control_point_and_weight(start, start_tangent, end, end_tangent, point):
     """Gets control points and weights for hyperbola and parabola curves represented by bsplines."""
@@ -390,7 +396,7 @@ class Line(Curve):
         if point1.is_close(point2):
             return False
 
-        line_segment = design3d.edges.LineSegment2D(point1, point2)
+        line_segment = design3d_edges.LineSegment2D(point1, point2)
         if line_segment.line_intersections(self):
             return True
         return False
@@ -550,7 +556,7 @@ class Line2D(Line):
             vector_i, vector_a, vector_b, vector_c, vector_d
         )
 
-        if new_c[1] == 0 and new_d[1] == 0:
+        if math.isclose(new_c[1], 0.0, abs_tol=1e-9) and math.isclose(new_d[1], 0.0, abs_tol=1e-9):
             # Segments are on the same line: no solution
             return None, None
 
@@ -567,8 +573,8 @@ class Line2D(Line):
         #   => 2 SOLUTIONS
         # =============================================================================
 
-        line_ab = Line2D(design3d.Point2D(new_a), design3d.Point2D(new_b))
-        line_cd = Line2D(design3d.Point2D(new_c), design3d.Point2D(new_d))
+        line_ab = Line2D(new_a, new_b)
+        line_cd = Line2D(new_c, new_d)
         return self._get_concurrent_segments_tangent_circles(
             vector_i, vector_c, vector_d, design3d.Point2D.line_intersection(line_ab, line_cd), new_basis
         )
@@ -610,8 +616,7 @@ class Line2D(Line):
 
     @staticmethod
     def _change_reference_frame(vector_i, vector_a, vector_b, vector_c, vector_d):
-        new_u = design3d.Vector2D(vector_b - vector_a)
-        new_u = new_u.unit_vector()
+        new_u = (vector_b - vector_a).unit_vector()
         new_v = new_u.unit_normal_vector()
         new_basis = design3d.Frame2D(vector_i, new_u, new_v)
 
@@ -629,11 +634,11 @@ class Line2D(Line):
         """
 
         def vectors_from_line_and_point(line1, line2, point_):
-            vector_i = design3d.Vector2D(point_.x, point_.y)
-            vector_a = design3d.Vector2D(line1.point1.x, line1.point1.y)
-            vector_b = design3d.Vector2D(line1.point2.x, line1.point2.y)
-            vector_c = design3d.Vector2D(line2.point1.x, line2.point1.y)
-            vector_d = design3d.Vector2D(line2.point2.x, line2.point2.y)
+            vector_i = design3d.Point2D(point_.x, point_.y)
+            vector_a = design3d.Point2D(line1.point1.x, line1.point1.y)
+            vector_b = design3d.Point2D(line1.point2.x, line1.point2.y)
+            vector_c = design3d.Point2D(line2.point1.x, line2.point1.y)
+            vector_d = design3d.Point2D(line2.point2.x, line2.point2.y)
             return vector_i, vector_a, vector_b, vector_c, vector_d
 
         if math.isclose(line.point_distance(point), 0, abs_tol=1e-10):
@@ -652,9 +657,9 @@ class Line2D(Line):
         """
         segments_distance = abs(new_c[1] - new_a[1])
         radius = segments_distance / 2
-        new_circle_center = design3d.Point2D((0, np.sign(new_c[1] - new_a[1]) * radius))
+        new_circle_center = design3d.Point2D(0, np.sign(new_c[1] - new_a[1]) * radius)
         circle_center = new_basis.local_to_global_coordinates(new_circle_center)
-        circle = Circle2D(circle_center, radius)
+        circle = Circle2D.from_center_and_radius(circle_center, radius)
         return circle, None
 
     @staticmethod
@@ -663,17 +668,17 @@ class Line2D(Line):
         Computes tangent circle between perpendicular segments.
 
         """
-        line_ab = Line2D(design3d.Point2D(new_a), design3d.Point2D(new_b))
-        line_cd = Line2D(design3d.Point2D(new_c), design3d.Point2D(new_d))
+        line_ab = Line2D(new_a, new_b)
+        line_cd = Line2D(new_c, new_d)
         new_pt_k = design3d.Point2D.line_intersection(line_ab, line_cd)
 
         radius = abs(new_pt_k[0])
-        new_circle_center1 = design3d.Point2D((0, radius))
-        new_circle_center2 = design3d.Point2D((0, -radius))
+        new_circle_center1 = design3d.Point2D(0, radius)
+        new_circle_center2 = design3d.Point2D(0, -radius)
         circle_center1 = new_basis.local_to_global_coordinates(new_circle_center1)
         circle_center2 = new_basis.local_to_global_coordinates(new_circle_center2)
-        circle1 = Circle2D(circle_center1, radius)
-        circle2 = Circle2D(circle_center2, radius)
+        circle1 = Circle2D.from_center_and_radius(circle_center1, radius)
+        circle2 = Circle2D.from_center_and_radius(circle_center2, radius)
 
         return circle1, circle2
 
@@ -701,14 +706,14 @@ class Line2D(Line):
     @staticmethod
     def _get_concurrent_segments_tangent_circles(vector_i, vector_c, vector_d, new_point_k, new_basis):
         """Creates circles tangents to concurrent segments."""
-        point_k = design3d.Point2D(new_basis.local_to_global_coordinates(new_point_k))
+        point_k = new_basis.local_to_global_coordinates(new_point_k)
 
         if point_k.is_close(vector_i):
             return None, None
 
         # CHANGEMENT DE REPERE:
-        new_u2 = design3d.Vector2D(point_k - vector_i).unit_vector()
-        new_v2 = new_u2.copy()
+        new_u2 = (point_k - vector_i).unit_vector()
+        new_v2 = new_u2.unit_normal_vector()
         new_basis2 = design3d.Frame2D(vector_i, new_u2, new_v2)
         new_vector_c = new_basis2.global_to_local_coordinates(vector_c)
         new_vector_d = new_basis2.global_to_local_coordinates(vector_d)
@@ -720,8 +725,12 @@ class Line2D(Line):
         circle_center2 = new_basis2.local_to_global_coordinates(design3d.Point2D(0, radius2))
 
         if new_basis.global_to_local_coordinates(circle_center1)[1] > 0:
-            return Circle2D(circle_center1, radius1), Circle2D(circle_center2, radius2)
-        return Circle2D(circle_center2, radius2), Circle2D(circle_center1, radius1)
+            return Circle2D.from_center_and_radius(circle_center1, radius1), Circle2D.from_center_and_radius(
+                circle_center2, radius2
+            )
+        return Circle2D.from_center_and_radius(circle_center2, radius2), Circle2D.from_center_and_radius(
+            circle_center1, radius1
+        )
 
 
 class Line3D(Line):
@@ -1325,11 +1334,10 @@ class Circle2D(CircleMixin, ClosedCurve):
         if len(intersection_points) == 1:
             raise NotImplementedError
         if len(intersection_points) == 2:
-            linesegment = design3d.edges.LineSegment2D(intersection_points[0], intersection_points[1])
+            linesegment = design3d_edges.LineSegment2D(intersection_points[0], intersection_points[1])
             arc1, arc2 = self.split(intersection_points[0], intersection_points[1])
-            # from design3d import wires
-            contour1 = design3d.wires.Contour2D([arc1, linesegment.copy()])
-            contour2 = design3d.wires.Contour2D([arc2, linesegment.copy()])
+            contour1 = design3d_wires.Contour2D([arc1, linesegment.copy()])
+            contour2 = design3d_wires.Contour2D([arc2, linesegment.copy()])
             return [contour1, contour2]
         raise ValueError
 
@@ -1353,7 +1361,7 @@ class Circle2D(CircleMixin, ClosedCurve):
 
         :return: A list containing the two newly created Arc2D edges resulting from the split.
         """
-        return [design3d.edges.Arc2D(self, split_start, split_end), design3d.edges.Arc2D(self, split_end, split_start)]
+        return [design3d_edges.Arc2D(self, split_start, split_end), design3d_edges.Arc2D(self, split_end, split_start)]
 
     def line_intersections(self, line2d: Line2D, abs_tol=1e-9):
         """
@@ -1752,7 +1760,7 @@ class Circle3D(CircleMixin, ClosedCurve):
         :param object_dict: The dictionary containing all the step primitives that have already been instantiated.
         :type object_dict: dict
         :return: The corresponding Circle3D object.
-        :rtype: :class:`design3d.wires.Circle3D`
+        :rtype: :class:`design3d.curves.Circle3D`
         """
         length_conversion_factor = kwargs.get("length_conversion_factor", 1)
 
@@ -1865,7 +1873,7 @@ class Circle3D(CircleMixin, ClosedCurve):
         :param split_end:  split point 2.
         :return: A list with two split arc 3D.
         """
-        return [design3d.edges.Arc3D(self, split_start, split_end), design3d.edges.Arc3D(self, split_end, split_start)]
+        return [design3d_edges.Arc3D(self, split_start, split_end), design3d_edges.Arc3D(self, split_end, split_start)]
 
     def line_intersections(self, line: Line3D, abs_tol: float = 1e-6):
         """
@@ -1975,9 +1983,9 @@ class Circle3D(CircleMixin, ClosedCurve):
             v = self.normal.cross(u)
             w = extrusion_vector.copy()
             w = w.unit_vector()
-            cylinder = design3d.surfaces.CylindricalSurface3D(design3d.Frame3D(self.center, u, v, w), self.radius)
+            cylinder = design3d_surfaces.CylindricalSurface3D(design3d.Frame3D(self.center, u, v, w), self.radius)
             return [
-                design3d.faces.CylindricalFace3D.from_surface_rectangular_cut(
+                design3d_faces.CylindricalFace3D.from_surface_rectangular_cut(
                     cylinder, 0, design3d.TWO_PI, 0, extrusion_vector.norm()
                 )
             ]
@@ -1999,10 +2007,10 @@ class Circle3D(CircleMixin, ClosedCurve):
             raise NotImplementedError("Outside of plane revolution not supported")
 
         tore_radius = tore_center.point_distance(self.center)
-        surface = design3d.surfaces.ToroidalSurface3D(
+        surface = design3d_surfaces.ToroidalSurface3D(
             design3d.Frame3D(tore_center, u, v, axis), tore_radius, self.radius
         )
-        return [design3d.faces.ToroidalFace3D.from_surface_rectangular_cut(surface, 0, angle, 0, design3d.TWO_PI)]
+        return [design3d_faces.ToroidalFace3D.from_surface_rectangular_cut(surface, 0, angle, 0, design3d.TWO_PI)]
 
     def sweep(self, *args):
         """
@@ -2638,7 +2646,7 @@ class Ellipse3D(ConicMixin, EllipseMixin, ClosedCurve):
         :param object_dict: The dictionary containing all the step primitives that have already been instantiated.
         :type object_dict: dict
         :return: The corresponding Ellipse3D object.
-        :rtype: :class:`design3d.wires.Ellipse3D`
+        :rtype: :class:`design3d.curves.Ellipse3D`
         """
         length_conversion_factor = kwargs.get("length_conversion_factor", 1)
 
@@ -2763,8 +2771,8 @@ class Ellipse3D(ConicMixin, EllipseMixin, ClosedCurve):
         if not same_sense:
             ellipse = self.reverse()
         if point1.is_close(point2, abs_tol):
-            return design3d.edges.FullArcEllipse3D(ellipse, point1, self.name)
-        return design3d.edges.ArcEllipse3D(ellipse, point1, point2)
+            return design3d_edges.FullArcEllipse3D(ellipse, point1, self.name)
+        return design3d_edges.ArcEllipse3D(ellipse, point1, point2)
 
     def linesegment_intersections(self, linesegment, abs_tol: float = 1e-6):
         """

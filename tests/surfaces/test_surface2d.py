@@ -36,6 +36,18 @@ class TestSurface2D(unittest.TestCase):
             for bound, expected in zip(moved_surface.outer_contour.bounding_rectangle.bounds(), (-1, 0, 0, 1)):
                 self.assertAlmostEqual(bound, expected)
 
+    def test_random_point_inside_near_hole(self):
+        # A point in the hole, or outside it but on its edge within the tolerance, is not inside the surface
+        outer_contour = wires.ClosedPolygon2D([design3d.Point2D(*p) for p in [(-2, -2), (2, -2), (2, 2), (-2, 2)]])
+        hole = wires.ClosedPolygon2D([design3d.Point2D(*p) for p in [(-1, -1), (1, -1), (1, 1), (-1, 1)]])
+        surface = surfaces.Surface2D(outer_contour, [hole])
+        valid_point = design3d.Point2D(1.5, 0.3)
+        for x in (0.5, 1 - 5e-7, 1.0, 1 + 5e-7):
+            with self.subTest(x=x):
+                points = iter([design3d.Point2D(x, 0.3), valid_point])
+                outer_contour.random_point_inside = lambda points=points: next(points)
+                self.assertTrue(surface.random_point_inside().is_close(valid_point))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -478,6 +478,20 @@ class TestArc2D(unittest.TestCase):
         arc = Arc2D(curves.Circle2D(frame, 0.05), center + 0.05 * design3d.Y2D, center - 0.05 * design3d.Y2D)
         self._assert_bounds(arc.bounding_rectangle, (0.95, 1.0, 1.95, 2.05))
 
+    def test_point_belongs_tolerance(self):
+        for radius in (0.0065, 1.0, 100.0):
+            circle = curves.Circle2D(design3d.OXY, radius)
+            arc = Arc2D(circle, design3d.Point2D(radius, 0.0), design3d.Point2D(-radius, 0.0))
+            for angle in (0.3, 0.5 * math.pi, 2.5):
+                direction = design3d.Vector2D(math.cos(angle), math.sin(angle))
+                with self.subTest(radius=radius, angle=angle):
+                    self.assertTrue(arc.point_belongs(design3d.O2D + radius * direction))
+                    self.assertTrue(arc.point_belongs(design3d.O2D + (radius + 5e-7) * direction))
+                    self.assertFalse(arc.point_belongs(design3d.O2D + (radius + 5e-6) * direction))
+                    self.assertFalse(arc.point_belongs(design3d.O2D + (radius - 5e-6) * direction))
+                    self.assertTrue(arc.point_belongs(design3d.O2D + (radius + 5e-6) * direction, abs_tol=1e-5))
+                    self.assertFalse(arc.point_belongs(design3d.O2D - radius * direction))
+
 
 if __name__ == "__main__":
     unittest.main()
