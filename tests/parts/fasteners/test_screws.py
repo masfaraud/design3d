@@ -8,7 +8,7 @@ import design3d
 from design3d.core import VolumeModel
 from design3d.parts import DetailLevel, Side, get_material
 from design3d.parts.data import iso_4762
-from design3d.parts.fasteners import SocketHeadCapScrew
+from design3d.parts.fasteners import HexagonHeadBolt, SocketHeadCapScrew
 from design3d.parts.fasteners.screws import HEAD_CHAMFER_RATIO, THREAD_HEIGHT_RATIO
 from design3d.shells import ClosedShell3D
 
@@ -38,8 +38,8 @@ class TestSocketHeadCapScrew(unittest.TestCase):
         # Fully threaded when shorter than the reference thread length b = 28 mm
         self.assertAlmostEqual(SocketHeadCapScrew("M8", 0.02).thread_length, 0.02)
         self.assertAlmostEqual(self.screw.thread_length, 0.028)
-        # b is 6 mm longer for the screws longer than 125 mm
-        self.assertAlmostEqual(SocketHeadCapScrew("M20", 0.15).thread_length, 0.058)
+        # ISO 4762 gives a single thread length by size, b = 2 d + 12 mm, for the long screws too
+        self.assertAlmostEqual(SocketHeadCapScrew("M20", 0.15).thread_length, 0.052)
 
     def test_standard_lengths(self):
         lengths = SocketHeadCapScrew.standard_lengths("M8")
@@ -160,6 +160,46 @@ class TestSocketHeadCapScrew(unittest.TestCase):
             filepath = os.path.join(directory, "screw.step")
             model.to_step(filepath)
             self.assertGreater(os.path.getsize(filepath), 0)
+
+
+class TestHexagonHeadBolt(unittest.TestCase):
+    def test_dimensions(self):
+        bolt = HexagonHeadBolt("M20", 0.1, "10.9")
+        self.assertEqual(bolt.designation, "ISO 4014 - M20 x 100 - 10.9")
+        self.assertAlmostEqual(bolt.width_across_flats, 0.03)
+        self.assertAlmostEqual(bolt.head_height, 0.0125)
+        self.assertEqual(list(bolt.interfaces), ["head_bearing", "head_top", "tip", "shank", "thread"])
+        self.assertEqual(HexagonHeadBolt.from_designation("iso 4014 - M20x100 - 10.9").designation, bolt.designation)
+        with self.assertRaises(ValueError):
+            HexagonHeadBolt.from_designation("ISO 4762 - M20 x 100")
+
+    def test_thread_length(self):
+        # b = 46 mm for M20 up to 125 mm, 52 mm up to 200 mm, and 73 mm for M24 above
+        for size, length, thread_length in (("M20", 0.12, 0.046), ("M20", 0.2, 0.052), ("M24", 0.22, 0.073)):
+            with self.subTest(size=size, length=length):
+                self.assertAlmostEqual(HexagonHeadBolt(size, length).thread_length, thread_length)
+
+    def test_solid(self):
+        for size in HexagonHeadBolt.DIMENSIONS:
+            with self.subTest(size=size):
+                length = HexagonHeadBolt.standard_lengths(size)[0]
+                bolt = HexagonHeadBolt(size, length)
+                # Hexagonal head and shank in one shell, with no face between them
+                self.assertAlmostEqual(bolt.bounding_box.zmin, -bolt.head_height)
+                self.assertAlmostEqual(bolt.bounding_box.zmax, length)
+                self.assertAlmostEqual(bolt.bounding_box.xmax, 0.5 * bolt.width_across_corners)
+                head = math.sqrt(3) / 2 * bolt.width_across_flats**2 * bolt.head_height
+                shank = math.pi / 4 * bolt.nominal_diameter**2 * length
+                self.assertAlmostEqual(bolt.volume() / (head + shank), 1.0, delta=0.01)
+                self.assertAlmostEqual(bolt.solid.volume() / bolt.volume(), 1.0, delta=0.01)
+                envelope = HexagonHeadBolt(size, length, detail_level=DetailLevel.ENVELOPE)
+                self.assertGreater(envelope.volume(), bolt.volume())
+
+    def test_head_and_shank_joined(self):
+        bolt = HexagonHeadBolt("M20", 0.1)
+        for z in (-0.006, -1e-5, 1e-5, 0.05):
+            self.assertTrue(bolt.solid.point_inside(design3d.Point3D(0.001, 0.002, z)))
+        self.assertFalse(bolt.solid.point_inside(design3d.Point3D(0.012, 0.001, 0.001)))
 
 
 if __name__ == "__main__":

@@ -40,9 +40,12 @@ class TestMaterialsCatalog(unittest.TestCase):
         self.assertEqual(sum(len(materials_of_family(family)) for family in families), len(MATERIALS))
 
     def test_consistency(self):
-        numbers = [material.number for material in MATERIALS.values()]
+        # The concretes and the timbers have no number in their standards, and other ranges of properties
+        others = (MaterialFamily.CONCRETE, MaterialFamily.TIMBER)
+        metals = [material for material in MATERIALS.values() if material.family not in others]
+        numbers = [material.number for material in metals]
         self.assertEqual(len(numbers), len(set(numbers)))
-        for material in MATERIALS.values():
+        for material in metals:
             with self.subTest(material=material.name):
                 self.assertTrue(1000.0 < material.density < 10000.0)
                 self.assertTrue(all(0.0 <= component <= 1.0 for component in material.color))
@@ -51,6 +54,21 @@ class TestMaterialsCatalog(unittest.TestCase):
                 self.assertTrue(material.standard and material.number and material.condition)
                 if material.yield_strength is not None:
                     self.assertLess(material.yield_strength, material.tensile_strength)
+
+    def test_concretes_and_timbers(self):
+        concrete, timber = get_material("C30/37"), get_material("GL24h")
+        self.assertAlmostEqual(concrete.compressive_strength, 30e6)
+        self.assertAlmostEqual(concrete.young_modulus, 33e9)
+        self.assertIsNone(concrete.tensile_strength)
+        self.assertAlmostEqual(timber.compressive_strength, 24e6)
+        self.assertAlmostEqual(timber.tensile_strength, 19.2e6)
+        for family in (MaterialFamily.CONCRETE, MaterialFamily.TIMBER):
+            for material in materials_of_family(family):
+                with self.subTest(material=material.name):
+                    self.assertTrue(400.0 < material.density < 2600.0)
+                    self.assertTrue(10e9 < material.young_modulus < 40e9)
+                    self.assertTrue(10e6 < material.compressive_strength < 60e6)
+                    self.assertTrue(material.standard and material.condition)
 
     def test_custom_material(self):
         material = Material("PA6", 1140.0, (0.9, 0.9, 0.85))
