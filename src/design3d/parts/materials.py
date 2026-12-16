@@ -32,6 +32,9 @@ class MaterialFamily(Enum):
     CAST_ALUMINIUM_ALLOY = "Cast aluminium alloy"
     COPPER = "Copper"
     COPPER_ALLOY = "Copper alloy"
+    REINFORCING_STEEL = "Reinforcing steel"
+    CONCRETE = "Concrete"
+    TIMBER = "Timber"
     OTHER = "Other"
 
 
@@ -50,6 +53,8 @@ class Material:
     :param poisson_ratio: The Poisson's ratio. Typical value.
     :param yield_strength: The minimum yield strength (ReH or Rp0.2), in Pa, None if not given by the standard.
     :param tensile_strength: The minimum tensile strength Rm, in Pa, None if not given by the standard.
+    :param compressive_strength: The characteristic compressive strength, in Pa, for the concretes (cylinder strength
+        fck) and the timbers (parallel to the grain). None for the metals.
     :param condition: The condition and the dimension range for which the strengths are given.
     """
 
@@ -64,6 +69,7 @@ class Material:
     yield_strength: float | None = None
     tensile_strength: float | None = None
     condition: str = ""
+    compressive_strength: float | None = None
 
 
 # Colors of the families in the views
@@ -74,6 +80,9 @@ _ALUMINIUM_COLOR = (0.80, 0.81, 0.83)
 _COPPER_COLOR = (0.72, 0.45, 0.20)
 _BRASS_COLOR = (0.80, 0.65, 0.30)
 _BRONZE_COLOR = (0.70, 0.50, 0.25)
+_REINFORCING_STEEL_COLOR = (0.45, 0.30, 0.22)
+_CONCRETE_COLOR = (0.66, 0.65, 0.62)
+_TIMBER_COLOR = (0.82, 0.64, 0.40)
 
 
 def _steel(name, number, standard, family, yield_strength, tensile_strength, condition, density=7850.0):
@@ -121,6 +130,36 @@ def _material(
         None if yield_strength is None else yield_strength * _MPA,
         None if tensile_strength is None else tensile_strength * _MPA,
         condition,
+    )
+
+
+def _concrete(name, strength, young_modulus):
+    """Concrete of normal weight, its density being the one of the reinforced concrete."""
+    return Material(
+        name,
+        2500.0,
+        _CONCRETE_COLOR,
+        standard="EN 1992-1-1",
+        family=MaterialFamily.CONCRETE,
+        young_modulus=young_modulus * _GPA,
+        poisson_ratio=0.2,
+        condition="At 28 days, reinforced, uncracked",
+        compressive_strength=strength * _MPA,
+    )
+
+
+def _timber(name, standard, density, young_modulus, tensile_strength, compressive_strength):
+    """Timber, with its mean density, and its modulus and strengths parallel to the grain."""
+    return Material(
+        name,
+        density,
+        _TIMBER_COLOR,
+        standard=standard,
+        family=MaterialFamily.TIMBER,
+        young_modulus=young_modulus * _GPA,
+        tensile_strength=tensile_strength * _MPA,
+        condition="Parallel to the grain",
+        compressive_strength=compressive_strength * _MPA,
     )
 
 
@@ -327,6 +366,31 @@ _CATALOG = [
     ),
     _material("CuSn12-C", "CC483K", "EN 1982", _COPPER_ALLOY, 8700.0, _BRONZE_COLOR, 95, 0.34, None, None, "Cast"),
     _material("CuSn5Zn5Pb5-C", "CC491K", "EN 1982", _COPPER_ALLOY, 8800.0, _BRONZE_COLOR, 90, 0.34, None, None, "Cast"),
+    # Reinforcing steel, EN 1992-1-1 annex C: class B, tensile strength at least 1.08 times the yield strength
+    _material(
+        "B500B",
+        "1.0439",
+        "EN 10080",
+        MaterialFamily.REINFORCING_STEEL,
+        7850.0,
+        _REINFORCING_STEEL_COLOR,
+        200,
+        0.3,
+        500,
+        540,
+        "Ribbed bars",
+    ),  # fmt: skip
+    # Concretes, by cylinder / cube strength, with their secant modulus Ecm
+    _concrete("C20/25", 20, 30),
+    _concrete("C25/30", 25, 31),
+    _concrete("C30/37", 30, 33),
+    _concrete("C35/45", 35, 34),
+    _concrete("C40/50", 40, 35),
+    _concrete("C50/60", 50, 37),
+    # Softwood and homogeneous glued laminated timber
+    _timber("C24", "EN 338", 420.0, 11.0, 14.5, 21),
+    _timber("GL24h", "EN 14080", 420.0, 11.5, 19.2, 24),
+    _timber("GL28h", "EN 14080", 460.0, 12.6, 22.3, 28),
 ]
 
 #: Catalog of the materials, by designation
