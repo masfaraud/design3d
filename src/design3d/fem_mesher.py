@@ -548,6 +548,7 @@ class FEMMesher:
             for face in shell.faces:
                 mapping = face.primitives_mapping
                 contours = [face.surface2d.outer_contour, *face.surface2d.inner_contours]
+                self._check_contours_ordered(face, contours)
                 faces.append((face, contours, mapping))
                 for contour in contours:
                     for primitive2d in contour.primitives:
@@ -589,6 +590,23 @@ class FEMMesher:
                 surfaces.append(index)
             if isinstance(shell, design3d.shells.ClosedShell3D):
                 self.volumes.append(_Volume(shell, surfaces, size))
+
+    @staticmethod
+    def _check_contours_ordered(face, contours):
+        """
+        Checks that the primitives of each contour of a face follow each other, the end of a primitive being the
+        start of the next one. Otherwise, the boundary of the face given to the triangle library crosses itself, which
+        can crash the process.
+        """
+        for contour in contours:
+            rectangle = contour.bounding_rectangle
+            tolerance = 1e-4 * max(rectangle.xmax - rectangle.xmin, rectangle.ymax - rectangle.ymin, 1e-9)
+            if not contour.is_ordered(tolerance):
+                kind = "its outer contour" if contour is contours[0] else "one of its inner contours"
+                raise ValueError(
+                    f"Can not mesh the face {face.name or face.__class__.__name__}: the primitives of {kind} are "
+                    "not ordered, the end of a primitive is not the start of the next one"
+                )
 
     def _find_surface(self, surface: _Surface) -> int | None:
         """Finds a face of the model equal to a face of another shell."""
