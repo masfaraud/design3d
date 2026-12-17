@@ -274,6 +274,7 @@ if __name__ == "__main__":
         path = os.path.join(FOLDER, f"{site_key}.geojson")
         with open(path, "w", encoding="utf-8") as file:
             json.dump(collection, file, ensure_ascii=False, indent=1)
+            file.write("\n")
         roles = {}
         for feature in collection["features"]:
             roles[feature["properties"]["role"]] = roles.get(feature["properties"]["role"], 0) + 1
