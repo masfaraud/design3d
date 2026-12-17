@@ -82,6 +82,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   angle by default, as for a molded part, or their own angles, for instance to keep the thickness of stamped walls.
   A symmetric extrusion spans half its length on each side of the sketch plane, which is the neutral plane of the
   draft
+- Housing showcase (scripts/showcases/housing), first step: the buildable envelopes of small apartment buildings on
+  three real plots, construction sites of OpenStreetMap given as the union of OSM ways (a suburb of detached houses in
+  Bourg-la-Reine, a deep and narrow faubourg plot in Lyon 3e, a corner plot in Villeurbanne), with their streets
+  (OpenStreetMap), their neighbour buildings and their heights (IGN BD TOPO) and the graphic heights of the PLU-H of
+  Lyon. The sides of the plots (street frontages, lateral limits, rear limit) are found from the geometry, the rules of
+  the zones are transcribed from the written regulations of the PLUi Vallée Sud Grand Paris and of the PLU-H of Lyon
+  with the references of their articles, and the envelope cuts the plot into the bands along the streets and the back
+  of the plot, shrinks them by the setbacks of their façade heights and crowns them with an attic or a mansard roof.
+  A first estimate of the capacity of each plot follows (floor area, dwellings, social housing, parking spaces)
 - High-speed train showcase (scripts/showcases/high_speed_train): a double-deck trainset inspired by the TGV M,
   designed in two steps. The architecture allocates envelopes, interfaces and mass budgets to the systems (carbodies,
   Jacobs and motor bogies, transformer, machine room, pantograph, air conditioning, doors, gangways, battery), then
