@@ -8,7 +8,7 @@ between design systems, each one asking the others for changes: the car park and
 grid, the cores (stair and lift), the structure, the layouts of the dwellings with their rooms, doors, windows and
 fixtures, and the networks (water, drainage, ventilation, air conditioning with shared ducts and units on the roof).
 
-This first step builds the inputs of the design and the buildable envelope of each plot:
+The first steps build the inputs of the design, the buildable envelope of each plot and its car park:
 
 - The plots are real construction sites of OpenStreetMap (landuse=construction), each given as the union of OSM
   ways, read with their surroundings from open data in the folder data (see data/fetch_site_data.py): the streets
@@ -26,6 +26,15 @@ This first step builds the inputs of the design and the buildable envelope of ea
   and the back of the plot, shrunk by the setbacks of their façade heights, crowned by an attic or a mansard roof,
   the "demi-étage" of the top (see housing_components/envelope.py). A first estimate of the capacity of the plot
   (floor area, dwellings, parking spaces) follows from it.
+- The program of the developer is a mix of dwelling types (T1 to T5) and a market target of parking spaces per type,
+  which the living area of the envelope turns into dwellings, social dwellings and spaces (see
+  housing_components/program.py). The spaces required by the PLU are binding, the market target is a wish.
+- The car park is designed before the dwellings, because its ramp and its aisles are the most rigid part of the
+  building (see housing_components/parking.py): ramps perpendicular or parallel to the street, one way or two way,
+  at each end of the frontage, on basements whose area leaves the open ground of the PLU, on one to three levels
+  linked by scissor ramps. The core takes the place under the building where it goes up, the adapted spaces are next
+  to it. The layout holding the spaces of the PLU with the fewest levels is kept; when none holds them, the issues of
+  the car park make the program turn to larger dwellings, fewer for the same area.
 
 Data: (c) OpenStreetMap contributors, ODbL 1.0; IGN BD TOPO and RGE ALTI, Licence Ouverte 2.0; Métropole de Lyon,
 PLU-H, Licence Ouverte 2.0.
@@ -34,11 +43,13 @@ The lengths are in meters.
 """
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import housing_components
 import matplotlib.pyplot as plt
-from housing_components.envelope import BuildableEnvelope
+from housing_components.envelope import LIVING_AREA_RATIO, BuildableEnvelope
+from housing_components.parking import design_car_park
+from housing_components.program import Program
 from housing_components.site import Site
 from housing_components.zoning import ZONES
 
@@ -61,12 +72,30 @@ class HousingSpecification:
     Specification of the showcase.
 
     :param site_files: GeoJSON files of the sites, with their surroundings.
+    :param mixes: shares of the dwelling types of the program, by site file.
+    :param market_spaces: parking spaces per dwelling type that the market expects, by site file.
     :param context_radius: radius around the plot in which the neighbour buildings are shown.
     """
 
     site_files: tuple[str, ...] = tuple(
         os.path.join(DATA_FOLDER, name)
         for name in ("bourg_la_reine.geojson", "lyon_3e.geojson", "villeurbanne.geojson")
+    )
+    # Families in the suburb, small dwellings in the center of Lyon, a mixed program in Villeurbanne
+    mixes: dict = field(
+        default_factory=lambda: {
+            "bourg_la_reine.geojson": {"T2": 0.25, "T3": 0.40, "T4": 0.25, "T5": 0.10},
+            "lyon_3e.geojson": {"T1": 0.15, "T2": 0.35, "T3": 0.35, "T4": 0.15},
+            "villeurbanne.geojson": {"T2": 0.30, "T3": 0.40, "T4": 0.25, "T5": 0.05},
+        }
+    )
+    # A space for each dwelling in the suburb, few in the center of Lyon, served by the metro and the tramway
+    market_spaces: dict = field(
+        default_factory=lambda: {
+            "bourg_la_reine.geojson": {"T1": 0.5, "T2": 1.0, "T3": 1.0, "T4": 1.0, "T5": 2.0},
+            "lyon_3e.geojson": {"T1": 0.0, "T2": 0.25, "T3": 0.5, "T4": 1.0, "T5": 1.0},
+            "villeurbanne.geojson": {"T1": 0.3, "T2": 0.5, "T3": 0.7, "T4": 1.0, "T5": 1.0},
+        }
     )
     context_radius: float = 50.0
 
@@ -122,6 +151,7 @@ def context(site: Site, radius: float) -> list:
 
 specification = HousingSpecification()
 envelopes = []
+car_parks = []
 for site_file in specification.site_files:
     site = Site.from_geojson(site_file)
     zone = ZONES[site.properties["zone"]]
@@ -135,16 +165,40 @@ for site_file in specification.site_files:
     for line in envelope.report():
         print(f"  {line}")
     envelopes.append(envelope)
+
+    # Program, then the car park, which may ask the program for larger dwellings
+    site_key = os.path.basename(site_file)
+    floor_area = envelope.capacity()["floor area"]
+    program = Program(
+        specification.mixes[site_key],
+        specification.market_spaces[site_key],
+        LIVING_AREA_RATIO * floor_area,
+        zone.social_housing_ratio(floor_area),
+    )
+    designer, history = design_car_park(envelope, program, floor_area)
+    for iteration, (iteration_program, issues) in enumerate(history, start=1):
+        print(f"  program {iteration}: {iteration_program}")
+        for issue in issues:
+            print(f"    {issue}")
+    for line in designer.report():
+        print(f"  {line}")
+    car_park = designer.best()
+    car_parks.append(car_park)
+
     volumes = envelope.volumes()
-    VolumeModel(
-        context(site, specification.context_radius)
-        + [Assembly(volumes, [d3d.OXYZ] * len(volumes), name="Buildable envelope")],
-        name=f"Buildable envelope, {site.name}",
-    ).babylonjs()
+    solids = context(site, specification.context_radius) + [
+        Assembly(volumes, [d3d.OXYZ] * len(volumes), name="Buildable envelope")
+    ]
+    if car_park is not None:
+        car_park_volumes = car_park.volumes()
+        solids.append(Assembly(car_park_volumes, [d3d.OXYZ] * len(car_park_volumes), name="Car park"))
+    VolumeModel(solids, name=f"Buildable envelope and car park, {site.name}").babylonjs()
 
 # Plans of the plots: street frontages in blue, lateral limits in orange, rear limits in red, the envelope filled
-# and the attics outlined
+# and the attics outlined; the level -1 of the car park: ramps in grey, core in red, adapted spaces in blue
 _, axes = plt.subplots(1, len(envelopes), figsize=(6 * len(envelopes), 6))
-for ax, envelope in zip(axes, envelopes):
+for ax, envelope, car_park in zip(axes, envelopes, car_parks):
     envelope.plot(ax)
+    if car_park is not None:
+        car_park.plot(ax)
 plt.tight_layout()

@@ -91,6 +91,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with the references of their articles, and the envelope cuts the plot into the bands along the streets and the back
   of the plot, shrinks them by the setbacks of their façade heights and crowns them with an attic or a mansard roof.
   A first estimate of the capacity of each plot follows (floor area, dwellings, social housing, parking spaces)
+- Housing showcase, second step: the program of the developer (a mix of dwelling types, a market target of parking
+  spaces per type) and the underground car park designed before the dwellings. Ramps perpendicular or parallel to the
+  street, one way or two way, with the flat landing of the PLU and transitions at their ends, are tried at each end of
+  the frontages, on basements whose area leaves the open ground of the PLU and avoids its reserved locations, on one to
+  three levels linked by scissor ramps. The core takes two slots or the dead end of the aisle under the building, the
+  adapted spaces are next to it, and the layout holding the spaces of the PLU with the fewest levels is kept; when none
+  holds them, the program turns to larger dwellings.
 - High-speed train showcase (scripts/showcases/high_speed_train): a double-deck trainset inspired by the TGV M,
   designed in two steps. The architecture allocates envelopes, interfaces and mass budgets to the systems (carbodies,
   Jacobs and motor bogies, transformer, machine room, pantograph, air conditioning, doors, gangways, battery), then

@@ -169,6 +169,11 @@ class BuildableEnvelope:
             polygons = clip(polygons, side, 0.0)
         return polygons
 
+    @property
+    def free_plot(self) -> d3dw.ClosedPolygon2D:
+        """Plot without its reserved locations, where nothing may be built, even underground."""
+        return max(self._reserved_cut([self.site.polygon]), key=lambda polygon: polygon.area())
+
     def _parts(self) -> list[EnvelopePart]:
         """Parts of the envelope, after the setbacks of their façade height."""
         parts = []
