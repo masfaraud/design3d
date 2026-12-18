@@ -158,6 +158,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- edges: `FullArc2D.polygonization`, `LineSegment3D.extrusion` and `revolution`, `Arc3D.extrusion` and `revolution`,
+  `BSplineCurve3D.revolution` and `sweep`, and `BSplineCurve.from_bsplines` used `design3d.wires`, `surfaces` or
+  `faces` without importing them, and raised an `AttributeError` unless the caller had imported these modules. They
+  are now imported lazily by `design3d.edges`, as they import this module
 - `-basis` for a `Basis2D`, and `-frame` and `frame1 - frame2` for a `Frame2D` raised a `TypeError`: they indexed
   the `Matrix22` inverse transfer matrix as a numpy array. The opposite of a `Frame2D` is now its inverse frame, its
   composition with the frame giving the global frame

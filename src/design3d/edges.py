@@ -35,6 +35,11 @@ mpl_patches = lazy_import("matplotlib.patches")
 plt = lazy_import("matplotlib.pyplot")
 scipy_integrate = lazy_import("scipy.integrate")
 
+# wires, surfaces and faces import this module: they are imported lazily to avoid a circular import
+design3d_wires = lazy_import("design3d.wires")
+design3d_surfaces = lazy_import("design3d.surfaces")
+design3d_faces = lazy_import("design3d.faces")
+
 
 class Edge(DataEqualityObject):
     """
@@ -1641,7 +1646,7 @@ class BSplineCurve(Edge):
         :rtype: :class:`design3d.edges.BSplineCurve`
         """
         point_dimension = f"Wire{cls.__name__[-2::]}"
-        wire = getattr(design3d.wires, point_dimension)(bsplines)
+        wire = getattr(design3d_wires, point_dimension)(bsplines)
         ordered_wire = wire.order_wire()
 
         points, degree = [], []
@@ -3918,7 +3923,7 @@ class FullArc2D(FullArcMixin, Arc2D):
 
     def polygonization(self):
         """Creates a Polygon from a full arc 2d."""
-        return design3d.wires.ClosedPolygon2D(self.discretization_points(angle_resolution=15))
+        return design3d_wires.ClosedPolygon2D(self.discretization_points(angle_resolution=15))
 
     def plot(self, ax=None, edge_style: EdgeStyle = EdgeStyle()):
         """Plots a fullarc using Matplotlib."""
@@ -5060,7 +5065,7 @@ class LineSegment3D(LineSegment):
         """Calculates the parallel distance between two Line Segments 3D."""
         pt_a, pt_b, pt_c = self.start, self.end, other_linesegment.start
         vector_ab = design3d.Vector3D((pt_a - pt_b).vector).unit_vector()
-        plane1 = design3d.surfaces.Plane3D.from_3_points(pt_a, pt_b, pt_c)
+        plane1 = design3d_surfaces.Plane3D.from_3_points(pt_a, pt_b, pt_c)
         vector_ab_cross_normal = vector_ab.cross(plane1.frame.w)  # distance vector
         vector_ac = (pt_a - pt_c).vector
         return self._helper_paralel_distance(vector_ac, vector_ab, vector_ab_cross_normal)
@@ -5109,8 +5114,8 @@ class LineSegment3D(LineSegment):
         w = u.cross(v)
         length_1 = self.length()
         length_2 = extrusion_vector.norm()
-        plane = design3d.surfaces.Plane3D(design3d.Frame3D(self.start, u, v, w))
-        return [design3d.faces.PlaneFace3D.from_surface_rectangular_cut(plane, 0, length_1, 0, length_2)]
+        plane = design3d_surfaces.Plane3D(design3d.Frame3D(self.start, u, v, w))
+        return [design3d_faces.PlaneFace3D.from_surface_rectangular_cut(plane, 0, length_1, 0, length_2)]
 
     def _conical_revolution(self, params):
         """Creates a conical revolution of a Line Segment 3D."""
@@ -5132,9 +5137,9 @@ class LineSegment3D(LineSegment):
             frame_origin = apex + axis * (radius1 / math.tan(semi_angle))
             cone_frame = design3d.Frame3D(frame_origin, u, v, axis)
 
-        surface = design3d.surfaces.ConicalSurface3D(cone_frame, semi_angle, radius1)
+        surface = design3d_surfaces.ConicalSurface3D(cone_frame, semi_angle, radius1)
         return [
-            design3d.faces.ConicalFace3D.from_surface_rectangular_cut(
+            design3d_faces.ConicalFace3D.from_surface_rectangular_cut(
                 surface, 0, angle2, z1=0.0, z2=(radius2 - radius1) / math.tan(semi_angle)
             )
         ]
@@ -5143,9 +5148,9 @@ class LineSegment3D(LineSegment):
         """Creates a cylindrical revolution of a Line Segment 3D."""
         axis, u, p1_proj, dist1, _, angle = params
         v = axis.cross(u)
-        surface = design3d.surfaces.CylindricalSurface3D(design3d.Frame3D(p1_proj, u, v, axis), dist1)
+        surface = design3d_surfaces.CylindricalSurface3D(design3d.Frame3D(p1_proj, u, v, axis), dist1)
         return [
-            design3d.faces.CylindricalFace3D.from_surface_rectangular_cut(
+            design3d_faces.CylindricalFace3D.from_surface_rectangular_cut(
                 surface, 0, angle, 0, (self.end - self.start).dot(axis)
             )
         ]
@@ -5169,15 +5174,15 @@ class LineSegment3D(LineSegment):
                 # A full disc is bounded by its circle only. Joining the circle to the axis by two superposed radii
                 # would leave a slit in the disc, and a hole around the axis would cross the outer contour.
                 circle = design3d_curves.Circle2D(design3d.OXY, radius)
-                outer_contour = design3d.wires.Contour2D([FullArc2D(circle, arc_point1)])
+                outer_contour = design3d_wires.Contour2D([FullArc2D(circle, arc_point1)])
             else:
                 arc_point2 = arc_point1.rotation(design3d.O2D, angle / 2)
                 arc_point3 = arc_point1.rotation(design3d.O2D, angle)
                 arc = Arc2D.from_3_points(arc_point1, arc_point2, arc_point3)
-                outer_contour = design3d.wires.Contour2D(
+                outer_contour = design3d_wires.Contour2D(
                     [LineSegment2D(design3d.O2D, arc_point1), arc, LineSegment2D(arc_point3, design3d.O2D)]
                 )
-            face = design3d.faces.PlaneFace3D(surface, design3d.surfaces.Surface2D(outer_contour, []))
+            face = design3d_faces.PlaneFace3D(surface, design3d_surfaces.Surface2D(outer_contour, []))
             faces.append(face)
         return faces
 
@@ -5193,13 +5198,13 @@ class LineSegment3D(LineSegment):
         """
         inner_contours2d = []
         bigger_circle = design3d_curves.Circle2D(design3d.OXY, bigger_r)
-        outer_contour2d = design3d.wires.Contour2D(bigger_circle.split_at_abscissa(bigger_circle.length() * 0.5))
+        outer_contour2d = design3d_wires.Contour2D(bigger_circle.split_at_abscissa(bigger_circle.length() * 0.5))
         if not math.isclose(smaller_r, 0, abs_tol=1e-9):
             smaller_circle = design3d_curves.Circle2D(design3d.OXY, smaller_r)
             inner_contours2d = [
-                design3d.wires.Contour2D(smaller_circle.split_at_abscissa(smaller_circle.length() * 0.5))
+                design3d_wires.Contour2D(smaller_circle.split_at_abscissa(smaller_circle.length() * 0.5))
             ]
-        return [design3d.faces.PlaneFace3D(surface, design3d.surfaces.Surface2D(outer_contour2d, inner_contours2d))]
+        return [design3d_faces.PlaneFace3D(surface, design3d_surfaces.Surface2D(outer_contour2d, inner_contours2d))]
 
     @staticmethod
     def _helper_plane_revolution_arcs_and_lines(surface, bigger_r, smaller_r, angle):
@@ -5225,9 +5230,9 @@ class LineSegment3D(LineSegment):
         line1 = LineSegment2D(arc1_e, arc2_s)
         line2 = LineSegment2D(arc2_e, arc1_s)
 
-        outer_contour2d = design3d.wires.Contour2D([arc1, line1, arc2, line2])
+        outer_contour2d = design3d_wires.Contour2D([arc1, line1, arc2, line2])
 
-        return [design3d.faces.PlaneFace3D(surface, design3d.surfaces.Surface2D(outer_contour2d, []))]
+        return [design3d_faces.PlaneFace3D(surface, design3d_surfaces.Surface2D(outer_contour2d, []))]
 
     def _plane_revolution(self, params):
         """
@@ -5238,7 +5243,7 @@ class LineSegment3D(LineSegment):
         """
         axis, angle, p1_proj, u, distance_1, distance_2, line_intersection = params
         v = axis.cross(u)
-        surface = design3d.surfaces.Plane3D(design3d.Frame3D(p1_proj, u, v, axis))
+        surface = design3d_surfaces.Plane3D(design3d.Frame3D(p1_proj, u, v, axis))
         if self.point_belongs(line_intersection):
             return self._helper_intersecting_axis_plane_revolution(surface, distance_1, distance_2, angle)
         smaller_r, bigger_r = sorted([distance_1, distance_2])
@@ -5805,7 +5810,7 @@ class BSplineCurve3D(BSplineCurve):
             section_contour3d = section_contour2d.to_3d(point, normal, v_vector)
             contours.append(section_contour3d)
 
-        polys = [design3d.wires.ClosedPolygon3D(c.discretization_points(number_points=36)) for c in contours]
+        polys = [design3d_wires.ClosedPolygon3D(c.discretization_points(number_points=36)) for c in contours]
 
         size_v, size_u = len(polys[0].points), len(polys)
         degree_u, degree_v = 3, 3
@@ -5814,11 +5819,11 @@ class BSplineCurve3D(BSplineCurve):
         for poly in polys:
             points_3d.extend(poly.points)
 
-        bspline_surface3d = design3d.surfaces.BSplineSurface3D.from_points_interpolation(
+        bspline_surface3d = design3d_surfaces.BSplineSurface3D.from_points_interpolation(
             points_3d, size_u, size_v, degree_u, degree_v
         )
 
-        outer_contour = design3d.wires.Contour2D(
+        outer_contour = design3d_wires.Contour2D(
             [
                 design3d.edges.LineSegment2D(design3d.O2D, design3d.X2D.to_point()),
                 design3d.edges.LineSegment2D(design3d.X2D.to_point(), (design3d.X2D + design3d.Y2D).to_point()),
@@ -5826,9 +5831,9 @@ class BSplineCurve3D(BSplineCurve):
                 design3d.edges.LineSegment2D(design3d.Y2D.to_point(), design3d.O2D),
             ]
         )
-        surf2d = design3d.surfaces.Surface2D(outer_contour, [])
+        surf2d = design3d_surfaces.Surface2D(outer_contour, [])
 
-        bsface3d = design3d.faces.BSplineFace3D(bspline_surface3d, surf2d)
+        bsface3d = design3d_faces.BSplineFace3D(bspline_surface3d, surf2d)
         new_faces.append(bsface3d)
         return new_faces
 
@@ -5836,8 +5841,8 @@ class BSplineCurve3D(BSplineCurve):
         """
         Returns the face generated by the revolution of the BSpline Curve 3D.
         """
-        surface = design3d.surfaces.RevolutionSurface3D(self, axis_point, axis)
-        face = design3d.faces.RevolutionFace3D.from_surface_rectangular_cut(surface, 0, angle, 0, self.length())
+        surface = design3d_surfaces.RevolutionSurface3D(self, axis_point, axis)
+        face = design3d_faces.RevolutionFace3D.from_surface_rectangular_cut(surface, 0, angle, 0, self.length())
         return face
 
     def move_frame_along(self, frame, *args, **kwargs):
@@ -6251,9 +6256,9 @@ class Arc3D(ArcMixin, Edge):
             angle1, angle2 = arc2d.angle_start, arc2d.angle_end
             if angle2 < angle1:
                 angle2 += design3d.TWO_PI
-            cylinder = design3d.surfaces.CylindricalSurface3D(self.frame, self.radius)
+            cylinder = design3d_surfaces.CylindricalSurface3D(self.frame, self.radius)
             return [
-                design3d.faces.CylindricalFace3D.from_surface_rectangular_cut(
+                design3d_faces.CylindricalFace3D.from_surface_rectangular_cut(
                     cylinder, angle1, angle2, 0.0, w.dot(self.frame.w) * extrusion_vector.norm()
                 )
             ]
@@ -6285,13 +6290,13 @@ class Arc3D(ArcMixin, Edge):
             u = u.unit_vector()
             v = axis.cross(u)
 
-            surface = design3d.surfaces.SphericalSurface3D(
+            surface = design3d_surfaces.SphericalSurface3D(
                 design3d.Frame3D(self.circle.center, u, v, axis), self.radius
             )
             start2d = surface.point3d_to_2d(self.start)
             phi_angles = sorted([start2d.y, start2d.y + self.angle * v.dot(self.frame.w)])
             return [
-                design3d.faces.SphericalFace3D.from_surface_rectangular_cut(
+                design3d_faces.SphericalFace3D.from_surface_rectangular_cut(
                     surface, 0, angle, phi_angles[0], phi_angles[1]
                 )
             ]
@@ -6305,11 +6310,11 @@ class Arc3D(ArcMixin, Edge):
 
         radius = tore_center.point_distance(self.circle.center)
         # from design3d import surfaces, faces
-        surface = design3d.surfaces.ToroidalSurface3D(design3d.Frame3D(tore_center, u, v, axis), radius, self.radius)
+        surface = design3d_surfaces.ToroidalSurface3D(design3d.Frame3D(tore_center, u, v, axis), radius, self.radius)
         start2d = surface.point3d_to_2d(self.start)
         phi_angles = sorted([start2d.y, start2d.y - self.angle * v.dot(self.frame.w)])
         return [
-            design3d.faces.ToroidalFace3D.from_surface_rectangular_cut(surface, 0, angle, phi_angles[0], phi_angles[1])
+            design3d_faces.ToroidalFace3D.from_surface_rectangular_cut(surface, 0, angle, phi_angles[0], phi_angles[1])
         ]
 
     def point_belongs(self, point, abs_tol: float = 1e-6):
