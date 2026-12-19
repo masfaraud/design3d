@@ -43,8 +43,9 @@ WC_WIDTH = 1.0
 PASSAGE_WIDTH = 0.9
 # Useful storage, beyond which the area is worth less
 STORAGE_AREA = 6.0
-# Room areas beyond which the area is worth less
+# Room areas beyond which the area is worth less: half for the main rooms, a fifth for the service rooms
 LARGE_ROOM = {"living room": 40.0, "bedroom": 14.0}
+SERVICE_ROOM = {"hall": 6.0, "bathroom": 6.0, "WC": 2.0, "passage": 6.0}
 # Windows (French windows): (width, height) of the window of a living room and of a bedroom, and their widest,
 # when the glazing aimed at needs them
 WINDOWS = {"living room": (2.4, 2.15), "bedroom": (1.4, 2.15)}
@@ -86,17 +87,37 @@ class Interior:
         return sum(math.dist(start, end) * height for start, end, height in self.windows)
 
     @property
-    def partitions(self) -> float:
-        """Length of the partitions: the sides of the rooms inside the rectangle, each counted once."""
+    def partition_segments(self) -> list[tuple]:
+        """
+        Partitions, segments ((x, y), (x, y)): the sides of the rooms inside the rectangle, those of the rooms on both
+        sides of a partition merged on each line.
+        """
         width = max(box[2] for _, box in self.rooms)
         depth = max(box[3] for _, box in self.rooms)
-        segments = set()
+        lines = {}
         for _, (x0, y0, x1, y1) in self.rooms:
-            for a, b in (((x0, y0), (x1, y0)), ((x1, y0), (x1, y1)), ((x0, y1), (x1, y1)), ((x0, y0), (x0, y1))):
-                if (a[0] == b[0] and a[0] in (0.0, width)) or (a[1] == b[1] and a[1] in (0.0, depth)):
+            for axis, position, low, high in ((1, y0, x0, x1), (1, y1, x0, x1), (0, x0, y0, y1), (0, x1, y0, y1)):
+                if abs(position) < 1e-6 or abs(position - (depth if axis else width)) < 1e-6 or high - low < 1e-6:
                     continue
-                segments.add(tuple(sorted((tuple(round(c, 2) for c in a), tuple(round(c, 2) for c in b)))))
-        return 0.5 * sum(math.dist(a, b) for a, b in segments)
+                lines.setdefault((axis, round(position, 3)), []).append((low, high))
+        segments = []
+        for (axis, position), intervals in sorted(lines.items()):
+            intervals.sort()
+            low, high = intervals[0]
+            for next_low, next_high in intervals[1:] + [(math.inf, math.inf)]:
+                if next_low > high + 1e-6:
+                    segments.append(
+                        ((low, position), (high, position)) if axis else ((position, low), (position, high))
+                    )
+                    low, high = next_low, next_high
+                else:
+                    high = max(high, next_high)
+        return segments
+
+    @property
+    def partitions(self) -> float:
+        """Length of the partitions."""
+        return sum(math.dist(start, end) for start, end in self.partition_segments)
 
 
 def _frame(side: str, width: float, depth: float):
@@ -175,6 +196,8 @@ def _quality(kind: str, rooms: list[tuple[str, tuple]], glazing: float, through:
         if name in LARGE_ROOM:
             living += area
             useful += min(area, LARGE_ROOM[name]) + 0.5 * max(area - LARGE_ROOM[name], 0.0)
+        elif name in SERVICE_ROOM:
+            useful += min(area, SERVICE_ROOM[name]) + 0.2 * max(area - SERVICE_ROOM[name], 0.0)
         else:
             useful += area
     useful += min(storage, STORAGE_AREA) + 0.3 * max(storage - STORAGE_AREA, 0.0)

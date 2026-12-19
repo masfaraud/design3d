@@ -71,12 +71,14 @@ PLU-H, Licence Ouverte 2.0.
 The lengths are in meters.
 """
 
+import math
 import os
 from dataclasses import dataclass, field, replace
 from types import SimpleNamespace
 
 import housing_components
 import matplotlib.pyplot as plt
+import numpy as np
 from housing_components.access import level_altitude
 from housing_components.building import Building
 from housing_components.cores import CoreDesigner
@@ -101,6 +103,8 @@ DATA_FOLDER = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(housi
 GRASS_COLOR = (0.42, 0.55, 0.30)
 GROUND_COLOR = (0.70, 0.70, 0.68)
 NEIGHBOUR_COLOR = (0.82, 0.80, 0.76)
+# Opacity of the ground, of the plot and of the neighbour buildings, to see the plans through them
+CONTEXT_OPACITY = 0.8
 
 
 @dataclass
@@ -170,6 +174,7 @@ def context(site: Site, radius: float) -> list:
             [],
             0.25,
             color=GROUND_COLOR,
+            alpha=CONTEXT_OPACITY,
             name="Ground",
         ),
         p3d.ExtrudedProfile(
@@ -178,6 +183,7 @@ def context(site: Site, radius: float) -> list:
             [],
             0.1,
             color=GRASS_COLOR,
+            alpha=CONTEXT_OPACITY,
             name="Plot",
         ),
     ]
@@ -193,6 +199,7 @@ def context(site: Site, radius: float) -> list:
                 [],
                 building.height + max(base, 0.0) + 0.05,
                 color=NEIGHBOUR_COLOR,
+                alpha=CONTEXT_OPACITY,
                 name=f"Neighbour {index + 1} ({building.height:g} m)",
             )
         )
@@ -332,6 +339,7 @@ car_parks = []
 designers = []
 structures = []
 dwelling_designs = []
+shown_layouts = []
 for site_file in specification.site_files:
     site = Site.from_geojson(site_file)
     zone = ZONES[site.properties["zone"]]
@@ -358,6 +366,7 @@ for site_file in specification.site_files:
     designers.append(mass.designer)
     structures.append(mass.structure_designer)
     dwelling_designs.append((frame, mass.designs))
+    shown_layouts.append((site.name, frame, layout))
 
     volumes = envelope.volumes()
     solids = context(site, specification.context_radius) + [
@@ -422,3 +431,24 @@ for row, envelope, (frame, designs) in zip(axes, envelopes, dwelling_designs):
     for ax in row[len(designs) :]:
         ax.axis("off")
 plt.tight_layout()
+
+# Plans of the floors of the design shown on each site, from the ground floor to the top: the rooms of the dwellings
+# with their names and areas, the partitions in grey, the separating walls in black, the doors as gaps and the windows
+# in blue, only on the façades where the PLU allows views
+for site_name, frame, layout in shown_layouts:
+    levels = sorted({dwelling.level for dwelling in layout.dwellings} | set(layout.commons))
+    columns = min(len(levels), 3)
+    rows = math.ceil(len(levels) / columns)
+    figure, axes = plt.subplots(rows, columns, figsize=(6 * columns, 6 * rows), squeeze=False)
+    figure.suptitle(f"{site_name}: {layout.name}", fontsize=10)
+    for ax, level in zip(axes.flat, levels):
+        layout.plot(ax, frame, level, f"level +{level}", rooms=True)
+        ax.axis("off")
+    # The same scale on all the levels
+    limits = np.array([ax.get_xlim() + ax.get_ylim() for ax in list(axes.flat)[: len(levels)]])
+    for ax in list(axes.flat)[: len(levels)]:
+        ax.set_xlim(limits[:, 0].min(), limits[:, 1].max())
+        ax.set_ylim(limits[:, 2].min(), limits[:, 3].max())
+    for ax in list(axes.flat)[len(levels) :]:
+        ax.axis("off")
+    plt.tight_layout()

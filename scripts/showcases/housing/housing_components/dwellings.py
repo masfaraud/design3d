@@ -79,6 +79,12 @@ MIX_ROUNDS = 6
 BLOCKED_SHARE = 0.25
 PLAN_OPACITY = 0.5
 WINDOW_COLOR = (0.25, 0.55, 0.85)
+PARTITION_COLOR = (0.95, 0.95, 0.92)
+SEPARATING_WALL_COLOR = (0.55, 0.55, 0.55)
+WALL_OPACITY = 0.9
+# Height of the separating walls and of the partitions, under the slab above
+WALL_HEIGHT = 2.5
+ROOM_LABELS = {"living room": "living", "bedroom": "bed", "bathroom": "bath", "storage": "stor."}
 TYPE_COLORS = {
     "T1": (0.99, 0.85, 0.55),
     "T2": (0.98, 0.70, 0.40),
@@ -112,6 +118,35 @@ def clip_half(polygon: np.ndarray, coordinate: int, value: float, above: bool) -
             ratio = side[index] / (side[index] - side[following])
             points.append(point + ratio * (polygon[following] - point))
     return np.array(points) if len(points) >= 3 else np.zeros((0, 2))
+
+
+def largest_rectangle(pieces: list[np.ndarray]) -> tuple[float, float, float, float]:
+    """
+    Largest axis-parallel rectangle (x_min, y_min, x_max, y_max) inside pieces of a floor, its sides on their
+    coordinates: the box of the pieces, but where a core cuts a notch in it.
+    """
+    gross = sum(area(piece) for piece in pieces)
+    points = np.concatenate(pieces)
+    (x_min, y_min), (x_max, y_max) = points.min(axis=0), points.max(axis=0)
+    if gross >= (x_max - x_min) * (y_max - y_min) - 0.05:
+        return x_min, y_min, x_max, y_max
+    xs = sorted({round(x, 3) for x in points[:, 0]})
+    ys = sorted({round(y, 3) for y in points[:, 1]})
+    candidates = sorted(
+        (
+            ((xb - xa) * (yb - ya), xa, ya, xb, yb)
+            for i, xa in enumerate(xs)
+            for xb in xs[i + 1 :]
+            for j, ya in enumerate(ys)
+            for yb in ys[j + 1 :]
+        ),
+        reverse=True,
+    )
+    for box_area, xa, ya, xb, yb in candidates:
+        covered = sum(area(clip_box(piece, xa, xb, ya, yb)) for piece in pieces)
+        if covered >= box_area - 0.05:
+            return xa, ya, xb, yb
+    return x_min, y_min, x_max, y_max
 
 
 def clip_box(polygon: np.ndarray, x_min: float, x_max: float, y_min: float, y_max: float) -> np.ndarray:
@@ -164,6 +199,7 @@ class Dwelling:
     partitions: float = 0.0
     glazing: float = 0.0
     interior_issues: list[str] = field(default_factory=list)
+    partition_walls: list[tuple] = field(default_factory=list)
 
     @property
     def living_area(self) -> float:
@@ -284,14 +320,17 @@ class DwellingLayout:
         )
 
     def volumes(self, frame: StreetFrame, altitude) -> list:
-        """Plans of the dwellings, of the corridors and of the common rooms, half transparent, on their floors."""
+        """
+        Plans of the dwellings, of the corridors and of the common rooms, half transparent, on their floors, with the
+        separating walls, the partitions and the windows of the dwellings.
+        """
 
         def face(plane, outline) -> PlaneFace3D:
             polygon = d3dw.ClosedPolygon2D([design3d.Point2D(u, v) for u, v in outline])
             return PlaneFace3D(plane, Surface2D(polygon, []))
 
-        def window(start, end, bottom: float, height: float) -> PlaneFace3D:
-            # Vertical face of a window, in the plane of its façade
+        def vertical(start, end, bottom: float, height: float) -> PlaneFace3D:
+            # Vertical face on a segment of the plan: a window in the plane of its façade, a wall or a partition
             origin = frame.to_site(design3d.Point2D(*start))
             along = frame.vector3d(end[0] - start[0], end[1] - start[1])
             length = along.norm()
@@ -313,14 +352,20 @@ class DwellingLayout:
 
         shells = []
         windows = []
+        partitions = {}
         for index, dwelling in enumerate(self.dwellings, start=1):
             plane = Plane3D(frame.frame3d(altitude(dwelling.level) + 0.05))
             # The rooms of the dwelling, or its outline if it was not laid out
             pieces = [room for _, room in dwelling.rooms] or outlines(dwelling.pieces)
             faces = [face(plane, outline) for outline in pieces if area(outline) > 0.1]
             floor = altitude(dwelling.level)
+            partitions.setdefault(dwelling.level, []).extend(
+                vertical(start, end, floor + 0.05, WALL_HEIGHT)
+                for start, end in dwelling.partition_walls
+                if math.dist(start, end) > 0.1
+            )
             windows.extend(
-                window(start, end, floor + (0.05 if height > 2.0 else 0.9), height)
+                vertical(start, end, floor + (0.05 if height > 2.0 else 0.9), height)
                 for start, end, height in dwelling.windows
                 if math.dist(start, end) > 0.1
             )
@@ -344,12 +389,37 @@ class DwellingLayout:
                 faces = [face(plane, outline) for outline in outlines(pieces) if area(outline) > 0.1]
                 if faces:
                     shells.append(OpenShell3D(faces, color=color, alpha=PLAN_OPACITY, name=f"{name} +{level}"))
+        for walls_by_level, color, name in (
+            (partitions, PARTITION_COLOR, "Partitions"),
+            (
+                {
+                    level: [
+                        vertical(start, end, altitude(level) + 0.05, WALL_HEIGHT)
+                        for start, end in walls
+                        if math.dist(start, end) > 0.1
+                    ]
+                    for level, walls in self.separating_walls.items()
+                },
+                SEPARATING_WALL_COLOR,
+                "Separating walls",
+            ),
+        ):
+            for level, faces in sorted(walls_by_level.items()):
+                if faces:
+                    shells.append(OpenShell3D(faces, color=color, alpha=WALL_OPACITY, name=f"{name} +{level}"))
         if windows:
             shells.append(OpenShell3D(windows, color=WINDOW_COLOR, alpha=0.6, name="Windows"))
         return shells
 
-    def plot(self, ax, frame: StreetFrame, level: int, title: str = ""):
-        """Plan of the dwellings of a level on the plan of the site, colored by type."""
+    def plot(self, ax, frame: StreetFrame, level: int, title: str = "", rooms: bool = False):
+        """
+        Plan of the dwellings of a level on the plan of the site, colored by type, with their separating walls,
+        partitions, doors and windows; the names and areas of the rooms if asked.
+        """
+
+        def line(start, end, **kwargs):
+            a, b = frame.to_site(design3d.Point2D(*start)), frame.to_site(design3d.Point2D(*end))
+            ax.plot([a.x, b.x], [a.y, b.y], solid_capstyle="butt", **kwargs)
 
         def fill(piece, **kwargs):
             points = [frame.to_site(design3d.Point2D(u, v)) for u, v in piece]
@@ -372,17 +442,30 @@ class DwellingLayout:
                 va="center",
                 zorder=7,
             )
-            # Rooms, entrance and interior doors as gaps, windows in blue on the façades
-            for _, room in dwelling.rooms:
-                points = [frame.to_site(design3d.Point2D(u, v)) for u, v in list(room) + [room[0]]]
-                ax.plot([p.x for p in points], [p.y for p in points], color="0.3", lw=0.3, zorder=6)
-            for segments, color, width in (
-                ([(a, b) for a, b, _ in dwelling.windows], WINDOW_COLOR, 1.6),
-                (dwelling.doors, "white", 1.2),
-            ):
-                for start, end in segments:
-                    a, b = frame.to_site(design3d.Point2D(*start)), frame.to_site(design3d.Point2D(*end))
-                    ax.plot([a.x, b.x], [a.y, b.y], color=color, lw=width, zorder=6.5, solid_capstyle="butt")
+            # Partitions, entrance and interior doors as gaps, windows in blue on the façades
+            for start, end in dwelling.partition_walls:
+                line(start, end, color="0.25", lw=0.5, zorder=6)
+            for start, end, _ in dwelling.windows:
+                line(start, end, color=WINDOW_COLOR, lw=1.6, zorder=6.5)
+            for start, end in dwelling.doors:
+                line(start, end, color="white", lw=1.2, zorder=6.6)
+            if rooms:
+                for name, room in dwelling.rooms:
+                    room_area = area(room)
+                    if name == "passage" or room_area < 1.5:
+                        continue
+                    middle = frame.to_site(design3d.Point2D(*room.mean(axis=0)))
+                    ax.text(
+                        middle.x,
+                        middle.y,
+                        f"{ROOM_LABELS.get(name, name)}\n{room_area:.1f}",
+                        fontsize=3,
+                        ha="center",
+                        va="center",
+                        zorder=7,
+                    )
+        for start, end in self.separating_walls.get(level, []):
+            line(start, end, color="black", lw=1.0, zorder=6.4)
         for piece in self.corridors.get(level, []):
             fill(piece, facecolor=CORRIDOR_COLOR, edgecolor="none", zorder=5)
         for piece in self.commons.get(level, []):
@@ -458,6 +541,9 @@ class DwellingDesigner:
         self.parts = [floor_parts(frame, floor.polygons) for floor in building.floors]
         self.facades = FacadeRules(building, frame)
         self._edges = []
+        self._edges_key = ()
+        # Interiors of the groups of pieces already laid out, by the façades of their part, their pieces and door
+        self._interiors = {}
 
     # Layout of a run of bays
 
@@ -467,13 +553,35 @@ class DwellingDesigner:
         area or the type under it, laid out with the windows that the PLU allows on the sides of its box, as
         (value, type, interior, box); None if no type has a viable interior.
         """
+        key = (self._edges_key, tuple(tuple(np.round(piece, 2).ravel()) for piece in pieces), door)
+        if key not in self._interiors:
+            self._interiors[key] = self._interiors_of(pieces, door)
+        found = self._interiors[key]
+        if found is None:
+            return None
+        gross, filled, corner, interiors = found
+        best = None
+        for candidate, interior in interiors:
+            value = LIVING_RATIO * gross * TYPE_PRICES[candidate] * weights[candidate] * interior.quality * filled
+            if interior.through:
+                value *= 1.0 + THROUGH_PREMIUM
+            if best is None or value > best[0]:
+                best = (value, candidate, interior, corner)
+        return best
+
+    def _interiors_of(self, pieces: list[np.ndarray], door: str) -> tuple | None:
+        """
+        Viable interiors of a dwelling in pieces of bays, of the type of its area and of the type under it: (gross
+        area, share of it in the rectangle laid out, corner of the rectangle, [(type, interior)]), None if none.
+        """
         gross = sum(area(piece) for piece in pieces)
         kind = dwelling_type(LIVING_RATIO * gross)
         if kind is None:
             return None
-        points = np.concatenate(pieces)
-        x0, y0 = points.min(axis=0)
-        x1, y1 = points.max(axis=0)
+        x0, y0, x1, y1 = largest_rectangle(pieces)
+        # The rooms are laid out in the largest rectangle of the pieces, out of the notch of a core: the rest of the
+        # area, an entry or a closet around the core, is worth half
+        filled = 0.5 + 0.5 * (x1 - x0) * (y1 - y0) / gross
         windows = {
             "S": windowed_length(self._edges, (0.0, -1.0), y0, x0, x1, 0),
             "N": windowed_length(self._edges, (0.0, 1.0), y1, x0, x1, 0),
@@ -481,17 +589,12 @@ class DwellingDesigner:
             "E": windowed_length(self._edges, (1.0, 0.0), x1, y0, y1, 1),
         }
         index = DWELLING_TYPES.index(kind)
-        best = None
+        interiors = []
         for candidate in DWELLING_TYPES[max(index - 1, 0) : index + 1]:
             interior = plan(candidate, x1 - x0, y1 - y0, windows, door)
-            if interior is None:
-                continue
-            value = LIVING_RATIO * gross * TYPE_PRICES[candidate] * weights[candidate] * interior.quality
-            if interior.through:
-                value *= 1.0 + THROUGH_PREMIUM
-            if best is None or value > best[0]:
-                best = (value, candidate, interior, (x0, y0))
-        return best
+            if interior is not None:
+                interiors.append((candidate, interior))
+        return (gross, filled, (x0, y0), interiors) if interiors else None
 
     def _side(self, pieces: list[list[np.ndarray]], door: str, weights: dict) -> tuple[float, list[tuple]]:
         """
@@ -613,10 +716,8 @@ class DwellingDesigner:
                 corridors.append(corridor)
         if served < len(bays):
             pieces = [piece for bay in bays[served:] for piece in bay.pieces()]
-            # The rooms are laid out out of the bays of the core, which the dwelling wraps without a corridor
-            laid_out = [piece for bay in bays[served:] if bay.core is None for piece in bay.pieces()] or pieces
             near_core = bays[served].x_min < bays[-1].x_min
-            dwelling = self._interior(laid_out, "W" if near_core else "E", weights)
+            dwelling = self._interior(pieces, "W" if near_core else "E", weights)
             if dwelling is None:
                 return None
             value += dwelling[0]
@@ -718,6 +819,16 @@ class DwellingDesigner:
                 FacadeEdge(edge.end[::-1], edge.start[::-1], edge.kind, edge.distance, edge.windows) for edge in edges
             ]
         self._edges = edges
+        self._edges_key = tuple(
+            (
+                round(edge.start[0], 2),
+                round(edge.start[1], 2),
+                round(edge.end[0], 2),
+                round(edge.end[1], 2),
+                edge.windows,
+            )
+            for edge in edges
+        )
         boxes = [core_box(core) for _, core in serving]
         phase = self.grid[1] if self.grid is not None and self.grid[0] == axis else boxes[0][0]
         bays = self._bays(xy, axis, phase, level == 0)
@@ -778,6 +889,7 @@ class DwellingDesigner:
 
                 dwelling.windows = [(point(a), point(b), height) for a, b, height in interior.windows]
                 dwelling.doors = [(point(a), point(b)) for a, b in interior.doors]
+                dwelling.partition_walls = [(point(a), point(b)) for a, b in interior.partition_segments]
                 dwellings.append(dwelling)
         return dwellings, corridors, commons, walls, lost
 

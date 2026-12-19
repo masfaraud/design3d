@@ -114,7 +114,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   floor: living room, bedrooms, hall, bathroom and WC at their minimum sizes, doors and windows of 1/6 of the area.
   The split of the floors keeps only the dwellings whose interior is viable, trying the type under their area, and
   the partitions, doors and windows are priced. Where the zone allows building on the limits beyond the band along
-  the street, a mass set back from them, with windows, is an option too.
+  the street, a mass set back from them, with windows, is an option too. The plans of the floors show the rooms,
+  partitions, doors and windows, and the 3D shows the partitions and separating walls through the half transparent
+  ground and neighbour buildings.
 - Housing showcase, fourth step: the dwellings and the balance of the developer. Each floor is cut into dwellings of
   types T1 to T5 in bays of the grid, through the floor from the landings or on one façade along corridors, following
   the mix of the program. The corridors may be long: the doors at 7 m from a stair (3rd family A) or at 15 m with
