@@ -90,6 +90,56 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   angle by default, as for a molded part, or their own angles, for instance to keep the thickness of stamped walls.
   A symmetric extrusion spans half its length on each side of the sketch plane, which is the neutral plane of the
   draft
+- Housing showcase (scripts/showcases/housing), first step: the buildable envelopes of small apartment buildings on
+  three real plots, construction sites of OpenStreetMap given as the union of OSM ways (a suburb of detached houses in
+  Bourg-la-Reine, a deep and narrow faubourg plot in Lyon 3e, a corner plot in Villeurbanne), with their streets
+  (OpenStreetMap), their neighbour buildings and their heights (IGN BD TOPO) and the graphic heights of the PLU-H of
+  Lyon. The sides of the plots (street frontages, lateral limits, rear limit) are found from the geometry, the rules of
+  the zones are transcribed from the written regulations of the PLUi Vallée Sud Grand Paris and of the PLU-H of Lyon
+  with the references of their articles, and the envelope cuts the plot into the bands along the streets and the back
+  of the plot, shrinks them by the setbacks of their façade heights and crowns them with an attic or a mansard roof.
+  A first estimate of the capacity of each plot follows (floor area, dwellings, social housing, parking spaces)
+- Housing showcase, second step: the program of the developer (a mix of dwelling types, a market target of parking
+  spaces per type) and the underground car park designed before the dwellings. Each design system proposes options,
+  with their costs and their performances, for a global optimizer to make the synthesis: the car park proposes, for
+  each kind of access (straight ramps perpendicular or parallel to the street, ramps of half-level flights with
+  landings, curved ramps, car lifts), the layouts that no other one beats on their cost of construction and of
+  operation, their spaces up to the market target, their cellars, the ground floor they take and the time to reach the spaces. The
+  layouts are tried at each end of the frontages, on basements whose area leaves the open ground of the PLU and
+  avoids its reserved locations, on one to three levels linked by scissor flights or by flights stacked under the
+  first one. A large sedan that turns badly (turning circle of 12.8 m) must drive forward, down and up, between the
+  street and the access, between the flights and to the aisles: its shortest forward paths (Dubins paths) are
+  checked with its swept body against the walls, the core, the flights and the landings that cut the clearance of
+  each floor, the entrance at the ground floor is sized by its quarter turns, and the slots on its paths are left
+  free. The core takes two slots or the dead end of the aisle under the building, and the adapted spaces are next to
+  it. The cellars of the dwellings (one per dwelling of two rooms or more) take slots near the core, two cellars per
+  slot, before or after the spaces of the market target: both shares are options. When no layout holds the spaces
+  of the PLU, the program turns to larger dwellings. In 3D, the plans of the floors (slabs cut around the flights,
+  aisles, spaces, cellars) are plane faces half transparent.
+- Housing showcase, fifth step: the interiors of the dwellings and the right to open windows. Each edge of a floor
+  allows windows if the PLU allows them at its distance from the separative limit it faces (at least 1.90 m, Code
+  civil art. 678), or is blind. The dwellings are laid out by parametric templates, on one façade or through the
+  floor: living room, bedrooms, hall, bathroom and WC at their minimum sizes, doors and windows of 1/6 of the area.
+  The split of the floors keeps only the dwellings whose interior is viable, trying the type under their area, and
+  the partitions, doors and windows are priced. Where the zone allows building on the limits beyond the band along
+  the street, a mass set back from them, with windows, is an option too. The plans of the floors show the rooms,
+  partitions, doors and windows, and the 3D shows the partitions and separating walls through the half transparent
+  ground and neighbour buildings, grouped by level and by dwelling, each with its rooms, partitions, doors and
+  windows.
+- Housing showcase, fourth step: the dwellings and the balance of the developer. Each floor is cut into dwellings of
+  types T1 to T5 in bays of the grid, through the floor from the landings or on one façade along corridors, following
+  the mix of the program. The corridors may be long: the doors at 7 m from a stair (3rd family A) or at 15 m with
+  smoke control (3rd family B), so that fewer cores save stairs and lifts against corridor area that does not sell.
+  The dwellings sell at the prices of the new dwellings of each place, by type, floor and orientation, the social
+  ones to a social landlord, and the balance of the developer (compte à rebours) gives the land charge of each design.
+- Housing showcase, third step: the building, its cores and its structure over the car park. The building fills
+  its envelope near the street, cut back to the footprint of the zone. The cores (a stair and a lift each) go up from
+  the core of the car park, and more cores serve the floors beyond the reach of the doors from a stair (2nd and 3rd
+  family A of the fire safety of dwellings) or the landings of more than 5 dwellings: the fewest cores and one more
+  are options. The structure stands on the grid of the car park, with bearing walls or with columns and flat slabs,
+  in bays of 5.00 m or 7.50 m; the car park adds columns between its slots under the walls of the building, and the
+  walls over its aisle and its ramps need transfer beams. Each option is priced from the concrete, the formwork and
+  the steel of its elements, with deeper footings in the shrinking and swelling clays of Bourg-la-Reine.
 - High-speed train showcase (scripts/showcases/high_speed_train): a double-deck trainset inspired by the TGV M,
   designed in two steps. The architecture allocates envelopes, interfaces and mass budgets to the systems (carbodies,
   Jacobs and motor bogies, transformer, machine room, pantograph, air conditioning, doors, gangways, battery), then
