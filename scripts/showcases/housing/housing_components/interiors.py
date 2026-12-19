@@ -53,6 +53,8 @@ WIDEST_WINDOWS = {"living room": 4.0, "bedroom": 2.0}
 WINDOW_MARGIN = 0.3
 GLAZING_RATIO = 1.0 / 6.0
 DOOR_WIDTH = 0.93
+# Rooms the other rooms open on, by preference
+CIRCULATIONS = ("passage", "hall", "living room")
 MIN_FRONTAGE = 2.6
 SIDES = ("S", "N", "W", "E")
 
@@ -465,6 +467,82 @@ def _through(kind: str, width: float, depth: float, windows: dict, door: str, si
     return Interior(kind, f"through ({side} and {opposite})", rooms, window_list, doors, quality, True, issues)
 
 
+def _shared_side(box: tuple, other: tuple) -> tuple | None:
+    """Side shared by two boxes of rooms: (axis of the side, its position, low, high), None if they do not touch."""
+    for axis in (0, 1):
+        # A side at x = constant (axis 0) or y = constant (axis 1)
+        for position in (box[axis + 2], box[axis]):
+            if abs(position - other[axis]) < 1e-6 or abs(position - other[axis + 2]) < 1e-6:
+                low = max(box[1 - axis], other[1 - axis])
+                high = min(box[3 - axis], other[3 - axis])
+                if high - low >= DOOR_WIDTH + 0.05:
+                    return axis, position, low, high
+    return None
+
+
+def _door(side: tuple) -> tuple:
+    """Door on a shared side, near its start with a jamb of 0.20 m at most."""
+    axis, position, low, high = side
+    start = low + max(0.025, min(0.2, 0.5 * (high - low - DOOR_WIDTH)))
+    if axis == 0:
+        return (position, start), (position, start + DOOR_WIDTH)
+    return (start, position), (start + DOOR_WIDTH, position)
+
+
+def _with_doors(interior: Interior, width: float, depth: float) -> Interior | None:
+    """
+    Interior with a door to every room: from the hall, the passage and the living room open on each other, then
+    every other room opens on one of them, the passage first, the hall, the living room last; None if a room
+    cannot be reached. The entrance door, on a side of the rectangle, is kept.
+    """
+
+    def outside(door) -> bool:
+        (xa, ya), (xb, yb) = door
+        return any(
+            abs(a - value) < 1e-6 and abs(b - value) < 1e-6
+            for a, b, value in ((xa, xb, 0.0), (xa, xb, width), (ya, yb, 0.0), (ya, yb, depth))
+        )
+
+    def preference(index: int) -> int:
+        return CIRCULATIONS.index(interior.rooms[index][0])
+
+    doors = [door for door in interior.doors if outside(door)]
+    halls = [index for index, (name, _) in enumerate(interior.rooms) if name == "hall"]
+    if not halls:
+        return None
+    reached = {halls[0]}
+    circulations = [index for index, (name, _) in enumerate(interior.rooms) if name in CIRCULATIONS]
+    # The rooms of circulation, reached from the hall, then every other room on one of them
+    grown = True
+    while grown:
+        grown = False
+        for index in circulations:
+            if index in reached:
+                continue
+            for other in sorted(reached, key=preference):
+                side = _shared_side(interior.rooms[index][1], interior.rooms[other][1])
+                if side is not None:
+                    doors.append(_door(side))
+                    reached.add(index)
+                    grown = True
+                    break
+    for index, (name, box) in enumerate(interior.rooms):
+        if index in reached:
+            continue
+        if name in CIRCULATIONS:
+            return None
+        for other in sorted((i for i in reached if interior.rooms[i][0] in CIRCULATIONS), key=preference):
+            side = _shared_side(box, interior.rooms[other][1])
+            if side is not None:
+                doors.append(_door(side))
+                reached.add(index)
+                break
+        else:
+            return None
+    interior.doors = doors
+    return interior
+
+
 @cache
 def _plan(kind: str, width: float, depth: float, windows: tuple, door: str) -> Interior | None:
     """Best interior of a dwelling shape, rounded for the cache."""
@@ -474,6 +552,7 @@ def _plan(kind: str, width: float, depth: float, windows: tuple, door: str) -> I
         if lengths[side] >= MIN_FRONTAGE:
             candidates.append(_mono(kind, width, depth, lengths, door, side))
             candidates.append(_through(kind, width, depth, lengths, door, side))
+    candidates = [_with_doors(candidate, width, depth) for candidate in candidates if candidate is not None]
     candidates = [candidate for candidate in candidates if candidate is not None]
     return max(candidates, key=lambda candidate: candidate.quality) if candidates else None
 
