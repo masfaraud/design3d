@@ -195,6 +195,14 @@ def balance(name: str, market: Market, layout, car_park, structure, floor_area: 
         "cores": layout.cores.costs()[0] + smoke,
         "structure": structure.costs()[0] if structure is not None else 0.0,
         "separating walls": (walls - on_structure) * layout.floor_height * costs.SEPARATING_WALL_COST,
+        "partitions": sum(dwelling.partitions for dwelling in layout.dwellings)
+        * layout.floor_height
+        * costs.PARTITION_COST,
+        "doors": sum(
+            (len(dwelling.doors) - 1) * costs.INTERIOR_DOOR_COST + costs.ENTRANCE_DOOR_COST
+            for dwelling in layout.dwellings
+        ),
+        "windows": sum(dwelling.glazing for dwelling in layout.dwellings) * costs.WINDOW_COST,
         "rest of the works": floor_area * costs.OTHER_WORKS_COST,
     }
     return Balance(name, sales, works, plot_area, floor_area)

@@ -59,6 +59,11 @@ The first steps build the inputs of the design, the buildable envelope of each p
   area that does not sell: the prices of the market sell the dwellings to the buyers, and the balance of the
   developer gives what each design can pay for the plot (see housing_components/economics.py). The design that pays
   the most is shown, over the structure that suits it best.
+- Each dwelling is laid out inside, its rooms, doors and windows from parametric templates (see
+  housing_components/interiors.py), with windows only on the façades where the PLU allows views at their distance
+  from the limits (see housing_components/facades.py): a split of the floors whose dwellings cannot hold their rooms
+  is not kept. Where the zone allows building on the limits beyond the band along the street, with blind façades, a
+  mass set back from them with windows is designed too, and the one that pays the most for the plot is shown.
 
 Data: (c) OpenStreetMap contributors, ODbL 1.0; IGN BD TOPO and RGE ALTI, Licence Ouverte 2.0; Métropole de Lyon,
 PLU-H, Licence Ouverte 2.0.
@@ -67,7 +72,8 @@ The lengths are in meters.
 """
 
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from types import SimpleNamespace
 
 import housing_components
 import matplotlib.pyplot as plt
@@ -194,28 +200,35 @@ def context(site: Site, radius: float) -> list:
     return solids
 
 
-specification = HousingSpecification()
-envelopes = []
-car_parks = []
-designers = []
-structures = []
-dwelling_designs = []
-for site_file in specification.site_files:
-    site = Site.from_geojson(site_file)
-    zone = ZONES[site.properties["zone"]]
-    print(f"Site: {site.name}, {site.properties['attribution']}")
-    print(
-        f"  plot: union of the OSM ways {', '.join(str(way) for way in site.plot_ways)}, {site.area:.0f} m2, "
-        f"ground at {site.ground_altitude:.1f} m (slope {site.ground_slope:.1f} m), "
-        f"{len(site.buildings)} neighbour buildings"
-    )
-    envelope = BuildableEnvelope(site, zone)
+def mass_variants(zone) -> list[tuple[str, object]]:
+    """
+    Masses of the building: on the separative limits where the zone allows it, their façades blind; and, where the
+    zone allows the limits beyond the band along the streets, set back from them to open windows.
+    """
+    variants = [("on the limits", zone)]
+    if zone.lateral_beyond_band.on_limit or zone.rear.on_limit:
+        variants.append(
+            (
+                "set back from the limits beyond the band, with windows",
+                replace(
+                    zone,
+                    lateral_beyond_band=replace(zone.lateral_beyond_band, on_limit=False),
+                    rear=replace(zone.rear, on_limit=False),
+                ),
+            )
+        )
+    return variants
+
+
+def design_mass(site: Site, zone, envelope: BuildableEnvelope, site_key: str) -> SimpleNamespace:
+    """
+    Design of the building in an envelope: its program and car park, its mass, cores, dwellings and structure, the
+    design that pays the most for the plot shown.
+    """
     for line in envelope.report():
         print(f"  {line}")
-    envelopes.append(envelope)
 
     # Program, then the car park, which may ask the program for larger dwellings
-    site_key = os.path.basename(site_file)
     floor_area = envelope.capacity()["floor area"]
     program = Program(
         specification.mixes[site_key],
@@ -231,8 +244,6 @@ for site_file in specification.site_files:
     for line in designer.report():
         print(f"  {line}")
     car_park = designer.best()
-    car_parks.append(car_park)
-    designers.append(designer)
 
     # The mass of the building, its cores from the core of the car park, and its structure on the grid of the car park
     building = Building(envelope)
@@ -299,8 +310,54 @@ for site_file in specification.site_files:
     print(f"  structure shown, the best for the balance: {structure.name}")
     for issue in structure.issues:
         print(f"    {issue}")
-    structures.append(structure_designer)
-    dwelling_designs.append((frame, designs))
+
+    return SimpleNamespace(
+        envelope=envelope,
+        designer=designer,
+        car_park=car_park,
+        building=building,
+        frame=frame,
+        designs=designs,
+        developer=developer,
+        layout=layout,
+        cores=cores,
+        structure_designer=structure_designer,
+        structure=structure,
+    )
+
+
+specification = HousingSpecification()
+envelopes = []
+car_parks = []
+designers = []
+structures = []
+dwelling_designs = []
+for site_file in specification.site_files:
+    site = Site.from_geojson(site_file)
+    zone = ZONES[site.properties["zone"]]
+    print(f"Site: {site.name}, {site.properties['attribution']}")
+    print(
+        f"  plot: union of the OSM ways {', '.join(str(way) for way in site.plot_ways)}, {site.area:.0f} m2, "
+        f"ground at {site.ground_altitude:.1f} m (slope {site.ground_slope:.1f} m), "
+        f"{len(site.buildings)} neighbour buildings"
+    )
+    site_key = os.path.basename(site_file)
+    masses = []
+    for mass_name, mass_zone in mass_variants(zone):
+        print(f"  mass {mass_name}:")
+        mass = design_mass(site, mass_zone, BuildableEnvelope(site, mass_zone), site_key)
+        mass.name = mass_name
+        masses.append(mass)
+    mass = max(masses, key=lambda mass: mass.developer.land_charge)
+    if len(masses) > 1:
+        print(f"  mass shown, the most land charge: {mass.name}")
+    envelope, car_park, building, frame = mass.envelope, mass.car_park, mass.building, mass.frame
+    cores, structure, layout = mass.cores, mass.structure, mass.layout
+    envelopes.append(envelope)
+    car_parks.append(car_park)
+    designers.append(mass.designer)
+    structures.append(mass.structure_designer)
+    dwelling_designs.append((frame, mass.designs))
 
     volumes = envelope.volumes()
     solids = context(site, specification.context_radius) + [

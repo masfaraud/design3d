@@ -108,6 +108,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   slot, before or after the spaces of the market target: both shares are options. When no layout holds the spaces
   of the PLU, the program turns to larger dwellings. In 3D, the plans of the floors (slabs cut around the flights,
   aisles, spaces, cellars) are plane faces half transparent.
+- Housing showcase, fifth step: the interiors of the dwellings and the right to open windows. Each edge of a floor
+  allows windows if the PLU allows them at its distance from the separative limit it faces (at least 1.90 m, Code
+  civil art. 678), or is blind. The dwellings are laid out by parametric templates, on one façade or through the
+  floor: living room, bedrooms, hall, bathroom and WC at their minimum sizes, doors and windows of 1/6 of the area.
+  The split of the floors keeps only the dwellings whose interior is viable, trying the type under their area, and
+  the partitions, doors and windows are priced. Where the zone allows building on the limits beyond the band along
+  the street, a mass set back from them, with windows, is an option too.
 - Housing showcase, fourth step: the dwellings and the balance of the developer. Each floor is cut into dwellings of
   types T1 to T5 in bays of the grid, through the floor from the landings or on one façade along corridors, following
   the mix of the program. The corridors may be long: the doors at 7 m from a stair (3rd family A) or at 15 m with

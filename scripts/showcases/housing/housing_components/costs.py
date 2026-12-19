@@ -66,6 +66,13 @@ SMOKE_CONTROL_MAINTENANCE = 1_500.0
 # Separating walls between the dwellings and along the corridors (acoustic double plasterboard walls), per m2, but
 # where a bearing wall of the structure separates them already
 SEPARATING_WALL_COST = 70.0
-# The rest of the works, per m2 of floor, until their own design systems price them: façades and windows, roofing,
-# partitions, finishes, plumbing, electricity, heating and ventilation
-OTHER_WORKS_COST = 1_250.0
+# Interiors of the dwellings: partitions (plasterboard on metal studs, 72 mm), per m2; interior doors and entrance
+# doors (fire and burglar resistant), each; windows and French windows (aluminium and wood, double glazing,
+# shutters), per m2 of opening
+PARTITION_COST = 45.0
+INTERIOR_DOOR_COST = 350.0
+ENTRANCE_DOOR_COST = 1_200.0
+WINDOW_COST = 650.0
+# The rest of the works, per m2 of floor, until their own design systems price them: façades, roofing, finishes,
+# plumbing, electricity, heating and ventilation
+OTHER_WORKS_COST = 1_100.0
