@@ -103,6 +103,7 @@ body.d3d-panel-hidden #d3d-panel { display: none; }
 }
 .d3d-buttons button:hover, #d3d-toolbar button:hover { background: var(--d3d-hover); }
 #d3d-toolbar button.d3d-active { border-color: var(--d3d-accent); color: var(--d3d-accent); }
+#d3d-toolbar button:disabled { opacity: .45; cursor: default; background: var(--d3d-panel); }
 /* Toolbar and view cube in the top right corner of the 3D view */
 #d3d-corner {
    position: absolute;

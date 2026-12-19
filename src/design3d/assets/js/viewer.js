@@ -1,5 +1,5 @@
 // design3d babylonjs viewer: scene tree panel, selection, visibility, opacity, color, camera tools
-// (orthographic or perspective projection) and view cube.
+// (orthographic or perspective projection, orbit, free and pedestrian cameras) and view cube.
 // Called by the page template once the babylonjs scene is built:
 //   design3dViewer({scene, camera, canvas, data, meshes, lines, axes});
 // - data: babylon_data of the model, whose optional "tree" gives the hierarchy of its primitives
@@ -322,6 +322,7 @@ function design3dViewer(ctx) {
    // Zooms on a node or a list of nodes, the whole model by default
    function focus(node) {
       if (!node || (Array.isArray(node) && !node.length)) node = root;
+      if (cameraMode !== "orbit") setCameraMode("orbit");
       var box = boundingBox(node, true) || boundingBox(node, false);
       if (!box) return;
       var center = box.min.add(box.max).scale(0.5);
@@ -344,6 +345,10 @@ function design3dViewer(ctx) {
    // Turn the camera to look at its target along -direction (z up), animated unless animate is false
    function setView(direction, animate) {
       stopViewAnimation();
+      if (cameraMode !== "orbit") {
+         setLook(direction.negate());
+         return;
+      }
       // Same view with beta in [0, pi]: the camera has no beta limits, so it may have been turned over the poles
       var alpha0 = camera.alpha, beta0 = ((camera.beta % TAU) + TAU) % TAU;
       if (beta0 > Math.PI) { beta0 = TAU - beta0; alpha0 += Math.PI; }
@@ -479,6 +484,232 @@ function design3dViewer(ctx) {
       return orbitAtCursor;
    }
 
+   // ---------------------------------------------------------------- free and pedestrian cameras
+   // Besides the orbit camera, a free camera flies through the model and a pedestrian camera walks on it at the
+   // eye height of a person, climbing steps, falling from edges and stopped by walls. Both look around by dragging
+   // in the view and move with the keys W A S D (Z Q S D on an AZERTY keyboard) or the arrows, E and Q flying up
+   // and down, Shift running. The pedestrian dimensions are in meters, the length unit of design3d.
+   // With the collisions, on by default, both cameras slide along the surfaces of the model instead of crossing
+   // them; without them, the pedestrian still walks on the ground but goes through the walls, and a camera in a
+   // part can get out of it.
+   // The babylonjs inputs of its free cameras turn them around the y axis: this camera has none, the viewer moves
+   // it and points it at a locked target, which keeps the z axis up.
+   var EYE_HEIGHT = 1.65, STEP_HEIGHT = 0.4, WALL_DISTANCE = 0.3, WALK_SPEED = 1.4, GRAVITY = 9.81, RUN = 3;
+   var MOVE_KEYS = {KeyW: [1, 0, 0], ArrowUp: [1, 0, 0], KeyS: [-1, 0, 0], ArrowDown: [-1, 0, 0],
+                    KeyA: [0, -1, 0], ArrowLeft: [0, -1, 0], KeyD: [0, 1, 0], ArrowRight: [0, 1, 0],
+                    KeyE: [0, 0, 1], KeyQ: [0, 0, -1]};
+   var cameraMode = "orbit";       // orbit, free or pedestrian
+   var flyCamera = new BABYLON.UniversalCamera("d3dFlyCamera", camera.position.clone(), scene);
+   flyCamera.inputs.clear();
+   flyCamera.upVector = new BABYLON.Vector3(0, 0, 1);
+   flyCamera.fov = camera.fov;
+   flyCamera.lockedTarget = new BABYLON.Vector3();
+   var look = {yaw: 0, pitch: 0};  // heading around the z axis and elevation of the view direction
+   var pressedKeys = new Set(), running = false, fallSpeed = 0, groundLevel = 0, collisions = true;
+   var flySpeed = data.max_length / 8; // per second
+
+   function lookDirection() {
+      var c = Math.cos(look.pitch);
+      return new BABYLON.Vector3(c * Math.cos(look.yaw), c * Math.sin(look.yaw), Math.sin(look.pitch));
+   }
+
+   function setLook(direction) {
+      var d = direction.normalizeToNew();
+      look.yaw = Math.atan2(d.y, d.x);
+      look.pitch = Math.asin(Math.max(-1, Math.min(1, d.z)));
+      clampPitch();
+   }
+
+   function clampPitch() {
+      var limit = 0.499 * Math.PI;
+      look.pitch = Math.max(-limit, Math.min(limit, look.pitch));
+   }
+
+   // Drag of dx, dy pixels in the view: turns the view as much as the angle these pixels cover
+   function lookAround(dx, dy) {
+      var anglePerPixel = flyCamera.fov / Math.max(ctx.engine.getRenderHeight(), 1);
+      look.yaw -= dx * anglePerPixel;
+      look.pitch -= dy * anglePerPixel;
+      clampPitch();
+   }
+
+   // Meshes the camera sees and the pedestrian collides with: visible and opaque parts, not the axes and lines
+   function isObstacle(m) {
+      return m.isPickable && m.isVisible && m.isEnabled() && m !== pivotMarker && !(m instanceof BABYLON.LinesMesh)
+         && !(ctx.axes && m.isDescendantOf(ctx.axes)) && !(m.material && m.material.alpha < 0.5);
+   }
+
+   function castRay(origin, direction, length) {
+      var pick = scene.pickWithRay(new BABYLON.Ray(origin, direction, length), isObstacle);
+      return pick && pick.hit ? pick : null;
+   }
+
+   // Height of the ground under a point, below the height zMax: the model, or groundLevel out of the model
+   function groundUnder(x, y, zMax) {
+      var pick = castRay(new BABYLON.Vector3(x, y, zMax), new BABYLON.Vector3(0, 0, -1), 20 * data.max_length);
+      return pick ? pick.pickedPoint.z : groundLevel;
+   }
+
+   // Move from the points origins, sliding along the surfaces it meets closer than distance, from either side: the
+   // triangles of the shells are not all oriented outward, which would tell entering a part from leaving it.
+   // Horizontal moves slide horizontally, for the pedestrian.
+   function collidingMove(origins, move, distance, horizontal) {
+      if (!collisions) return move;
+      for (var attempt = 0; attempt < 3; attempt++) {
+         var length = move.length();
+         if (length < 1e-9) return move;
+         var direction = move.scale(1 / length), normal = null;
+         for (var i = 0; i < origins.length && !normal; i++) {
+            var hit = castRay(origins[i], direction, length + distance);
+            // Normal turned toward the origin of the ray by babylonjs
+            if (hit) normal = hit.getNormal(true, false) || BABYLON.Vector3.Zero();
+         }
+         if (!normal) return move;
+         if (horizontal) normal.z = 0;
+         if (normal.length() < 1e-6) return BABYLON.Vector3.Zero();
+         normal.normalize();
+         move = move.subtract(normal.scale(BABYLON.Vector3.Dot(move, normal)));
+      }
+      return BABYLON.Vector3.Zero();
+   }
+
+   // Move of the free camera, keeping 2% of the model size from the surfaces, at most WALL_DISTANCE
+   function flyMove(move) {
+      var distance = Math.min(WALL_DISTANCE, 0.02 * data.max_length);
+      flyCamera.position.addInPlace(collidingMove([flyCamera.position.clone()], move, distance, false));
+   }
+
+   // Horizontal move of the pedestrian, stopped by the walls at the height of its knees or its head
+   function walkMove(feet, move) {
+      var p = flyCamera.position;
+      return collidingMove([new BABYLON.Vector3(p.x, p.y, feet + STEP_HEIGHT + 0.05),
+                            new BABYLON.Vector3(p.x, p.y, feet + EYE_HEIGHT - 0.05)], move, WALL_DISTANCE, true);
+   }
+
+   function toggleCollisions() {
+      collisions = !collisions;
+      return collisions;
+   }
+
+   scene.onBeforeRenderObservable.add(function () {
+      if (cameraMode === "orbit") return;
+      var dt = Math.min(ctx.engine.getDeltaTime() / 1000, 0.1);
+      var input = [0, 0, 0];
+      pressedKeys.forEach(function (code) { for (var i = 0; i < 3; i++) input[i] += MOVE_KEYS[code][i]; });
+      var forward = cameraMode === "free" ? lookDirection()
+                                          : new BABYLON.Vector3(Math.cos(look.yaw), Math.sin(look.yaw), 0);
+      var right = new BABYLON.Vector3(Math.sin(look.yaw), -Math.cos(look.yaw), 0);
+      var move = forward.scale(input[0]).add(right.scale(input[1]));
+      if (cameraMode === "free") move.z += input[2];
+      if (move.length() > 1) move.normalize();
+      move.scaleInPlace((cameraMode === "free" ? flySpeed : WALK_SPEED) * (running ? RUN : 1) * dt);
+      var position = flyCamera.position;
+      if (cameraMode === "free") {
+         flyMove(move);
+      } else {
+         var feet = position.z - EYE_HEIGHT;
+         move = walkMove(feet, move);
+         position.x += move.x;
+         position.y += move.y;
+         // Climbs the steps lower than STEP_HEIGHT, falls from higher edges
+         var ground = groundUnder(position.x, position.y, feet + STEP_HEIGHT);
+         if (ground >= feet) {
+            feet = ground;
+            fallSpeed = 0;
+         } else {
+            fallSpeed += GRAVITY * dt;
+            feet = Math.max(ground, feet - fallSpeed * dt);
+         }
+         position.z = feet + EYE_HEIGHT;
+      }
+      flyCamera.lockedTarget.copyFrom(position.add(lookDirection()));
+   });
+
+   // Lights moving with the camera follow the active one
+   var cameraLights = scene.lights.filter(function (l) { return l.parent === camera; });
+
+   function setCameraMode(mode) {
+      if (mode === cameraMode) return cameraMode;
+      stopViewAnimation();
+      endOrbit();
+      var box = boundingBox(root, true) || boundingBox(root, false);
+      // Out of the model, the ground is the plane z = 0 when the model crosses it, else the bottom of the model
+      groundLevel = box && (box.min.z > 0 || box.max.z < 0) ? box.min.z : 0;
+      var fromOrbit = cameraMode === "orbit";
+      if (mode === "orbit") {
+         // The orbit camera takes the place of the free or pedestrian one, turning around the point it looks at
+         var direction = lookDirection(), hit = castRay(flyCamera.position, direction, 20 * data.max_length);
+         var distance = hit ? Math.max(hit.distance, 0.01 * data.max_length) : camera.radius;
+         camera.setTarget(flyCamera.position.add(direction.scale(distance)));
+         camera.setPosition(flyCamera.position.clone());
+         scene.activeCamera = camera;
+         flyCamera.detachControl();
+         camera.attachControl(ctx.canvas);
+      } else {
+         if (fromOrbit) {
+            flyCamera.position.copyFrom(camera.position);
+            setLook(camera.target.subtract(camera.position));
+         }
+         if (mode === "pedestrian") {
+            fallSpeed = 0;
+            look.pitch = 0;
+            if (fromOrbit && box) {
+               // On the ground, out of the model on the side of the orbit camera, looking at the model
+               var center = box.min.add(box.max).scale(0.5);
+               var side = camera.position.subtract(camera.target);
+               side.z = 0;
+               if (side.length() < 1e-9) side = new BABYLON.Vector3(0, -1, 0);
+               side.normalize();
+               var halfDiagonal = Math.hypot(box.max.x - box.min.x, box.max.y - box.min.y) / 2;
+               var start = center.add(side.scale(halfDiagonal + 3));
+               var startGround = groundUnder(start.x, start.y, box.max.z + 1);
+               flyCamera.position.copyFromFloats(start.x, start.y, startGround + EYE_HEIGHT);
+               setLook(side.negate());
+            }
+            flyCamera.minZ = 0.05;
+         } else {
+            flyCamera.minZ = 0.001 * data.max_length;
+         }
+         flyCamera.maxZ = 20 * data.max_length;
+         flyCamera.lockedTarget.copyFrom(flyCamera.position.add(lookDirection()));
+         camera.detachControl();
+         scene.activeCamera = flyCamera;
+      }
+      cameraLights.forEach(function (l) { l.parent = scene.activeCamera; });
+      pressedKeys.clear();
+      cameraMode = mode;
+      updateCameraUi();
+      return cameraMode;
+   }
+
+   function nextCameraMode() {
+      var modes = ["orbit", "free", "pedestrian"];
+      return setCameraMode(modes[(modes.indexOf(cameraMode) + 1) % modes.length]);
+   }
+
+   // Looking around by dragging with the left button in the free and pedestrian modes
+   var lookDrag = null;
+   ctx.canvas.addEventListener("pointerdown", function (e) {
+      if (cameraMode !== "orbit" && e.button === 0) lookDrag = {x: e.clientX, y: e.clientY};
+   });
+   window.addEventListener("pointermove", function (e) {
+      if (!lookDrag || cameraMode === "orbit") return;
+      lookAround(e.clientX - lookDrag.x, e.clientY - lookDrag.y);
+      lookDrag = {x: e.clientX, y: e.clientY};
+   });
+   window.addEventListener("pointerup", function () { lookDrag = null; });
+   // The wheel moves the free camera forward and backward
+   ctx.canvas.addEventListener("wheel", function (e) {
+      if (cameraMode !== "free") return;
+      e.preventDefault();
+      flyMove(lookDirection().scale(-Math.sign(e.deltaY) * 0.1 * flySpeed));
+   }, {passive: false});
+   document.addEventListener("keyup", function (e) {
+      pressedKeys.delete(e.code);
+      running = e.shiftKey;
+   });
+   window.addEventListener("blur", function () { pressedKeys.clear(); running = false; });
+
    // ---------------------------------------------------------------- view cube
    // Chamfered cube oriented as the model, in its own small canvas: its 6 faces, 12 edges and 8 corners align the
    // view on the 26 directions they face. Dragging it orbits the camera.
@@ -613,8 +844,12 @@ function design3dViewer(ctx) {
          if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 4) return;
          drag = {x: e.clientX, y: e.clientY, moved: true};
          stopViewAnimation();
-         camera.alpha -= 0.01 * dx;
-         camera.beta -= 0.01 * dy;
+         if (cameraMode === "orbit") {
+            camera.alpha -= 0.01 * dx;
+            camera.beta -= 0.01 * dy;
+         } else {
+            lookAround(-dx, -dy);
+         }
          setHovered(null);
       });
       cubeCanvas.addEventListener("pointerup", function (e) {
@@ -631,8 +866,12 @@ function design3dViewer(ctx) {
       cubeCanvas.addEventListener("pointerleave", function () { if (!drag) setHovered(null); });
 
       cubeScene.onBeforeRenderObservable.add(function () {
-         cubeCamera.alpha = camera.alpha;
-         cubeCamera.beta = camera.beta;
+         if (cameraMode === "orbit") {
+            cubeCamera.alpha = camera.alpha;
+            cubeCamera.beta = camera.beta;
+         } else {
+            cubeCamera.setPosition(lookDirection().scale(-10));
+         }
       });
       cubeEngine.runRenderLoop(function () { cubeScene.render(); });
       return {canvas: cubeCanvas, engine: cubeEngine, scene: cubeScene, regions: regions};
@@ -784,15 +1023,44 @@ function design3dViewer(ctx) {
                                 "Orbit around the point under the cursor, or around the center of the view (O)",
                                 toggleOrbitAtCursor, true);
    toolbar.appendChild(el("span", {"class": "d3d-sep"}));
+   var cameraButtons = {
+      orbit: toolButton("Orbit", "Orbit camera, turning around the model (C: next camera)",
+                        function () { setCameraMode("orbit"); }),
+      free: toolButton("Free", "Free camera, flying through the model (C: next camera)",
+                       function () { setCameraMode("free"); }),
+      pedestrian: toolButton("Pedestrian", "Pedestrian camera, walking on the model (C: next camera)",
+                             function () { setCameraMode("pedestrian"); })
+   };
+   var collisionsButton = toolButton("Collisions",
+                                     "Free and pedestrian cameras stopped by the surfaces of the model, or crossing "
+                                     + "them (K)", toggleCollisions, true);
+   toolbar.appendChild(el("span", {"class": "d3d-sep"}));
    var edgesButton = toolButton("Edges", "Show / hide the edges (E)", toggleEdges, true);
    var wireframeButton = toolButton("Wireframe", "Wireframe display (W)", toggleWireframe, false);
    toolButton("Axes", "Show / hide the axes", toggleAxes, true);
    var inspectorButton = toolButton("Inspector", "Babylonjs inspector, for debugging", toggleInspector, false);
    document.body.appendChild(corner);
    var viewCube = createViewCube(corner);
-   document.body.appendChild(el("div", {id: "d3d-help"},
-      "Click: select · Ctrl+click: multiple selection · double click: focus · F focus · Space/H show/hide · " +
-      "I isolate · A show all · P perspective · O orbit at cursor · Esc deselect"));
+   var help = el("div", {id: "d3d-help"});
+   document.body.appendChild(help);
+   var HELP = {
+      orbit: "Click: select · Ctrl+click: multiple selection · double click: focus · F focus · Space/H show/hide · " +
+             "I isolate · A show all · P perspective · O orbit at cursor · C camera · Esc deselect",
+      free: "Drag: look around · W A S D / arrows: move · E Q: up / down · wheel: forward / backward · " +
+            "Shift: faster · K collisions · click: select · F: back to orbit · C camera · Esc deselect",
+      pedestrian: "Drag: look around · W A S D / arrows: walk · Shift: run · K collisions · click: select · " +
+                  "F: back to orbit · C camera · Esc deselect"
+   };
+   function updateCameraUi() {
+      Object.keys(cameraButtons).forEach(function (mode) {
+         cameraButtons[mode].classList.toggle("d3d-active", mode === cameraMode);
+      });
+      // The projection and the orbit pivot only apply to the orbit camera
+      perspectiveButton.disabled = orbitButton.disabled = cameraMode !== "orbit";
+      collisionsButton.disabled = cameraMode === "orbit";
+      help.textContent = HELP[cameraMode];
+   }
+   updateCameraUi();
 
    // ---------------------------------------------------------------- picking and keyboard
    function pickedNode(pick) {
@@ -803,7 +1071,9 @@ function design3dViewer(ctx) {
    // Orbit with the left button, Ctrl + left button panning the view
    scene.onPointerObservable.add(function (info) {
       if (info.type === BABYLON.PointerEventTypes.POINTERUP) endOrbit();
-      else if (info.event.button === 0 && !info.event.ctrlKey && !info.event.metaKey) startOrbit();
+      else if (cameraMode === "orbit" && info.event.button === 0 && !info.event.ctrlKey && !info.event.metaKey) {
+         startOrbit();
+      }
    }, BABYLON.PointerEventTypes.POINTERDOWN | BABYLON.PointerEventTypes.POINTERUP);
 
    scene.onPointerObservable.add(function (info) {
@@ -813,13 +1083,20 @@ function design3dViewer(ctx) {
          var additive = info.event.ctrlKey || info.event.metaKey;
          // Ctrl click in the void keeps the selection
          if (node || !additive) select(node, additive);
-      } else if (info.type === BABYLON.PointerEventTypes.POINTERDOUBLETAP && node) {
+      } else if (info.type === BABYLON.PointerEventTypes.POINTERDOUBLETAP && node && cameraMode === "orbit") {
          focus(node);
       }
    }, BABYLON.PointerEventTypes.POINTERTAP | BABYLON.PointerEventTypes.POINTERDOUBLETAP);
 
    document.addEventListener("keydown", function (e) {
       if (e.target.tagName === "INPUT" || e.ctrlKey || e.metaKey || e.altKey) return;
+      running = e.shiftKey;
+      // Physical keys moving the free and pedestrian cameras, whatever the keyboard layout
+      if (cameraMode !== "orbit" && MOVE_KEYS[e.code] && (cameraMode === "free" || MOVE_KEYS[e.code][2] === 0)) {
+         pressedKeys.add(e.code);
+         e.preventDefault();
+         return;
+      }
       var key = e.key.toLowerCase();
       if (key === "escape") select(null);
       else if (key === "f") focus(selection);
@@ -831,6 +1108,8 @@ function design3dViewer(ctx) {
       else if (key === "w") wireframeButton.click();
       else if (key === "p") perspectiveButton.click();
       else if (key === "o") orbitButton.click();
+      else if (key === "c") nextCameraMode();
+      else if (key === "k") collisionsButton.click();
       else return;
       e.preventDefault();
    });
@@ -846,5 +1125,6 @@ function design3dViewer(ctx) {
    return {root: root, nodes: nodes, select: select, selection: function () { return selection.slice(); },
            setVisible: setVisible, toggleVisible: toggleVisible, setAlpha: setAlpha,
            setColor: setColor, isolate: isolate, focus: focus, setView: setView,
-           setOrthographic: setOrthographic, viewCube: viewCube};
+           setOrthographic: setOrthographic, setCameraMode: setCameraMode, toggleCollisions: toggleCollisions,
+           cameraMode: function () { return cameraMode; }, viewCube: viewCube};
 }
