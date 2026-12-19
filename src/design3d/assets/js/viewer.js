@@ -665,6 +665,11 @@ function design3dViewer(ctx) {
                var startGround = groundUnder(start.x, start.y, box.max.z + 1);
                flyCamera.position.copyFromFloats(start.x, start.y, startGround + EYE_HEIGHT);
                setLook(side.negate());
+            } else if (!fromOrbit) {
+               // From the free camera, on the floor under its eye: flying to a storey and walking from there
+               // reaches it without stairs, even with the eye less than EYE_HEIGHT above its floor
+               var p = flyCamera.position;
+               p.z = groundUnder(p.x, p.y, p.z) + EYE_HEIGHT;
             }
             flyCamera.minZ = 0.05;
          } else {

@@ -77,12 +77,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the view, also shown by the marker
 - babylonjs viewer: free and pedestrian cameras besides the orbit camera, chosen from the toolbar (C key cycling
   through them). Both look around by dragging in the view and move with the W A S D keys (Z Q S D on an AZERTY
-  keyboard) or the arrows, Shift going faster. The free camera flies through the model, E and Q moving it up and
-  down. The pedestrian camera walks on the model at an eye height of 1.65 m, climbing steps up to 40 cm, falling from
-  higher edges and stopped by walls; it starts on the ground beside the model, facing it. Fit and F go back to the
-  orbit camera. The collisions, on by default, stop both cameras before the surfaces of the model and make them
-  slide along; switched off from the toolbar (K key), the cameras go through the parts, the pedestrian still walking
-  on the ground
+  keyboard) or the arrows, Shift going faster. The free camera flies through the model, E and Q moving it up and down.
+  The pedestrian camera walks on the model at an eye height of 1.65 m, climbing steps up to 40 cm, falling from higher
+  edges and stopped by walls; it starts on the ground beside the model, facing it, or from the free camera on the
+  floor under it, which reaches a storey without stairs. Fit and F go back to the orbit camera. The collisions, on by
+  default, stop both cameras before the surfaces of the model and make them slide along; switched off from the toolbar
+  (K key), the cameras go through the parts, the pedestrian still walking on the ground
 - `babylon_data` of volume models, assemblies and compounds has a `tree` entry describing the hierarchy of the
   primitives
 - ExtrudedProfile: `draft_angle`, `inner_draft_angles` and `symmetric` options. A draft shrinks the section away
