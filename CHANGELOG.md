@@ -82,6 +82,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   angle by default, as for a molded part, or their own angles, for instance to keep the thickness of stamped walls.
   A symmetric extrusion spans half its length on each side of the sketch plane, which is the neutral plane of the
   draft
+- Housing showcase (scripts/showcases/housing), first step: the buildable envelopes of small apartment buildings on
+  three real plots, construction sites of OpenStreetMap given as the union of OSM ways (a suburb of detached houses in
+  Bourg-la-Reine, a deep and narrow faubourg plot in Lyon 3e, a corner plot in Villeurbanne), with their streets
+  (OpenStreetMap), their neighbour buildings and their heights (IGN BD TOPO) and the graphic heights of the PLU-H of
+  Lyon. The sides of the plots (street frontages, lateral limits, rear limit) are found from the geometry, the rules of
+  the zones are transcribed from the written regulations of the PLUi Vallée Sud Grand Paris and of the PLU-H of Lyon
+  with the references of their articles, and the envelope cuts the plot into the bands along the streets and the back
+  of the plot, shrinks them by the setbacks of their façade heights and crowns them with an attic or a mansard roof.
+  A first estimate of the capacity of each plot follows (floor area, dwellings, social housing, parking spaces)
+- Housing showcase, second step: the program of the developer (a mix of dwelling types, a market target of parking
+  spaces per type) and the underground car park designed before the dwellings. Each design system proposes options,
+  with their costs and their performances, for a global optimizer to make the synthesis: the car park proposes, for
+  each kind of access (straight ramps perpendicular or parallel to the street, ramps of half-level flights with
+  landings, curved ramps, car lifts), the layouts that no other one beats on their cost of construction and of
+  operation, their spaces up to the market target, their cellars, the ground floor they take and the time to reach the spaces. The
+  layouts are tried at each end of the frontages, on basements whose area leaves the open ground of the PLU and
+  avoids its reserved locations, on one to three levels linked by scissor flights or by flights stacked under the
+  first one. A large sedan that turns badly (turning circle of 12.8 m) must drive forward, down and up, between the
+  street and the access, between the flights and to the aisles: its shortest forward paths (Dubins paths) are
+  checked with its swept body against the walls, the core, the flights and the landings that cut the clearance of
+  each floor, the entrance at the ground floor is sized by its quarter turns, and the slots on its paths are left
+  free. The core takes two slots or the dead end of the aisle under the building, and the adapted spaces are next to
+  it. The cellars of the dwellings (one per dwelling of two rooms or more) take slots near the core, two cellars per
+  slot, before or after the spaces of the market target: both shares are options. When no layout holds the spaces
+  of the PLU, the program turns to larger dwellings. In 3D, the plans of the floors (slabs cut around the flights,
+  aisles, spaces, cellars) are plane faces half transparent.
 - High-speed train showcase (scripts/showcases/high_speed_train): a double-deck trainset inspired by the TGV M,
   designed in two steps. The architecture allocates envelopes, interfaces and mass budgets to the systems (carbodies,
   Jacobs and motor bogies, transformer, machine room, pantograph, air conditioning, doors, gangways, battery), then
