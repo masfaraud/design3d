@@ -61,6 +61,11 @@ class Program:
         return sum(self.counts.values())
 
     @property
+    def cellars(self) -> int:
+        """Cellars wished: one per dwelling of two main rooms or more, the studios having none."""
+        return sum(count for kind, count in self.counts.items() if MAIN_ROOMS[kind] >= 2)
+
+    @property
     def social_dwellings(self) -> int:
         """Number of social dwellings."""
         return round(self.social_ratio * self.dwellings)

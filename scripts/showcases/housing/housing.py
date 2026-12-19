@@ -29,12 +29,20 @@ The first steps build the inputs of the design, the buildable envelope of each p
 - The program of the developer is a mix of dwelling types (T1 to T5) and a market target of parking spaces per type,
   which the living area of the envelope turns into dwellings, social dwellings and spaces (see
   housing_components/program.py). The spaces required by the PLU are binding, the market target is a wish.
-- The car park is designed before the dwellings, because its ramp and its aisles are the most rigid part of the
-  building (see housing_components/parking.py): ramps perpendicular or parallel to the street, one way or two way,
-  at each end of the frontage, on basements whose area leaves the open ground of the PLU, on one to three levels
-  linked by scissor ramps. The core takes the place under the building where it goes up, the adapted spaces are next
-  to it. The layout holding the spaces of the PLU with the fewest levels is kept; when none holds them, the issues of
-  the car park make the program turn to larger dwellings, fewer for the same area.
+- The car park is designed before the dwellings, because its access and its aisles are the most rigid part of the
+  building (see housing_components/parking.py and housing_components/access.py): straight ramps perpendicular or
+  parallel to the street, ramps of half-level flights, curved ramps and car lifts, at each end of the frontage, on
+  basements whose area leaves the open ground of the PLU, on one to three levels. A large sedan that turns badly
+  must drive forward, down and up, between the street and the access, between the flights and to the aisles: no
+  reverse between two ramps (see housing_components/vehicle.py). The core takes the place under the building where
+  it goes up, the adapted spaces are next to it, and the cellars of the dwellings take slots near it, before or
+  after the spaces of the market target.
+- Each design system proposes several designs with their costs and their performances, for a global optimizer to
+  make the synthesis (see housing_components/options.py): the car park proposes, for each kind of access, the
+  layouts that no other one beats on their cost (see housing_components/costs.py), their spaces up to the market
+  target, their cellars, the ground floor they take and the time to reach the spaces. The cheapest option holding the market
+  target is shown meanwhile; when no layout holds the spaces of the PLU, the issues of the car park make the program
+  turn to larger dwellings, fewer for the same area.
 
 Data: (c) OpenStreetMap contributors, ODbL 1.0; IGN BD TOPO and RGE ALTI, Licence Ouverte 2.0; Métropole de Lyon,
 PLU-H, Licence Ouverte 2.0.
@@ -48,7 +56,7 @@ from dataclasses import dataclass, field
 import housing_components
 import matplotlib.pyplot as plt
 from housing_components.envelope import LIVING_AREA_RATIO, BuildableEnvelope
-from housing_components.parking import design_car_park
+from housing_components.parking import ACCESS_KINDS, design_car_park
 from housing_components.program import Program
 from housing_components.site import Site
 from housing_components.zoning import ZONES
@@ -152,6 +160,7 @@ def context(site: Site, radius: float) -> list:
 specification = HousingSpecification()
 envelopes = []
 car_parks = []
+designers = []
 for site_file in specification.site_files:
     site = Site.from_geojson(site_file)
     zone = ZONES[site.properties["zone"]]
@@ -184,6 +193,7 @@ for site_file in specification.site_files:
         print(f"  {line}")
     car_park = designer.best()
     car_parks.append(car_park)
+    designers.append(designer)
 
     volumes = envelope.volumes()
     solids = context(site, specification.context_radius) + [
@@ -201,4 +211,18 @@ for ax, envelope, car_park in zip(axes, envelopes, car_parks):
     envelope.plot(ax)
     if car_park is not None:
         car_park.plot(ax)
+plt.tight_layout()
+
+# Options of the car parks, for the global optimizer: for each kind of access, the cheapest option holding the most
+# spaces up to the market target, with the routes of the sedan on its level -1
+_, axes = plt.subplots(len(envelopes), len(ACCESS_KINDS), figsize=(4.5 * len(ACCESS_KINDS), 4.5 * len(envelopes)))
+for row, envelope, designer in zip(axes, envelopes, designers):
+    for ax, kind in zip(row, ACCESS_KINDS):
+        envelope.plot(ax)
+        option = designer.best_of_kind(kind) if designer.layouts else None
+        if option is not None:
+            option.plot(ax, title=True)
+        else:
+            reason = designer.why_not(kind) if designer.layouts else "no car park"
+            ax.set_title(f"{kind}: no option\n{reason}", fontsize=8)
 plt.tight_layout()
