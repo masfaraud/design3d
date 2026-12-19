@@ -71,7 +71,6 @@ PLU-H, Licence Ouverte 2.0.
 The lengths are in meters.
 """
 
-import math
 import os
 from dataclasses import dataclass, field, replace
 from types import SimpleNamespace
@@ -437,18 +436,18 @@ plt.tight_layout()
 # in blue, only on the façades where the PLU allows views
 for site_name, frame, layout in shown_layouts:
     levels = sorted({dwelling.level for dwelling in layout.dwellings} | set(layout.commons))
-    columns = min(len(levels), 3)
-    rows = math.ceil(len(levels) / columns)
-    figure, axes = plt.subplots(rows, columns, figsize=(6 * columns, 6 * rows), squeeze=False)
-    figure.suptitle(f"{site_name}: {layout.name}", fontsize=10)
-    for ax, level in zip(axes.flat, levels):
-        layout.plot(ax, frame, level, f"level +{level}", rooms=True)
+    axes = []
+    for level in levels:
+        figure, ax = plt.subplots(figsize=(11, 11))
+        figure.canvas.manager.set_window_title(f"{site_name}, level +{level}")
+        layout.plot(ax, frame, level, f"{site_name}: {layout.name}, level +{level}", rooms=True)
         ax.axis("off")
-    # The same scale on all the levels
-    limits = np.array([ax.get_xlim() + ax.get_ylim() for ax in list(axes.flat)[: len(levels)]])
-    for ax in list(axes.flat)[: len(levels)]:
+        axes.append(ax)
+    # The same scale on all the levels of a site
+    limits = np.array([ax.get_xlim() + ax.get_ylim() for ax in axes])
+    for ax in axes:
         ax.set_xlim(limits[:, 0].min(), limits[:, 1].max())
         ax.set_ylim(limits[:, 2].min(), limits[:, 3].max())
-    for ax in list(axes.flat)[len(levels) :]:
-        ax.axis("off")
-    plt.tight_layout()
+        ax.figure.tight_layout()
+
+plt.show(block=True)

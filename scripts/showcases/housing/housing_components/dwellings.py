@@ -30,6 +30,7 @@ import numpy as np
 
 import design3d
 import design3d.wires as d3dw
+from design3d.core import Assembly
 from design3d.faces import PlaneFace3D
 from design3d.shells import OpenShell3D
 from design3d.surfaces import Plane3D, Surface2D
@@ -84,6 +85,8 @@ SEPARATING_WALL_COLOR = (0.55, 0.55, 0.55)
 WALL_OPACITY = 0.9
 # Height of the separating walls and of the partitions, under the slab above
 WALL_HEIGHT = 2.5
+DOOR_HEIGHT = 2.04
+DOOR_COLOR = (0.55, 0.38, 0.22)
 ROOM_LABELS = {"living room": "living", "bedroom": "bed", "bathroom": "bath", "storage": "stor."}
 TYPE_COLORS = {
     "T1": (0.99, 0.85, 0.55),
@@ -147,6 +150,32 @@ def largest_rectangle(pieces: list[np.ndarray]) -> tuple[float, float, float, fl
         if covered >= box_area - 0.05:
             return xa, ya, xb, yb
     return x_min, y_min, x_max, y_max
+
+
+def openings(segments: list[tuple], doors: list[tuple]) -> list[tuple]:
+    """Segments of walls ((u, v), (u, v)) cut at the doors that stand on them."""
+    result = []
+    for start, end in segments:
+        start, end = np.asarray(start, dtype=float), np.asarray(end, dtype=float)
+        length = float(np.linalg.norm(end - start))
+        if length < 1e-6:
+            continue
+        direction = (end - start) / length
+        normal = np.array([-direction[1], direction[0]])
+        gaps = []
+        for door_start, door_end in doors:
+            a, b = np.asarray(door_start, dtype=float) - start, np.asarray(door_end, dtype=float) - start
+            if abs(a @ normal) > 0.05 or abs(b @ normal) > 0.05:
+                continue
+            low, high = sorted((a @ direction, b @ direction))
+            if high > 0.0 and low < length:
+                gaps.append((max(low, 0.0), min(high, length)))
+        position = 0.0
+        for low, high in sorted(gaps) + [(length, length)]:
+            if low - position > 0.05:
+                result.append((tuple(start + position * direction), tuple(start + low * direction)))
+            position = max(position, high)
+    return result
 
 
 def clip_box(polygon: np.ndarray, x_min: float, x_max: float, y_min: float, y_max: float) -> np.ndarray:
@@ -321,8 +350,8 @@ class DwellingLayout:
 
     def volumes(self, frame: StreetFrame, altitude) -> list:
         """
-        Plans of the dwellings, of the corridors and of the common rooms, half transparent, on their floors, with the
-        separating walls, the partitions and the windows of the dwellings.
+        Assemblies of the levels, from the ground floor up: in each, an assembly per dwelling (its rooms on the
+        floor, its partitions, doors and windows), then the corridors, the common rooms and the separating walls.
         """
 
         def face(plane, outline) -> PlaneFace3D:
@@ -330,7 +359,7 @@ class DwellingLayout:
             return PlaneFace3D(plane, Surface2D(polygon, []))
 
         def vertical(start, end, bottom: float, height: float) -> PlaneFace3D:
-            # Vertical face on a segment of the plan: a window in the plane of its façade, a wall or a partition
+            # Vertical face on a segment of the plan: a window in the plane of its façade, a door, a wall
             origin = frame.to_site(design3d.Point2D(*start))
             along = frame.vector3d(end[0] - start[0], end[1] - start[1])
             length = along.norm()
@@ -350,66 +379,83 @@ class DwellingLayout:
             )
             return PlaneFace3D(plane, Surface2D(rectangle, []))
 
-        shells = []
-        windows = []
-        partitions = {}
-        for index, dwelling in enumerate(self.dwellings, start=1):
-            plane = Plane3D(frame.frame3d(altitude(dwelling.level) + 0.05))
-            # The rooms of the dwelling, or its outline if it was not laid out
-            pieces = [room for _, room in dwelling.rooms] or outlines(dwelling.pieces)
-            faces = [face(plane, outline) for outline in pieces if area(outline) > 0.1]
-            floor = altitude(dwelling.level)
-            partitions.setdefault(dwelling.level, []).extend(
-                vertical(start, end, floor + 0.05, WALL_HEIGHT)
-                for start, end in dwelling.partition_walls
-                if math.dist(start, end) > 0.1
-            )
-            windows.extend(
-                vertical(start, end, floor + (0.05 if height > 2.0 else 0.9), height)
-                for start, end, height in dwelling.windows
-                if math.dist(start, end) > 0.1
-            )
-            if faces:
-                shells.append(
-                    OpenShell3D(
-                        faces,
-                        color=TYPE_COLORS[dwelling.kind],
-                        alpha=PLAN_OPACITY,
-                        name=f"{dwelling.kind} +{dwelling.level}.{index}"
-                        + (" (social)" if dwelling.social else "")
-                        + f", {dwelling.living_area:.0f} m2, {dwelling.price / 1000:.0f} k€",
-                    )
+        def walls(segments, bottom: float, height: float) -> list[PlaneFace3D]:
+            return [vertical(start, end, bottom, height) for start, end in segments if math.dist(start, end) > 0.1]
+
+        def assembly(components: list, name: str) -> Assembly:
+            return Assembly(components, [design3d.OXYZ] * len(components), name=name)
+
+        levels = sorted(
+            {dwelling.level for dwelling in self.dwellings}
+            | set(self.corridors)
+            | set(self.commons)
+            | set(self.separating_walls)
+        )
+        assemblies = []
+        for level in levels:
+            floor = altitude(level)
+            plane = Plane3D(frame.frame3d(floor + 0.05))
+            components = []
+            for index, dwelling in enumerate(self.dwellings, start=1):
+                if dwelling.level != level:
+                    continue
+                name = (
+                    f"{dwelling.kind} +{dwelling.level}.{index}"
+                    + (" (social)" if dwelling.social else "")
+                    + f", {dwelling.living_area:.0f} m2, {dwelling.price / 1000:.0f} k€"
                 )
-        for pieces_by_level, color, name in (
-            (self.corridors, CORRIDOR_COLOR, "Corridors"),
-            (self.commons, COMMON_COLOR, "Common rooms"),
-        ):
-            for level, pieces in pieces_by_level.items():
-                plane = Plane3D(frame.frame3d(altitude(level) + 0.05))
+                parts = []
+                # The rooms of the dwelling, each named with its area, or its outline if it was not laid out
+                rooms = dwelling.rooms or [("floor", outline) for outline in outlines(dwelling.pieces)]
+                for room_name, room in rooms:
+                    if area(room) > 0.1:
+                        parts.append(
+                            OpenShell3D(
+                                [face(plane, room)],
+                                color=TYPE_COLORS[dwelling.kind],
+                                alpha=PLAN_OPACITY,
+                                name=f"{room_name}, {area(room):.1f} m2",
+                            )
+                        )
+                for faces, color, opacity, part_name in (
+                    (
+                        walls(openings(dwelling.partition_walls, dwelling.doors), floor + 0.05, WALL_HEIGHT),
+                        PARTITION_COLOR,
+                        WALL_OPACITY,
+                        "Partitions",
+                    ),
+                    (walls(dwelling.doors, floor + 0.05, DOOR_HEIGHT), DOOR_COLOR, 1.0, "Doors"),
+                    (
+                        [
+                            vertical(start, end, floor + (0.05 if height > 2.0 else 0.9), height)
+                            for start, end, height in dwelling.windows
+                            if math.dist(start, end) > 0.1
+                        ],
+                        WINDOW_COLOR,
+                        0.6,
+                        "Windows",
+                    ),
+                ):
+                    if faces:
+                        parts.append(OpenShell3D(faces, color=color, alpha=opacity, name=part_name))
+                if parts:
+                    components.append(assembly(parts, name))
+            for pieces, color, name in (
+                (self.corridors.get(level, []), CORRIDOR_COLOR, "Corridors"),
+                (self.commons.get(level, []), COMMON_COLOR, "Common rooms"),
+            ):
                 faces = [face(plane, outline) for outline in outlines(pieces) if area(outline) > 0.1]
                 if faces:
-                    shells.append(OpenShell3D(faces, color=color, alpha=PLAN_OPACITY, name=f"{name} +{level}"))
-        for walls_by_level, color, name in (
-            (partitions, PARTITION_COLOR, "Partitions"),
-            (
-                {
-                    level: [
-                        vertical(start, end, altitude(level) + 0.05, WALL_HEIGHT)
-                        for start, end in walls
-                        if math.dist(start, end) > 0.1
-                    ]
-                    for level, walls in self.separating_walls.items()
-                },
-                SEPARATING_WALL_COLOR,
-                "Separating walls",
-            ),
-        ):
-            for level, faces in sorted(walls_by_level.items()):
-                if faces:
-                    shells.append(OpenShell3D(faces, color=color, alpha=WALL_OPACITY, name=f"{name} +{level}"))
-        if windows:
-            shells.append(OpenShell3D(windows, color=WINDOW_COLOR, alpha=0.6, name="Windows"))
-        return shells
+                    components.append(OpenShell3D(faces, color=color, alpha=PLAN_OPACITY, name=name))
+            entrances = [door for dwelling in self.dwellings if dwelling.level == level for door in dwelling.doors]
+            faces = walls(openings(self.separating_walls.get(level, []), entrances), floor + 0.05, WALL_HEIGHT)
+            if faces:
+                components.append(
+                    OpenShell3D(faces, color=SEPARATING_WALL_COLOR, alpha=WALL_OPACITY, name="Separating walls")
+                )
+            if components:
+                assemblies.append(assembly(components, f"Level +{level}"))
+        return assemblies
 
     def plot(self, ax, frame: StreetFrame, level: int, title: str = "", rooms: bool = False):
         """
@@ -437,7 +483,8 @@ class DwellingLayout:
                 middle.x,
                 middle.y,
                 dwelling.kind + ("s" if dwelling.social else ""),
-                fontsize=5,
+                fontsize=10 if rooms else 5,
+                fontweight="bold" if rooms else "normal",
                 ha="center",
                 va="center",
                 zorder=7,
@@ -459,7 +506,7 @@ class DwellingLayout:
                         middle.x,
                         middle.y,
                         f"{ROOM_LABELS.get(name, name)}\n{room_area:.1f}",
-                        fontsize=3,
+                        fontsize=6,
                         ha="center",
                         va="center",
                         zorder=7,
