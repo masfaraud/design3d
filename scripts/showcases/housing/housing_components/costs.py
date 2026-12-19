@@ -58,3 +58,14 @@ REINFORCEMENT_RATIOS = {
 }
 # Transfer beams, per meter on top of their materials: shoring under them until the floors above hold
 TRANSFER_BEAM_COST = 900.0
+# Smoke control of the corridors of the 3rd family B: extraction fan on the roof and ducts, per core, and the vents
+# and the detection of each floor with a corridor; yearly maintenance per core
+SMOKE_CONTROL_COST = 35_000.0
+SMOKE_CONTROL_LEVEL_COST = 5_000.0
+SMOKE_CONTROL_MAINTENANCE = 1_500.0
+# Separating walls between the dwellings and along the corridors (acoustic double plasterboard walls), per m2, but
+# where a bearing wall of the structure separates them already
+SEPARATING_WALL_COST = 70.0
+# The rest of the works, per m2 of floor, until their own design systems price them: façades and windows, roofing,
+# partitions, finishes, plumbing, electricity, heating and ventilation
+OTHER_WORKS_COST = 1_250.0

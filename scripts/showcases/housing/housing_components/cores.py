@@ -6,18 +6,19 @@ A core is a stair enclosed in walls and a lift whose cabin takes a wheelchair (1
 in 5.00 m x 5.00 m: the place of two slots of the car park. The core of the car park goes up through the building,
 down to its lowest level; the other cores stop at the ground floor, where the residents walk to the first one.
 
-A core serves the dwellings whose doors are near enough to its stair, and its landing serves a limited number of
-dwellings on each floor:
+A core serves the dwellings of its part of each floor, along corridors from its landing. The fire safety of the
+dwellings (arrêté du 31 janvier 1986, reading taken) bounds the corridors:
 
-- the fire safety of the dwellings (arrêté du 31 janvier 1986) sets the family of the building from its highest
-  floor: the 2nd family up to R+3, where no distance is written and 15 m is taken, the 3rd family A up to R+7 (and
-  28 m), where the doors of the dwellings are at 7 m at most from the access to a stair (reading taken);
-- a dwelling reaches about 11 m from its door, so that a core serves the points of a floor within that distance
-  plus the distance to the doors;
-- a landing serves 5 dwellings at most, for the quality of the common parts and the pace of the lift.
+- the 2nd family, up to R+3, writes no distance from the doors of the dwellings to a stair;
+- the 3rd family A, up to R+7 (and 28 m), keeps the doors at 7 m at most from the access to a stair;
+- the 3rd family B, the same buildings with longer corridors, needs a protected stair and corridors with smoke
+  control, the doors at 15 m at most from the stair.
 
-The cores do not choose one design: they propose the fewest cores that serve all the floors, and one core more,
-whose landings serve fewer dwellings, for a global optimizer to trade their cost for the comfort of the common parts.
+A dwelling reaches about 11 m from its door, so that a core serves the points of its part of a floor within that
+distance plus the distance to the doors. Fewer cores save stairs and lifts, but their corridors take floor area that
+does not sell, and their landings serve more dwellings: the cores do not choose, they propose the fewest cores that
+the longest corridors allow, up to one core more than the doors at 7 m need, and the layouts of the dwellings on
+each of them (see housing_components/dwellings.py) give the area that sells.
 """
 
 import math
@@ -30,14 +31,15 @@ from housing_components import costs
 from housing_components.building import Building
 from housing_components.issues import DesignIssue
 from housing_components.options import DesignOption
-from housing_components.shapes import Rectangle, StreetFrame
+from housing_components.shapes import Rectangle, StreetFrame, merged, signed_area
 
 CORE_WIDTH = 5.0
 CORE_DEPTH = 5.0
 # Distance from the door of a dwelling to the access to the stair, by fire safety family
-DOOR_TO_STAIR = {"2nd family": 15.0, "3rd family A": 7.0}
+DOOR_TO_STAIR = {"2nd family": math.inf, "3rd family A": 7.0, "3rd family B": 15.0}
 # Distance from its door to the farthest point of a dwelling
 DWELLING_REACH = 11.0
+# Dwellings per landing beyond which a core is added only to serve fewer of them (a quality, not a rule)
 MAX_DWELLINGS_PER_LANDING = 5.0
 MAX_CORES = 4
 # Spacing of the points sampling the floors, and of the places tried for the cores
@@ -48,17 +50,44 @@ FACADE_MARGIN = 0.3
 
 
 def fire_family(top_level: int, top_altitude: float) -> str:
-    """Fire safety family of a building of dwellings from its highest floor."""
+    """Fire safety family of a building of dwellings from its highest floor, the 3rd family A or B by its doors."""
     if top_level <= 3:
         return "2nd family"
     if top_level <= 7 and top_altitude <= 28.0:
-        return "3rd family A"
+        return "3rd family"
     raise ValueError("buildings over R+7 or 28 m are out of the scope of the showcase")
+
+
+def door_family(family: str, door_distance: float) -> str | None:
+    """Fire safety family of a building from its farthest door from a stair; None if no family allows it."""
+    if family == "2nd family":
+        return family
+    for name in ("3rd family A", "3rd family B"):
+        if door_distance <= DOOR_TO_STAIR[name] + 1e-6:
+            return name
+    return None
+
+
+def longest_door_distance(family: str) -> float:
+    """Longest distance of the doors from a stair that a family of building height allows."""
+    return DOOR_TO_STAIR["2nd family"] if family == "2nd family" else DOOR_TO_STAIR["3rd family B"]
 
 
 def local_polygon(frame: StreetFrame, polygon) -> np.ndarray:
     """Points (u, v) of a polygon of the site in a street frame."""
     return np.array([(point.x, point.y) for point in (frame.local(point) for point in polygon.points)])
+
+
+def floor_parts(frame: StreetFrame, polygons: list) -> list[np.ndarray]:
+    """
+    Parts of a floor in a street frame: its polygons, which the parts of the building may cut side by side, merged
+    into the outlines of the floor that a corridor can go through.
+    """
+    loops = []
+    for polygon in polygons:
+        points = local_polygon(frame, polygon)
+        loops.append(points if signed_area(points) > 0.0 else points[::-1])
+    return [np.array(outer) for outer, _ in merged(loops, digits=3)]
 
 
 def inside_polygon(points: np.ndarray, polygon: np.ndarray) -> np.ndarray:
@@ -100,13 +129,21 @@ class Core:
         return self.top_level - self.bottom_level + 1
 
 
+def core_inside(core: Core, polygon: np.ndarray) -> bool:
+    """Whether the middle of a core is inside a polygon (u, v) of a floor."""
+    middle = np.array(
+        [[0.5 * (core.rectangle.u_min + core.rectangle.u_max), 0.5 * (core.rectangle.v_min + core.rectangle.v_max)]]
+    )
+    return bool(inside_polygon(middle, polygon)[0])
+
+
 @dataclass
 class CoreLayout:
     """
     Cores of the building, and how they serve its floors.
 
     :param cores: cores, the core of the car park first.
-    :param family: fire safety family of the building.
+    :param family: fire safety family of the building from its height (the 3rd family A or B by its doors).
     :param uncovered: share of the floor area out of the reach of the cores.
     :param max_dwellings: most dwellings on a landing.
     :param max_door_distance: farthest door from a stair, estimated from the reach of the dwellings.
@@ -216,10 +253,14 @@ class CoreDesigner:
         self.ground_obstacles = list(ground_obstacles)
         top = building.floors[-1]
         self.family = fire_family(top.level, top.altitude)
-        self.reach = DOOR_TO_STAIR[self.family] + DWELLING_REACH
+        self.strict_reach = DOOR_TO_STAIR["3rd family A"] + DWELLING_REACH
+        self.loose_reach = longest_door_distance(self.family) + DWELLING_REACH
         self.dwelling_area = building.gross_area / max(dwellings, 1)
         self.floor_polygons = [
             [local_polygon(frame, polygon) for polygon in floor.polygons] for floor in building.floors
+        ]
+        self.floor_parts = [
+            [(part, self._sample([part])) for part in floor_parts(frame, floor.polygons)] for floor in building.floors
         ]
         self.floor_points = [self._sample(polygons) for polygons in self.floor_polygons]
         self.candidates = self._candidates()
@@ -264,23 +305,31 @@ class CoreDesigner:
                     candidates.append(Core(rectangle, top))
         return candidates
 
-    def _service(self, cores: list[Core]) -> tuple[float, float, float]:
-        """Share of the floors out of reach, most dwellings on a landing, and farthest door from a stair."""
+    def _service(self, cores: list[Core], reach: float) -> tuple[float, float, float]:
+        """
+        Share of the floors out of reach, most dwellings on a landing, and farthest door from a stair: a core serves
+        the points of the parts of the floors it stands in, its corridors not leaving them.
+        """
         uncovered = total = 0
         max_dwellings = max_door = 0.0
-        for floor, points in zip(self.building.floors, self.floor_points):
-            serving = [core for core in cores if core.bottom_level <= floor.level <= core.top_level]
-            total += len(points)
-            if not serving or not len(points):
-                uncovered += len(points)
-                continue
-            distances = np.stack([distance_to_rectangle(points, core.rectangle) for core in serving])
-            nearest = distances.argmin(axis=0)
-            nearest_distance = distances.min(axis=0)
-            uncovered += int((nearest_distance > self.reach).sum())
-            loads = np.bincount(nearest, minlength=len(serving)) * SAMPLING**2 / self.dwelling_area
-            max_dwellings = max(max_dwellings, float(loads.max()))
-            max_door = max(max_door, float(np.maximum(nearest_distance - DWELLING_REACH, 0.0).max()))
+        for floor, parts in zip(self.building.floors, self.floor_parts):
+            for polygon, points in parts:
+                serving = [
+                    core
+                    for core in cores
+                    if core.bottom_level <= floor.level <= core.top_level and core_inside(core, polygon)
+                ]
+                total += len(points)
+                if not serving or not len(points):
+                    uncovered += len(points)
+                    continue
+                distances = np.stack([distance_to_rectangle(points, core.rectangle) for core in serving])
+                nearest = distances.argmin(axis=0)
+                nearest_distance = distances.min(axis=0)
+                uncovered += int((nearest_distance > reach).sum())
+                loads = np.bincount(nearest, minlength=len(serving)) * SAMPLING**2 / self.dwelling_area
+                max_dwellings = max(max_dwellings, float(loads.max()))
+                max_door = max(max_door, float(np.maximum(nearest_distance - DWELLING_REACH, 0.0).max()))
         return uncovered / max(total, 1), max_dwellings, max_door
 
     def _first_core(self) -> Core | None:
@@ -295,13 +344,17 @@ class CoreDesigner:
         return Core(best.rectangle, best.top_level, -self.car_park_levels)
 
     def _score(self, cores: list[Core]) -> tuple:
-        """Score of cores, to minimize: the area out of reach, then the most dwellings on a landing."""
-        uncovered, max_dwellings, max_door = self._service(cores)
-        return round(uncovered, 3), max(max_dwellings, MAX_DWELLINGS_PER_LANDING), max_door
+        """
+        Score of cores, to minimize: the area out of reach of the longest corridors, then of the doors at 7 m, then
+        the most dwellings on a landing.
+        """
+        loose, _, _ = self._service(cores, self.loose_reach)
+        strict, max_dwellings, max_door = self._service(cores, self.strict_reach)
+        return round(loose, 3), round(strict, 3), max(max_dwellings, MAX_DWELLINGS_PER_LANDING), max_door
 
     def _layout(self, cores: list[Core]) -> CoreLayout:
         """Layout of cores, with its issues."""
-        uncovered, max_dwellings, max_door = self._service(cores)
+        uncovered, max_dwellings, max_door = self._service(cores, self.loose_reach)
         layout = CoreLayout(cores, self.family, uncovered, max_dwellings, max_door, self.building.zone.storey_height)
         if self.car_park_core is not None and cores and cores[0].rectangle != self.car_park_core:
             layout.issues.append(DesignIssue("cores", "the core of the car park does not go up through the building"))
@@ -309,37 +362,22 @@ class CoreDesigner:
             layout.issues.append(
                 DesignIssue(
                     "cores",
-                    f"{uncovered:.0%} of the floors beyond {DOOR_TO_STAIR[self.family]:g} m from a stair "
-                    f"({self.family})",
+                    f"{uncovered:.0%} of the floors out of reach of a stair "
+                    f"({self.family}, doors at {longest_door_distance(self.family):g} m at most)",
                 )
             )
-        if max_dwellings > MAX_DWELLINGS_PER_LANDING + 0.5:
-            layout.issues.append(DesignIssue("cores", f"{max_dwellings:.1f} dwellings on a landing", blocking=False))
         return layout
 
-    def options(self) -> list[CoreLayout]:
-        """
-        Layouts of cores: the core of the car park, and cores added one by one where they serve the most, up to the
-        fewest that serve all the floors, and one more.
-        """
-        if self._options is not None:
-            return self._options
+    def _sequence(self) -> list[Core]:
+        """The core of the car park, and cores added one by one where they serve the most."""
         first = self._first_core()
-        self._options = []
         if first is None:
-            return self._options
-        cores = [first]
-        enough = None
-        while True:
-            layout = self._layout(cores)
-            if enough is not None or (layout.feasible and layout.max_dwellings <= MAX_DWELLINGS_PER_LANDING + 0.5):
-                self._options.append(layout)
-                if enough is not None:
-                    break
-                enough = layout
-            if len(cores) >= MAX_CORES:
-                if enough is None:
-                    self._options.append(layout)
+            return []
+        cores, strict = [first], None
+        while len(cores) < MAX_CORES:
+            if strict is None and self._service(cores, self.strict_reach)[0] <= 0.02:
+                strict = len(cores)
+            if strict is not None and len(cores) > strict:
                 break
             others = [
                 candidate
@@ -347,14 +385,33 @@ class CoreDesigner:
                 if not any(candidate.rectangle.overlaps(core.rectangle.grown(CORE_WIDTH)) for core in cores)
             ]
             if not others:
-                if enough is None:
-                    self._options.append(layout)
                 break
             cores = cores + [min(others, key=lambda candidate: self._score(cores + [candidate]))]
+        return cores
+
+    def options(self) -> list[CoreLayout]:
+        """
+        Layouts of cores, the first cores of the sequence: from the fewest that serve all the floors with the longest
+        corridors, up to one more than the fewest that serve them with the doors at 7 m from a stair.
+        """
+        if self._options is not None:
+            return self._options
+        sequence = self._sequence()
+        self._options = []
+        if not sequence:
+            return self._options
+        counts = range(1, len(sequence) + 1)
+        loose = next((n for n in counts if self._service(sequence[:n], self.loose_reach)[0] <= 0.02), None)
+        strict = next((n for n in counts if self._service(sequence[:n], self.strict_reach)[0] <= 0.02), len(sequence))
+        if loose is None:
+            self._options.append(self._layout(sequence))
+            return self._options
+        for count in range(loose, min(max(strict, loose) + 1, len(sequence)) + 1):
+            self._options.append(self._layout(sequence[:count]))
         return self._options
 
     def best(self) -> CoreLayout | None:
-        """Option shown until a global optimizer chooses: the fewest cores serving all the floors."""
+        """Option shown until the dwellings choose: the fewest cores serving all the floors."""
         options = self.options()
         return options[0] if options else None
 
@@ -365,9 +422,8 @@ class CoreDesigner:
     def report(self) -> list[str]:
         """Report of the design of the cores."""
         lines = [
-            f"cores: {self.family}, doors at {DOOR_TO_STAIR[self.family]:g} m at most from a stair, "
-            f"{MAX_DWELLINGS_PER_LANDING:g} dwellings per landing at most ({self.dwelling_area:.0f} m2 of floor per "
-            f"dwelling), {len(self.candidates)} places tried, options:"
+            f"cores: {self.family}, doors at {longest_door_distance(self.family):g} m at most from a stair, "
+            f"{self.dwelling_area:.0f} m2 of floor per dwelling, {len(self.candidates)} places tried, options:"
         ]
         for layout in self.options():
             lines.append(f"  {layout.report()}")

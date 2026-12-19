@@ -201,7 +201,7 @@ class Sector:
         return [np.array([inner[i], outer[i], outer[i + 1], inner[i + 1]]) for i in range(count)]
 
 
-def _signed_area(polygon: np.ndarray) -> float:
+def signed_area(polygon: np.ndarray) -> float:
     """Signed area of a polygon, positive when counterclockwise."""
     u, v = polygon[:, 0], polygon[:, 1]
     return 0.5 * float(np.dot(u, np.roll(v, -1)) - np.dot(v, np.roll(u, -1)))
@@ -240,10 +240,10 @@ def _subtract_convex(piece: np.ndarray, convex: np.ndarray, tolerance: float) ->
     for index, start in enumerate(convex):
         end = convex[(index + 1) % len(convex)]
         outside = _clip(rest, start, end, left=False)
-        if len(outside) and _signed_area(outside) > tolerance:
+        if len(outside) and signed_area(outside) > tolerance:
             pieces.append(outside)
         rest = _clip(rest, start, end, left=True)
-        if len(rest) == 0 or _signed_area(rest) <= tolerance:
+        if len(rest) == 0 or signed_area(rest) <= tolerance:
             return pieces
     return pieces
 
@@ -331,9 +331,9 @@ def merged(polygons: list[np.ndarray], digits: int = 6) -> list[tuple[list, list
         ]
         if len(loop) >= 3:
             outlines.append(loop)
-    outers = [loop for loop in outlines if _signed_area(np.array(loop)) > 0.0]
-    holes = [loop for loop in outlines if _signed_area(np.array(loop)) < 0.0]
-    result = [(outer, []) for outer in sorted(outers, key=lambda loop: _signed_area(np.array(loop)))]
+    outers = [loop for loop in outlines if signed_area(np.array(loop)) > 0.0]
+    holes = [loop for loop in outlines if signed_area(np.array(loop)) < 0.0]
+    result = [(outer, []) for outer in sorted(outers, key=lambda loop: signed_area(np.array(loop)))]
     for hole in holes:
         for outer, outer_holes in result:
             if _point_in_polygon(hole[0], outer) or any(_point_in_polygon(point, outer) for point in hole):

@@ -108,6 +108,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   slot, before or after the spaces of the market target: both shares are options. When no layout holds the spaces
   of the PLU, the program turns to larger dwellings. In 3D, the plans of the floors (slabs cut around the flights,
   aisles, spaces, cellars) are plane faces half transparent.
+- Housing showcase, fourth step: the dwellings and the balance of the developer. Each floor is cut into dwellings of
+  types T1 to T5 in bays of the grid, through the floor from the landings or on one façade along corridors, following
+  the mix of the program. The corridors may be long: the doors at 7 m from a stair (3rd family A) or at 15 m with
+  smoke control (3rd family B), so that fewer cores save stairs and lifts against corridor area that does not sell.
+  The dwellings sell at the prices of the new dwellings of each place, by type, floor and orientation, the social
+  ones to a social landlord, and the balance of the developer (compte à rebours) gives the land charge of each design.
 - Housing showcase, third step: the building, its cores and its structure over the car park. The building fills
   its envelope near the street, cut back to the footprint of the zone. The cores (a stair and a lift each) go up from
   the core of the car park, and more cores serve the floors beyond the reach of the doors from a stair (2nd and 3rd

@@ -45,13 +45,20 @@ The first steps build the inputs of the design, the buildable envelope of each p
   turn to larger dwellings, fewer for the same area.
 - The building fills its envelope near the street, cut back to the footprint of the zone (see
   housing_components/building.py). Its cores, a stair and a lift each, go up from the core of the car park, and more
-  cores serve the floors beyond the reach of the doors from a stair that the fire safety family of the building sets,
-  or the landings of more than 5 dwellings (see housing_components/cores.py): the fewest cores, and one more.
+  cores serve the floors beyond the reach of the doors from a stair that the fire safety sets (see
+  housing_components/cores.py): from the fewest cores that the longest corridors allow, to one more than the doors
+  at 7 m from a stair need.
 - The structure stands on the grid of the car park, with bearing walls or with columns and flat slabs, in bays of
   5.00 m or 7.50 m (see housing_components/structure.py). The car park adds columns between its slots under the walls
   of the building; the walls over its aisle and its ramps, and the cores out of it, need transfer beams, the issue of
   the structure for the other systems. The concrete, the formwork and the steel of the elements give the cost of
   each option, the footings deeper in the shrinking and swelling clays of Bourg-la-Reine.
+- The dwellings are cut on each option of the cores, in bays of the grid, through the floor from the landings or
+  along corridors (see housing_components/dwellings.py), with the doors at 7 m at most from a stair (3rd family A) or
+  at 15 m along corridors with smoke control (3rd family B). Fewer cores save stairs and lifts, their corridors take
+  area that does not sell: the prices of the market sell the dwellings to the buyers, and the balance of the
+  developer gives what each design can pay for the plot (see housing_components/economics.py). The design that pays
+  the most is shown, over the structure that suits it best.
 
 Data: (c) OpenStreetMap contributors, ODbL 1.0; IGN BD TOPO and RGE ALTI, Licence Ouverte 2.0; Métropole de Lyon,
 PLU-H, Licence Ouverte 2.0.
@@ -67,6 +74,8 @@ import matplotlib.pyplot as plt
 from housing_components.access import level_altitude
 from housing_components.building import Building
 from housing_components.cores import CoreDesigner
+from housing_components.dwellings import DwellingDesigner
+from housing_components.economics import Market, balance, price_dwellings, price_list
 from housing_components.envelope import LIVING_AREA_RATIO, BuildableEnvelope
 from housing_components.parking import ACCESS_KINDS, design_car_park
 from housing_components.program import Program
@@ -96,6 +105,8 @@ class HousingSpecification:
     :param site_files: GeoJSON files of the sites, with their surroundings.
     :param mixes: shares of the dwelling types of the program, by site file.
     :param market_spaces: parking spaces per dwelling type that the market expects, by site file.
+    :param markets: prices of the new dwellings, of the social dwellings, of the parking spaces and of the cellars,
+        by site file.
     :param context_radius: radius around the plot in which the neighbour buildings are shown.
     """
 
@@ -117,6 +128,18 @@ class HousingSpecification:
             "bourg_la_reine.geojson": {"T1": 0.5, "T2": 1.0, "T3": 1.0, "T4": 1.0, "T5": 2.0},
             "lyon_3e.geojson": {"T1": 0.0, "T2": 0.25, "T3": 0.5, "T4": 1.0, "T5": 1.0},
             "villeurbanne.geojson": {"T1": 0.3, "T2": 0.5, "T3": 0.7, "T4": 1.0, "T5": 1.0},
+        }
+    )
+    # Prices of 2026: the new dwellings including VAT per m2 of living area, the social dwellings excluding taxes
+    markets: dict = field(
+        default_factory=lambda: {
+            "bourg_la_reine.geojson": Market(6790.0, 3100.0, 25_000.0, 6_000.0, "Efficity, new dwellings, August 2026"),
+            "lyon_3e.geojson": Market(
+                5700.0, 2600.0, 22_000.0, 5_000.0, "PAP, old dwellings, September 2026, times 1.26 for new ones"
+            ),
+            "villeurbanne.geojson": Market(
+                4800.0, 2500.0, 15_000.0, 4_000.0, "Efficity and new programs, 4390 to 5260 €/m2, 2026"
+            ),
         }
     )
     context_radius: float = 50.0
@@ -176,6 +199,7 @@ envelopes = []
 car_parks = []
 designers = []
 structures = []
+dwelling_designs = []
 for site_file in specification.site_files:
     site = Site.from_geojson(site_file)
     zone = ZONES[site.properties["zone"]]
@@ -225,15 +249,58 @@ for site_file in specification.site_files:
     )
     for line in core_designer.report():
         print(f"  {line}")
-    cores = core_designer.best()
-    structure_designer = StructureDesigner(building, frame, cores, car_park)
+
+    # The dwellings on each option of the cores, over its cheapest structure, sold at the prices of the market: the
+    # balance of the developer gives what each design can pay for the plot
+    market = specification.markets[site_key]
+    final_program = history[-1][0]
+    obstacles = car_park.ground_obstacles() if car_park is not None else []
+    designs = []
+    for core_option in core_designer.options():
+        structure_designer = StructureDesigner(building, frame, core_option, car_park)
+        dwelling_designer = DwellingDesigner(
+            building,
+            frame,
+            final_program,
+            (structure_designer.grid.axis, structure_designer.grid.phase),
+            obstacles,
+            final_program.bike_room_area(zone, floor_area),
+        )
+        for layout in dwelling_designer.options([core_option]):
+            price_dwellings(market, layout.dwellings, final_program.social_ratio)
+            # The structure whose bearing walls save the most separating walls of the dwellings, for their cost
+            developer, structure = max(
+                (
+                    (balance(layout.name, market, layout, car_park, option, building.gross_area, site.area), option)
+                    for option in structure_designer.options()
+                ),
+                key=lambda pair: pair[0].land_charge,
+            )
+            designs.append((developer, layout, structure_designer, structure))
+    print(f"  dwellings: prices of {market.source}, options:")
+    for developer, layout, _, structure in designs:
+        print(f"    {layout.report()}")
+        for issue in layout.issues:
+            print(f"      {issue}")
+        print(
+            f"      over {structure.name}: land charge {developer.land_charge / 1e6:.2f} M€ "
+            f"({developer.land_charge / site.area:.0f} € per m2 of plot)"
+        )
+    feasible = [design for design in designs if design[1].feasible] or designs
+    developer, layout, structure_designer, structure = max(feasible, key=lambda design: design[0].land_charge)
+    cores = layout.cores
+    print(f"  shown, the most land charge: {layout.name}, prices of the dwellings:")
+    for line in price_list(layout):
+        print(f"    {line}")
+    for line in developer.report():
+        print(f"  {line}")
     for line in structure_designer.report():
         print(f"  {line}")
-    structure = structure_designer.best()
-    print(f"  structure shown, the cheapest: {structure.name}")
+    print(f"  structure shown, the best for the balance: {structure.name}")
     for issue in structure.issues:
         print(f"    {issue}")
     structures.append(structure_designer)
+    dwelling_designs.append((frame, designs))
 
     volumes = envelope.volumes()
     solids = context(site, specification.context_radius) + [
@@ -249,7 +316,9 @@ for site_file in specification.site_files:
         solids.append(Assembly(core_volumes, [d3d.OXYZ] * len(core_volumes), name="Cores"))
     structure_volumes = structure.volumes(frame, building, car_park.levels if car_park is not None else 0)
     solids.append(Assembly(structure_volumes, [d3d.OXYZ] * len(structure_volumes), name="Structure"))
-    VolumeModel(solids, name=f"Buildable envelope, car park and structure, {site.name}").babylonjs()
+    dwelling_volumes = layout.volumes(frame, building.altitude)
+    solids.append(Assembly(dwelling_volumes, [d3d.OXYZ] * len(dwelling_volumes), name="Dwellings"))
+    VolumeModel(solids, name=f"Building and its dwellings, {site.name}").babylonjs()
 
 # Plans of the plots: street frontages in blue, lateral limits in orange, rear limits in red, the envelope filled
 # and the attics outlined; the level -1 of the car park: ramps in grey, core in red, adapted spaces in blue
@@ -283,4 +352,16 @@ for row, envelope, car_park, structure_designer in zip(axes, envelopes, car_park
         if car_park is not None:
             car_park.plot(ax)
         structure_designer.plot(ax, structure)
+plt.tight_layout()
+
+# Options of the dwellings on the options of the cores, at the first floor: the dwellings by type (T1 yellow to T5
+# purple, "s" for the social ones), the corridors in light grey, the common rooms and the bays given up in grey
+columns = max(len(designs) for _, designs in dwelling_designs)
+_, axes = plt.subplots(len(envelopes), columns, figsize=(4.5 * columns, 4.5 * len(envelopes)), squeeze=False)
+for row, envelope, (frame, designs) in zip(axes, envelopes, dwelling_designs):
+    for ax, (developer, layout, _, _) in zip(row, designs):
+        envelope.plot(ax)
+        layout.plot(ax, frame, 1, f"{layout.name}\nland charge {developer.land_charge / 1e6:.2f} M€")
+    for ax in row[len(designs) :]:
+        ax.axis("off")
 plt.tight_layout()
