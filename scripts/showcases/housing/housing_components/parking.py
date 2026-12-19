@@ -84,6 +84,7 @@ from housing_components.access import (
     level_altitude,
     ramp_profile,
 )
+from housing_components.building import Building
 from housing_components.envelope import BuildableEnvelope
 from housing_components.issues import DesignIssue
 from housing_components.options import LIFECYCLE_YEARS, DesignOption, dominates, pareto_front
@@ -306,6 +307,15 @@ class CarParkLayout:
     def ground_area(self) -> float:
         """Area of the ground floor taken by the access."""
         return self.access.ground_area()
+
+    def ground_obstacles(self) -> list:
+        """Shapes of the ground floor taken by the access: the entrance, the ramps under its slab, the lift shaft."""
+        shapes = list(self.access.blocked(0.0))
+        if self.access.entrance is not None:
+            shapes.append(self.access.entrance)
+        if self.access.lift is not None:
+            shapes.append(self.access.lift.shaft)
+        return shapes
 
     def costs(self) -> tuple[float, float]:
         """Costs of construction and of operation per year of the car park."""
@@ -555,7 +565,15 @@ class CarParkDesigner:
         self.level_profile = ramp_profile(LEVEL_HEIGHT, 0.0, slope)
         self.half_profile = ramp_profile(0.5 * LEVEL_HEIGHT, 0.0, slope)
         self.curved_profile = ramp_profile(LEVEL_HEIGHT, 0.0, min(slope, CURVED_MAX_SLOPE))
-        self._building = [polygon for part in envelope.parts for polygon in part.polygons]
+        # The core goes up to the top floor of the tallest part of the building
+        building = Building(envelope)
+        tallest = max(part.envelope_part.levels for part in building.parts)
+        self._building = [
+            polygon
+            for part in building.parts
+            if part.envelope_part.levels == tallest
+            for polygon in (part.top_polygons or part.polygons)
+        ]
         self._under_building = {}
         self._options = None
         self.layouts = self._layouts() if self.spaces else []
@@ -1171,7 +1189,7 @@ class CarParkDesigner:
         return other
 
     def under_building(self, frame: StreetFrame, rectangle: Rectangle) -> bool:
-        """Whether a rectangle is under the buildable envelope, where the core goes up."""
+        """Whether a rectangle is under the top floor of the tallest part of the building, where the core goes up."""
         key = (id(frame.side), *(round(value, 2) for value in vars(rectangle).values()))
         if key not in self._under_building:
             self._under_building[key] = all(

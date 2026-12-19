@@ -28,3 +28,33 @@ CAR_LIFT_MAINTENANCE = 5_000.0
 GATE_MAINTENANCE = 600.0
 # Yearly operation of a basement level, per m2: lighting, ventilation, cleaning
 BASEMENT_OPERATION = 4.0
+# Core, per level it serves: stair flights and landings, doors, smoke vent, lighting (its walls are in the structure)
+CORE_LEVEL_COST = 22_000.0
+# Lift with a cabin for a wheelchair, for two stops, and per extra stop
+LIFT_COST = 45_000.0
+LIFT_STOP_COST = 4_000.0
+# Yearly maintenance of a lift
+LIFT_MAINTENANCE = 2_500.0
+# Structure: concrete supplied and placed, per m3, and reinforcement, per kg
+CONCRETE_COST = 180.0
+REINFORCEMENT_COST = 1.6
+# Formwork per m2, by element: the walls are cast in large panel forms, the columns and the beams one by one
+FORMWORK_COSTS = {
+    "slab": 30.0,
+    "flat slab": 32.0,
+    "wall": 20.0,
+    "column": 60.0,
+    "transfer beam": 60.0,
+    "footing": 25.0,
+}
+# Usual ratios of reinforcement, in kg per m3 of concrete, by element: the flat slabs need more, against punching
+REINFORCEMENT_RATIOS = {
+    "slab": 85.0,
+    "flat slab": 115.0,
+    "wall": 40.0,
+    "column": 160.0,
+    "transfer beam": 220.0,
+    "footing": 60.0,
+}
+# Transfer beams, per meter on top of their materials: shoring under them until the floors above hold
+TRANSFER_BEAM_COST = 900.0

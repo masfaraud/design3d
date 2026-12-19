@@ -75,6 +75,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - babylonjs viewer: the camera orbits around the point of the model under the cursor, shown by a marker during the
   rotation, instead of the center of the view. The toolbar (O key) switches back to orbiting around the center of
   the view, also shown by the marker
+- babylonjs viewer: free and pedestrian cameras besides the orbit camera, chosen from the toolbar (C key cycling
+  through them). Both look around by dragging in the view and move with the W A S D keys (Z Q S D on an AZERTY
+  keyboard) or the arrows, Shift going faster. The free camera flies through the model, E and Q moving it up and
+  down. The pedestrian camera walks on the model at an eye height of 1.65 m, climbing steps up to 40 cm, falling from
+  higher edges and stopped by walls; it starts on the ground beside the model, facing it. Fit and F go back to the
+  orbit camera
 - `babylon_data` of volume models, assemblies and compounds has a `tree` entry describing the hierarchy of the
   primitives
 - ExtrudedProfile: `draft_angle`, `inner_draft_angles` and `symmetric` options. A draft shrinks the section away
@@ -108,6 +114,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   slot, before or after the spaces of the market target: both shares are options. When no layout holds the spaces
   of the PLU, the program turns to larger dwellings. In 3D, the plans of the floors (slabs cut around the flights,
   aisles, spaces, cellars) are plane faces half transparent.
+- Housing showcase, third step: the building, its cores and its structure over the car park. The building fills
+  its envelope near the street, cut back to the footprint of the zone. The cores (a stair and a lift each) go up from
+  the core of the car park, and more cores serve the floors beyond the reach of the doors from a stair (2nd and 3rd
+  family A of the fire safety of dwellings) or the landings of more than 5 dwellings: the fewest cores and one more
+  are options. The structure stands on the grid of the car park, with bearing walls or with columns and flat slabs,
+  in bays of 5.00 m or 7.50 m; the car park adds columns between its slots under the walls of the building, and the
+  walls over its aisle and its ramps need transfer beams. Each option is priced from the concrete, the formwork and
+  the steel of its elements, with deeper footings in the shrinking and swelling clays of Bourg-la-Reine.
 - High-speed train showcase (scripts/showcases/high_speed_train): a double-deck trainset inspired by the TGV M,
   designed in two steps. The architecture allocates envelopes, interfaces and mass budgets to the systems (carbodies,
   Jacobs and motor bogies, transformer, machine room, pantograph, air conditioning, doors, gangways, battery), then

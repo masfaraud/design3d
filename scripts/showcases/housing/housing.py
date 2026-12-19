@@ -43,6 +43,15 @@ The first steps build the inputs of the design, the buildable envelope of each p
   target, their cellars, the ground floor they take and the time to reach the spaces. The cheapest option holding the market
   target is shown meanwhile; when no layout holds the spaces of the PLU, the issues of the car park make the program
   turn to larger dwellings, fewer for the same area.
+- The building fills its envelope near the street, cut back to the footprint of the zone (see
+  housing_components/building.py). Its cores, a stair and a lift each, go up from the core of the car park, and more
+  cores serve the floors beyond the reach of the doors from a stair that the fire safety family of the building sets,
+  or the landings of more than 5 dwellings (see housing_components/cores.py): the fewest cores, and one more.
+- The structure stands on the grid of the car park, with bearing walls or with columns and flat slabs, in bays of
+  5.00 m or 7.50 m (see housing_components/structure.py). The car park adds columns between its slots under the walls
+  of the building; the walls over its aisle and its ramps, and the cores out of it, need transfer beams, the issue of
+  the structure for the other systems. The concrete, the formwork and the steel of the elements give the cost of
+  each option, the footings deeper in the shrinking and swelling clays of Bourg-la-Reine.
 
 Data: (c) OpenStreetMap contributors, ODbL 1.0; IGN BD TOPO and RGE ALTI, Licence Ouverte 2.0; Métropole de Lyon,
 PLU-H, Licence Ouverte 2.0.
@@ -55,10 +64,15 @@ from dataclasses import dataclass, field
 
 import housing_components
 import matplotlib.pyplot as plt
+from housing_components.access import level_altitude
+from housing_components.building import Building
+from housing_components.cores import CoreDesigner
 from housing_components.envelope import LIVING_AREA_RATIO, BuildableEnvelope
 from housing_components.parking import ACCESS_KINDS, design_car_park
 from housing_components.program import Program
+from housing_components.shapes import StreetFrame
 from housing_components.site import Site
+from housing_components.structure import StructureDesigner
 from housing_components.zoning import ZONES
 
 import design3d as d3d
@@ -161,6 +175,7 @@ specification = HousingSpecification()
 envelopes = []
 car_parks = []
 designers = []
+structures = []
 for site_file in specification.site_files:
     site = Site.from_geojson(site_file)
     zone = ZONES[site.properties["zone"]]
@@ -195,6 +210,31 @@ for site_file in specification.site_files:
     car_parks.append(car_park)
     designers.append(designer)
 
+    # The mass of the building, its cores from the core of the car park, and its structure on the grid of the car park
+    building = Building(envelope)
+    for line in building.report():
+        print(f"  {line}")
+    frame = car_park.frame if car_park is not None else StreetFrame(envelope.street_sides[0])
+    core_designer = CoreDesigner(
+        building,
+        frame,
+        history[-1][0].dwellings,
+        car_park.core if car_park is not None else None,
+        car_park.levels if car_park is not None else 0,
+        car_park.ground_obstacles() if car_park is not None else [],
+    )
+    for line in core_designer.report():
+        print(f"  {line}")
+    cores = core_designer.best()
+    structure_designer = StructureDesigner(building, frame, cores, car_park)
+    for line in structure_designer.report():
+        print(f"  {line}")
+    structure = structure_designer.best()
+    print(f"  structure shown, the cheapest: {structure.name}")
+    for issue in structure.issues:
+        print(f"    {issue}")
+    structures.append(structure_designer)
+
     volumes = envelope.volumes()
     solids = context(site, specification.context_radius) + [
         Assembly(volumes, [d3d.OXYZ] * len(volumes), name="Buildable envelope")
@@ -202,7 +242,14 @@ for site_file in specification.site_files:
     if car_park is not None:
         car_park_volumes = car_park.volumes()
         solids.append(Assembly(car_park_volumes, [d3d.OXYZ] * len(car_park_volumes), name="Car park"))
-    VolumeModel(solids, name=f"Buildable envelope and car park, {site.name}").babylonjs()
+    if cores is not None:
+        core_volumes = cores.volumes(
+            frame, lambda level: building.altitude(level) if level >= 0 else level_altitude(-level)
+        )
+        solids.append(Assembly(core_volumes, [d3d.OXYZ] * len(core_volumes), name="Cores"))
+    structure_volumes = structure.volumes(frame, building, car_park.levels if car_park is not None else 0)
+    solids.append(Assembly(structure_volumes, [d3d.OXYZ] * len(structure_volumes), name="Structure"))
+    VolumeModel(solids, name=f"Buildable envelope, car park and structure, {site.name}").babylonjs()
 
 # Plans of the plots: street frontages in blue, lateral limits in orange, rear limits in red, the envelope filled
 # and the attics outlined; the level -1 of the car park: ramps in grey, core in red, adapted spaces in blue
@@ -225,4 +272,15 @@ for row, envelope, designer in zip(axes, envelopes, designers):
         else:
             reason = designer.why_not(kind) if designer.layouts else "no car park"
             ax.set_title(f"{kind}: no option\n{reason}", fontsize=8)
+plt.tight_layout()
+
+# Options of the structure over the car park shown: the ground floor of the building in orange, its walls and
+# columns, the columns of the car park (hollow), the cores in red and the transfer beams in bright red
+_, axes = plt.subplots(len(envelopes), 4, figsize=(18, 4.5 * len(envelopes)))
+for row, envelope, car_park, structure_designer in zip(axes, envelopes, car_parks, structures):
+    for ax, structure in zip(row, structure_designer.options()):
+        envelope.plot(ax)
+        if car_park is not None:
+            car_park.plot(ax)
+        structure_designer.plot(ax, structure)
 plt.tight_layout()

@@ -170,6 +170,8 @@ class Zone:
     :param ramp_flat_length: length from the street over which the ramp of the car park has a slope of at most 5 %.
     :param ramp_max_slope: maximum slope of the ramp of the car park.
     :param vehicle_accesses: number of vehicle accesses allowed.
+    :param clay_risk: exposure of the plot to the shrinking and swelling of the clays (Géorisques), not a rule of the
+        PLU, for the foundations: low, medium or strong.
     :param notes: ambiguities, and the reading taken.
     :param references: articles of the regulation, by rule.
     """
@@ -197,6 +199,7 @@ class Zone:
     ramp_flat_length: float = 0.0
     ramp_max_slope: float = 0.18
     vehicle_accesses: int = 1
+    clay_risk: str = "low"
     notes: tuple[str, ...] = ()
     references: dict = field(default_factory=dict)
 
@@ -244,6 +247,7 @@ U3A_BOURG_LA_REINE = Zone(
     ramp_flat_length=4.0,
     ramp_max_slope=0.18,
     vehicle_accesses=1,
+    clay_risk="strong",
     notes=(
         "Height: 11 m at the gutter or the acrotère and 13 m at the ridge; strict reading, the 2 m over 11 m only "
         "serve a pitched or mansard roof (brisis at most 70°), not a flat roof attic.",
