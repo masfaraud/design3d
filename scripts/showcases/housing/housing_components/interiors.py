@@ -15,10 +15,11 @@ rectangle with rooms, seen from each side with windows and mirrored:
 - through the floor (traversant): the living room on one façade, the bedrooms on the other, the service rooms and
   the kitchen between them.
 
-The passage stops at the last door it serves, the kitchen is open on the living room, and the widths of the rooms
-aim at the usual areas of their type: the area beyond them counts less in the quality of the interior, which the
-split of the floors and the prices use. The templates are tried from the best quality down, and the first one that
-works is kept: a window for each main room, the entrance door in the hall and a way from it to every room.
+The passage stops at the last door it serves, the kitchen is open on the living room or takes a corner of it, and the
+widths of the rooms aim at the usual areas of their type: the area beyond them counts less in the quality of the
+interior, which the split of the floors and the prices use. The templates are tried from the best quality down, and
+the first one that works is kept: a window for each main room, the entrance door in the hall and a way from it to
+every room.
 
 The minimums of a dwelling: a living room with its kitchen of 18 m2 (studio) to 30 m2 (T5), bedrooms of 9 m2 and a
 main bedroom of 10.5 m2, at least 2.60 m wide, lit within 6 m of their window; a bathroom of 2.20 m x 2.20 m and a
@@ -56,6 +57,13 @@ PASSAGE_WIDTH = 1.0
 GALLERY_WIDTH = 1.2
 MIN_KITCHEN_WIDTH = 0.6
 MIN_STORAGE_WIDTH = 0.6
+# Kitchen in a corner of the living room: its area, its least and largest sides, its distance to the doors and the
+# width left beside it; a kitchen larger than LARGE_KITCHEN times this area is cut down to a corner too
+LARGE_KITCHEN = 1.6
+KITCHEN_AREA = {"T1": 4.5, "T2": 6.0, "T3": 7.0, "T4": 8.0, "T5": 9.0}
+KITCHEN_SIDES = (1.8, 3.6)
+KITCHEN_DOOR_DISTANCE = 0.6
+KITCHEN_PASSAGE = 1.5
 # Areas of the rooms beyond which the area is worth a part of it, and this part
 USEFUL_AREA = {"bedroom": 14.0, "hall": 5.0, "bathroom": 6.0, "WC": 2.4, "passage": 4.0, "storage": 4.0}
 EXCESS_VALUE = {"living": 0.4, "bedroom": 0.4, "hall": 0.1, "bathroom": 0.2, "WC": 0.1, "passage": 0.0, "storage": 0.1}
@@ -538,6 +546,60 @@ def _to_rectangle(side: str, mirrored: bool, box: tuple, width: float, depth: fl
     if side == "W":
         return b0, a0, b1, a1
     return width - b1, a0, width - b0, a1
+
+
+def kitchen_corner(interior: Interior, box: tuple, target: float, grown) -> tuple | None:
+    """
+    Corner of a box of the living room for the kitchen: away from the doors, then from the windows, and near the
+    bathroom and the WC, whose ducts it shares. None if no corner of the box holds it.
+
+    :param target: area of the kitchen.
+    :param grown: area of a corner once spread to the outline of the dwelling.
+    """
+    x0, y0, x1, y1 = box
+    wet = [other for name, other in interior.rooms if name in ("bathroom", "WC")]
+    width, depth = x1 - x0, y1 - y0
+    least, largest = KITCHEN_SIDES
+
+    def gap(corner, other) -> float:
+        """Distance between two boxes."""
+        return math.hypot(
+            max(corner[0] - other[2], other[0] - corner[2], 0.0), max(corner[1] - other[3], other[1] - corner[3], 0.0)
+        )
+
+    def of_segment(start, end) -> tuple:
+        """Box of a segment."""
+        return min(start[0], end[0]), min(start[1], end[1]), max(start[0], end[0]), max(start[1], end[1])
+
+    doors = [of_segment(*door) for door in interior.doors]
+    windows = [of_segment(*window[:2]) for window in interior.windows]
+    sides = [least + 0.2 * i for i in range(round((largest - least) / 0.2) + 1)]
+    best = None
+    for w, d in itertools.product([*sides, width], [*sides, depth]):
+        # On the whole of a side, which the outline of the dwelling may lengthen, or leaving a way beside it
+        if max(w, d) > largest + EPSILON or any(
+            side > size + EPSILON or EPSILON < size - side < KITCHEN_PASSAGE - EPSILON
+            for side, size in ((w, width), (d, depth))
+        ):
+            continue
+        for x, y in itertools.product((x0, x1 - w), (y0, y1 - d)):
+            corner = (x, y, x + w, y + d)
+            lit = sum(
+                max(min(other[2], corner[2]) - max(other[0], corner[0]), 0.0)
+                + max(min(other[3], corner[3]) - max(other[1], corner[1]), 0.0)
+                for other in windows
+                if gap(corner, other) < EPSILON
+            )
+            key = (
+                round(max(KITCHEN_DOOR_DISTANCE - min(gap(corner, door) for door in doors), 0.0), 2),
+                max(abs(grown(corner) - target) - 0.25 * target, 0.0)
+                + lit
+                + 0.5 * min(gap(corner, other) for other in wet),
+                abs(w - d),
+            )
+            if best is None or key < best[0]:
+                best = (key, corner)
+    return best[1] if best is not None else None
 
 
 @cache

@@ -48,11 +48,21 @@ from housing_components.cores import (
     core_inside,
     door_family,
     floor_parts,
+    inside_polygon,
     longest_door_distance,
 )
 from housing_components.economics import THROUGH_PREMIUM, TYPE_PRICES
 from housing_components.facades import FacadeEdge, FacadeRules, ray_hit, windowed_interval
-from housing_components.interiors import DOOR_ROOM, Interior, plan, useful_share
+from housing_components.interiors import (
+    DOOR_ROOM,
+    KITCHEN_AREA,
+    LARGE_KITCHEN,
+    MIN_LIVING_ROOM_AREA,
+    Interior,
+    kitchen_corner,
+    plan,
+    useful_share,
+)
 from housing_components.issues import DesignIssue
 from housing_components.options import DesignOption
 from housing_components.program import DWELLING_TYPES, Program
@@ -107,6 +117,8 @@ WALL_OPACITY = 0.9
 WALL_HEIGHT = 2.5
 DOOR_HEIGHT = 2.04
 DOOR_COLOR = (0.55, 0.38, 0.22)
+# Floor of the kitchens in 3D
+KITCHEN_COLOR = (0.93, 0.93, 0.90)
 ROOM_LABELS = {"living room": "living", "bedroom": "bed", "bathroom": "bath", "storage": "stor.", "kitchen": "kit."}
 TYPE_COLORS = {
     "T1": (0.99, 0.85, 0.55),
@@ -193,6 +205,21 @@ def largest_rectangles(pieces: list[np.ndarray], door: tuple) -> list[tuple[floa
     return found
 
 
+def label_point(room: np.ndarray) -> np.ndarray:
+    """Point of a room for its name: its middle, or its most inner point if it is not convex (around a kitchen)."""
+    sides = np.roll(room, -1, axis=0) - room
+    turns = sides[:, 0] * np.roll(sides[:, 1], -1) - sides[:, 1] * np.roll(sides[:, 0], -1)
+    if (turns > -1e-6).all() or (turns < 1e-6).all():
+        return room.mean(axis=0)
+    (x_min, y_min), (x_max, y_max) = room.min(axis=0), room.max(axis=0)
+    grid = np.stack(np.meshgrid(np.arange(x_min, x_max, 0.2), np.arange(y_min, y_max, 0.2)), axis=-1).reshape(-1, 2)
+    grid = grid[inside_polygon(grid, room)]
+    offsets = grid[:, None, :] - room[None, :, :]
+    along = np.clip((offsets * sides).sum(axis=2) / np.maximum((sides**2).sum(axis=1), 1e-12), 0.0, 1.0)
+    distances = np.linalg.norm(offsets - along[:, :, None] * sides, axis=2).min(axis=1)
+    return grid[distances.argmax()]
+
+
 def spread_parts(interior: Interior, box: tuple, pieces: list[np.ndarray]) -> list[tuple[str, list[np.ndarray]]]:
     """
     Rooms (name, pieces) of an interior laid out in a rectangle of the pieces of a dwelling: the rooms along the sides
@@ -208,6 +235,62 @@ def spread_parts(interior: Interior, box: tuple, pieces: list[np.ndarray]) -> li
         parts = [clip_box(piece, *limits_x, *limits_y) for piece in pieces]
         rooms.append((name, [part for part in parts if len(part) and area(part) > 0.01]))
     return rooms
+
+
+def split_kitchen(interior: Interior, box: tuple, pieces: list[np.ndarray]) -> list[tuple[str, list[np.ndarray]]]:
+    """
+    Rooms of an interior spread to the outline of its dwelling (see spread_parts), the kitchen delimited in a corner
+    of the living room if the living room holds it, or if it is too large, what is left of it going to the living room.
+    """
+    rooms = spread_parts(interior, box, pieces)
+    names = [name for name, _ in rooms]
+    target = KITCHEN_AREA[interior.kind]
+    source = names.index("kitchen") if "kitchen" in names else names.index("living room")
+    parts = rooms[source][1]
+    room_area = sum(area(part) for part in parts)
+    if names[source] == "kitchen":
+        if room_area <= LARGE_KITCHEN * target:
+            return rooms
+    else:
+        target = min(target, room_area - MIN_LIVING_ROOM_AREA)
+    room = interior.rooms[source][1]
+
+    def limits(corner) -> tuple:
+        """Limits (x_min, x_max, y_min, y_max) of a corner of the room, open on the sides of the room it stands on."""
+        return (
+            -math.inf if corner[0] <= room[0] + 1e-6 else box[0] + corner[0],
+            math.inf if corner[2] >= room[2] - 1e-6 else box[0] + corner[2],
+            -math.inf if corner[1] <= room[1] + 1e-6 else box[1] + corner[1],
+            math.inf if corner[3] >= room[3] - 1e-6 else box[1] + corner[3],
+        )
+
+    def cut(*bounds) -> list[np.ndarray]:
+        clipped = [clip_box(part, *bounds) for part in parts] if bounds[0] < bounds[1] and bounds[2] < bounds[3] else []
+        return [piece for piece in clipped if len(piece) and area(piece) > 1e-4]
+
+    def grown(corner) -> float:
+        """Area of a corner spread to the outline, what it lacks to be a rectangle (a strip along a core) counted."""
+        pieces = cut(*limits(corner))
+        if not pieces:
+            return 0.0
+        points = np.concatenate(pieces)
+        return sum(area(piece) for piece in pieces) + 3.0 * (
+            float(np.prod(points.max(axis=0) - points.min(axis=0))) - sum(area(piece) for piece in pieces)
+        )
+
+    corner = kitchen_corner(interior, room, target, grown)
+    if corner is None:
+        return rooms
+    low, high, bottom, top = limits(corner)
+    rest = [
+        *cut(-math.inf, low, -math.inf, math.inf),
+        *cut(high, math.inf, -math.inf, math.inf),
+        *cut(low, high, -math.inf, bottom),
+        *cut(low, high, top, math.inf),
+    ]
+    living = rest if names[source] == "living room" else rooms[names.index("living room")][1] + rest
+    others = [(name, room_parts) for name, room_parts in rooms if name not in ("living room", "kitchen")]
+    return [("living room", living), ("kitchen", cut(low, high, bottom, top)), *others]
 
 
 def spread_quality(kind: str, interior: Interior, box: tuple, pieces: list[np.ndarray]) -> float:
@@ -313,7 +396,7 @@ def spread(interior: Interior, box: tuple, pieces: list[np.ndarray]) -> tuple[li
                 return outwards(point, (sign, 0) if axis == 0 else (0, sign))
         return x0 + point[0], y0 + point[1]
 
-    rooms = [(name, loop) for name, parts in spread_parts(interior, box, pieces) for loop in outlines(parts)]
+    rooms = [(name, loop) for name, parts in split_kitchen(interior, box, pieces) for loop in outlines(parts)]
     windows = []
     for start, end, height in interior.windows:
         normal = on_side(start, end)
@@ -403,6 +486,7 @@ class Dwelling:
     interior_issues: list[str] = field(default_factory=list)
     partition_walls: list[tuple] = field(default_factory=list)
     quality: float = 1.0
+    kitchen_limits: list[tuple] = field(default_factory=list)
     interior: tuple | None = None
 
     def furnish(self):
@@ -422,6 +506,9 @@ class Dwelling:
         self.rooms = [(name, to_uv(room)) for name, room in rooms]
         self.windows = [(*segment(a, b), height) for a, b, height in windows]
         self.doors = [segment(a, b) for a, b in doors]
+        # The limit between the living room and its kitchen, open
+        living, kitchen = ([room for name, room in self.rooms if name == kind] for kind in ("living room", "kitchen"))
+        self.kitchen_limits = separating_walls([living], [kitchen]) if kitchen else []
         self.partition_walls = [segment(a, b) for a, b in partitions]
         self.partitions = sum(math.dist(a, b) for a, b in partitions)
         self.glazing = sum(math.dist(a, b) * height for a, b, height in windows)
@@ -608,7 +695,7 @@ class DwellingLayout:
                         parts.append(
                             OpenShell3D(
                                 [face(plane, room)],
-                                color=TYPE_COLORS[dwelling.kind],
+                                color=KITCHEN_COLOR if room_name == "kitchen" else TYPE_COLORS[dwelling.kind],
                                 alpha=PLAN_OPACITY,
                                 name=f"{room_name}, {area(room):.1f} m2",
                             )
@@ -681,6 +768,12 @@ class DwellingLayout:
             # Partitions, entrance and interior doors as gaps, windows in blue on the façades
             for start, end in dwelling.partition_walls:
                 line(start, end, color="0.25", lw=0.5, zorder=6)
+            # The kitchen open on the living room: its floor lighter, its limit dashed
+            for name, room in dwelling.rooms:
+                if name == "kitchen":
+                    fill(room, facecolor="white", alpha=0.45, edgecolor="none", zorder=5.5)
+            for start, end in dwelling.kitchen_limits:
+                line(start, end, color="0.25", lw=0.9, ls=(0, (3, 2)), dash_capstyle="butt", zorder=6)
             for start, end, _ in dwelling.windows:
                 line(start, end, color=WINDOW_COLOR, lw=1.6, zorder=6.5)
             for start, end in dwelling.doors:
@@ -690,7 +783,7 @@ class DwellingLayout:
                     room_area = area(room)
                     if name == "passage" or room_area < 1.5:
                         continue
-                    middle = frame.to_site(design3d.Point2D(*room.mean(axis=0)))
+                    middle = frame.to_site(design3d.Point2D(*label_point(room)))
                     text = f"{ROOM_LABELS.get(name, name)}\n{room_area:.1f}"
                     ax.text(middle.x, middle.y, text, fontsize=6, ha="center", va="top", zorder=7)
                     if name == "living room" and label:
