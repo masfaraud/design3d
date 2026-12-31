@@ -110,15 +110,18 @@ class BuildableEnvelope:
 
     :param site: plot and its surroundings.
     :param zone: rules of the PLU on the plot.
+    :param depth: depth of the building from its façade on the longest street, at most, if the developer gives up the
+        back of the envelope, too far from the façades to be lit.
     """
 
-    def __init__(self, site: Site, zone: Zone):
+    def __init__(self, site: Site, zone: Zone, depth: float | None = None):
         self.site = site
         self.zone = zone
         self.sides = site.sides()
         self.street_sides = sorted(
             (side for side in self.sides if side.kind == "street"), key=lambda side: side.length, reverse=True
         )
+        self.depth = depth
         self.parts = self._parts()
 
     def _bands(self) -> list[tuple[str, list[d3dw.ClosedPolygon2D], bool]]:
@@ -190,6 +193,11 @@ class BuildableEnvelope:
                     distance = self.zone.rear.distance(height)
                 if distance > 0.0:
                     polygons = clip(polygons, side, distance)
+            if self.depth is not None:
+                side = self.street_sides[0]
+                polygons = clip(polygons, side, self.street_setback(side) + self.depth, keep_far=False)
+                if not polygons:
+                    continue
             top_polygons = []
             if self.zone.top_floor.kind == "attic":
                 top_polygons = polygons

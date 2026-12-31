@@ -62,8 +62,10 @@ The first steps build the inputs of the design, the buildable envelope of each p
 - Each dwelling is laid out inside, its rooms, doors and windows from parametric templates (see
   housing_components/interiors.py), with windows only on the façades where the PLU allows views at their distance
   from the limits (see housing_components/facades.py): a split of the floors whose dwellings cannot hold their rooms
-  is not kept. Where the zone allows building on the limits beyond the band along the street, with blind façades, a
-  mass set back from them with windows is designed too, and the one that pays the most for the plot is shown.
+  is not kept, and the dwellings sell for the share of their area that is useful. Where the zone allows building on the
+  limits beyond the band along the street, with blind façades, a mass set back from them with windows is designed too;
+  where the largest mass is too deep to be lit, a building along the street only; and the one that pays the most for
+  the plot is shown.
 
 Data: (c) OpenStreetMap contributors, ODbL 1.0; IGN BD TOPO and RGE ALTI, Licence Ouverte 2.0; Métropole de Lyon,
 PLU-H, Licence Ouverte 2.0.
@@ -104,6 +106,8 @@ GROUND_COLOR = (0.70, 0.70, 0.68)
 NEIGHBOUR_COLOR = (0.82, 0.80, 0.76)
 # Opacity of the ground, of the plot and of the neighbour buildings, to see the plans through them
 CONTEXT_OPACITY = 0.8
+# Depth of a building whose dwellings are lit on both sides of a corridor
+LIT_DEPTH = 15.0
 
 
 @dataclass
@@ -206,12 +210,13 @@ def context(site: Site, radius: float) -> list:
     return solids
 
 
-def mass_variants(zone) -> list[tuple[str, object]]:
+def mass_variants(site: Site, zone) -> list[tuple[str, object, BuildableEnvelope]]:
     """
-    Masses of the building: on the separative limits where the zone allows it, their façades blind; and, where the
-    zone allows the limits beyond the band along the streets, set back from them to open windows.
+    Masses of the building (name, zone, envelope): the largest of the zone, on the separative limits where it allows
+    it, their façades blind; where the zone allows the limits beyond the band along the streets, set back from them
+    to open windows; and, where the largest is too deep to be lit, along the street only, less floors but all useful.
     """
-    variants = [("on the limits", zone)]
+    variants = [("the largest", zone)]
     if zone.lateral_beyond_band.on_limit or zone.rear.on_limit:
         variants.append(
             (
@@ -223,7 +228,18 @@ def mass_variants(zone) -> list[tuple[str, object]]:
                 ),
             )
         )
-    return variants
+    masses = [(name, variant, BuildableEnvelope(site, variant)) for name, variant in variants]
+    street = masses[0][2].street_sides[0]
+    deepest = max(
+        street.distance(point)
+        for part in Building(masses[0][2]).parts
+        for polygon in part.polygons
+        for point in polygon.points
+    )
+    if deepest > zone.street_setback + LIT_DEPTH + 2.0:
+        name = f"along the street only, {LIT_DEPTH:g} m deep"
+        masses.append((name, zone, BuildableEnvelope(site, zone, LIT_DEPTH)))
+    return masses
 
 
 def design_mass(site: Site, zone, envelope: BuildableEnvelope, site_key: str) -> SimpleNamespace:
@@ -350,9 +366,9 @@ for site_file in specification.site_files:
     )
     site_key = os.path.basename(site_file)
     masses = []
-    for mass_name, mass_zone in mass_variants(zone):
+    for mass_name, mass_zone, mass_envelope in mass_variants(site, zone):
         print(f"  mass {mass_name}:")
-        mass = design_mass(site, mass_zone, BuildableEnvelope(site, mass_zone), site_key)
+        mass = design_mass(site, mass_zone, mass_envelope, site_key)
         mass.name = mass_name
         masses.append(mass)
     mass = max(masses, key=lambda mass: mass.developer.land_charge)

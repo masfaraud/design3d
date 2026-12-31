@@ -58,7 +58,7 @@ class Market:
 
 
 def dwelling_price(market: Market, dwelling) -> float:
-    """Price of a free market dwelling, including VAT."""
+    """Price of a free market dwelling, including VAT: its area sells for the share of it that is useful."""
     factor = TYPE_PRICES[dwelling.kind]
     if dwelling.level == 0:
         factor *= 1.0 - GROUND_FLOOR_DISCOUNT
@@ -68,7 +68,7 @@ def dwelling_price(market: Market, dwelling) -> float:
         factor *= 1.0 + TOP_FLOOR_PREMIUM
     if dwelling.through:
         factor *= 1.0 + THROUGH_PREMIUM
-    return market.price * factor * dwelling.living_area
+    return market.price * factor * dwelling.living_area * dwelling.quality
 
 
 def price_dwellings(market: Market, dwellings: list, social_ratio: float):

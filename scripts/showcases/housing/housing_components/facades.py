@@ -23,6 +23,8 @@ from housing_components.shapes import StreetFrame
 # Straight view at 1.90 m at least from the limit (Code civil, article 678)
 CIVIL_CODE_VIEW = 1.9
 TOLERANCE = 0.1
+# Distance of a slanting façade from the side of the rectangle of a dwelling along it, at most
+LINE_TOLERANCE = 1.5
 
 
 @dataclass
@@ -55,7 +57,7 @@ class FacadeEdge:
         return np.array([direction[1], -direction[0]])
 
 
-def _ray_hit(origin: np.ndarray, direction: np.ndarray, start: np.ndarray, end: np.ndarray) -> float:
+def ray_hit(origin: np.ndarray, direction: np.ndarray, start: np.ndarray, end: np.ndarray) -> float:
     """Distance along a ray to a segment, infinite if it misses it."""
     edge = end - start
     denominator = direction[0] * edge[1] - direction[1] * edge[0]
@@ -111,7 +113,7 @@ class FacadeRules:
             best = (math.inf, None)
             for side, segments in self.sides:
                 for a, b in segments:
-                    distance = _ray_hit(origin, direction, a, b)
+                    distance = ray_hit(origin, direction, a, b)
                     if distance < best[0]:
                         best = (distance, side)
             distance, side = best
@@ -130,19 +132,31 @@ class FacadeRules:
         return edges
 
 
-def windowed_length(edges: list[FacadeEdge], normal: tuple, line: float, low: float, high: float, axis: int) -> float:
+def windowed_interval(
+    edges: list[FacadeEdge], normal: tuple, line: float, low: float, high: float, axis: int
+) -> tuple[float, float] | None:
     """
-    Length with windows allowed of the edges along a side of a box, in the frame (x, y) of the edges: the side at
-    the coordinate line across the axis of the side, from low to high along it, its outward normal given.
+    Longest interval with windows allowed along a side of a box, in the frame (x, y) of the edges: the side at the
+    coordinate line across the axis of the side, from low to high along it, its outward normal given. The façade may
+    slant away from the side, up to LINE_TOLERANCE.
     """
     across = 1 - axis
-    total = 0.0
+    intervals = []
     for edge in edges:
         if not edge.windows or float(np.dot(edge.normal, normal)) < 0.9:
             continue
-        middle = 0.5 * (edge.start[across] + edge.end[across])
-        if abs(middle - line) > 1.0:
+        a, b = sorted((edge.start, edge.end), key=lambda point: point[axis])
+        start, end = max(a[axis], low), min(b[axis], high)
+        if end - start < 1e-3:
             continue
-        a, b = sorted((edge.start[axis], edge.end[axis]))
-        total += max(min(b, high) - max(a, low), 0.0)
-    return total
+        ratio = (0.5 * (start + end) - a[axis]) / (b[axis] - a[axis])
+        if abs(a[across] + ratio * (b[across] - a[across]) - line) > LINE_TOLERANCE:
+            continue
+        intervals.append((start, end))
+    merged = []
+    for start, end in sorted(intervals):
+        if merged and start - merged[-1][1] < 1e-3:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+    return max(merged, key=lambda interval: interval[1] - interval[0]) if merged else None

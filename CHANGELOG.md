@@ -122,7 +122,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   floor: living room, bedrooms, hall, bathroom and WC at their minimum sizes, doors and windows of 1/6 of the area.
   The split of the floors keeps only the dwellings whose interior is viable, trying the type under their area, and
   the partitions, doors and windows are priced. Where the zone allows building on the limits beyond the band along
-  the street, a mass set back from them, with windows, is an option too. The plans of the floors show the rooms,
+  the street, a mass set back from them, with windows, is an option too, and so is a building of 15 m of depth along
+  the street where the largest one is too deep to be lit. The templates are tried from the best share of useful area
+  down, the rooms spread to the outline of the dwelling, the corridors stop at their last door, and the dwellings sell
+  for their useful area. The plans of the floors show the rooms,
   partitions, doors and windows, and the 3D shows the partitions and separating walls through the half transparent
   ground and neighbour buildings, grouped by level and by dwelling, each with its rooms, partitions, doors and
   windows.

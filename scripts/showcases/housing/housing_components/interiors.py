@@ -1,62 +1,79 @@
 """
 Interiors of the dwellings: their rooms, partitions, doors and windows, laid out by parametric templates.
 
-A dwelling is laid out in the rectangle of its bays, from the sides of this rectangle where the PLU allows windows
-(see housing_components/facades.py) and the side of its entrance door:
+A dwelling is laid out in a rectangle, from the parts of its sides where the PLU allows windows (see
+housing_components/facades.py) and the part of a side where its entrance door may open. The templates tile the
+rectangle with rooms, seen from each side with windows and mirrored:
 
-- on one façade (mono-orienté): the main rooms side by side along the façade, the living room with its open kitchen
-  and the bedrooms, each lit by its window; behind them a passage, then the hall at the entrance, the bathroom, the
-  WC and the storage, which need no window;
-- through the floor (traversant): the living room on one façade, the bedrooms on the other, the hall, the bathroom,
-  the WC and the passage between them;
-- a dwelling too shallow for a service band behind its rooms puts its service rooms along the façade too, on its
-  blind part if it has one.
+- a studio: the living room on the façade, the hall, the bathroom and the kitchen behind it, or beside it where the
+  dwelling is shallow;
+- on one façade (mono-orienté): the living room and its kitchen through the depth, and beside them the bedrooms on
+  the façade with the service rooms behind, along a passage or not; at a corner of the building, a bedroom takes the
+  end of the service rooms, lit from the other façade;
+- in a shallow dwelling, the bedrooms and the service rooms all on the façade, along a hall;
+- two rooms too narrow for that: the kitchen, the hall and the bathroom behind the living room and the bedroom;
+- through the floor (traversant): the living room on one façade, the bedrooms on the other, the service rooms and
+  the kitchen between them.
 
-The templates hold the minimums of a dwelling: a living room of 15 m2 (studio) to 28 m2 (T5), bedrooms of 9 m2 and
-the main bedroom of 10.5 m2, at least 2.60 m wide, lit within 6 m of their window; a bathroom of 2.20 m x 2.20 m and
-a hall of 1.50 m wide where a wheelchair turns (circle of 1.50 m), a separate WC from the T3, doors of 0.83 m of
-passage. The windows aim at 1/6 of the living area. A dwelling that cannot hold the rooms of its type is not viable:
-the layout of the dwellings tries the type under it, or gives up its bays.
+The passage stops at the last door it serves, the kitchen is open on the living room, and the widths of the rooms
+aim at the usual areas of their type: the area beyond them counts less in the quality of the interior, which the
+split of the floors and the prices use. The templates are tried from the best quality down, and the first one that
+works is kept: a window for each main room, the entrance door in the hall and a way from it to every room.
 
-The layout of a shape is cached: the dwellings of a building share a few shapes.
+The minimums of a dwelling: a living room with its kitchen of 18 m2 (studio) to 30 m2 (T5), bedrooms of 9 m2 and a
+main bedroom of 10.5 m2, at least 2.60 m wide, lit within 6 m of their window; a bathroom of 2.20 m x 2.20 m and a
+hall of 1.50 m wide where a wheelchair turns (circle of 1.50 m), a separate WC from the T3, doors of 0.83 m of
+passage. The windows aim at 1/6 of the area. A dwelling that cannot hold the rooms of its type is not viable: the
+layout of the dwellings tries the type under it, or gives up its bays.
 """
 
+import itertools
 import math
 from dataclasses import dataclass, field
 from functools import cache
 
 BEDROOMS = {"T1": 0, "T2": 1, "T3": 2, "T4": 3, "T5": 4}
-LIVING_ROOM_AREA = {"T1": 15.0, "T2": 20.0, "T3": 23.0, "T4": 25.0, "T5": 28.0}
+# Living room and kitchen: at least, and beyond which the area is worth less
+LIVING_AREA = {"T1": (18.0, 26.0), "T2": (20.0, 30.0), "T3": (23.0, 34.0), "T4": (26.0, 38.0), "T5": (30.0, 44.0)}
+MIN_LIVING_ROOM_AREA = 14.0
+LIVING_ROOM_WIDTH = 3.3
 BEDROOM_AREA = 9.0
 MAIN_BEDROOM_AREA = 10.5
-LIVING_ROOM_WIDTH = 3.3
 BEDROOM_WIDTH = 2.6
-MAIN_BEDROOM_WIDTH = 2.9
-# Depth of the main rooms: at least, and at most to be lit from their window
+MAIN_BEDROOM_WIDTH = 2.8
+# Depth of the main rooms from their window: at least, and at most to be lit; depth of the bedrooms at most
 MIN_ROOM_DEPTH = 2.8
 MAX_ROOM_DEPTH = 6.0
-NIGHT_ROOM_DEPTH = 4.2
+MAX_BEDROOM_DEPTH = 5.2
+# A living room deeper than this has its kitchen at the back
+LIVING_KITCHEN_DEPTH = 7.0
 # Service rooms
 HALL_WIDTH = 1.5
 BATHROOM_SIZE = 2.2
+MIN_BATHROOM_WIDTH = 1.7
 WC_WIDTH = 1.0
-PASSAGE_WIDTH = 0.9
-# Useful storage, beyond which the area is worth less
-STORAGE_AREA = 6.0
-# Room areas beyond which the area is worth less: half for the main rooms, a fifth for the service rooms
-LARGE_ROOM = {"living room": 40.0, "bedroom": 14.0}
-SERVICE_ROOM = {"hall": 6.0, "bathroom": 6.0, "WC": 2.0, "passage": 6.0}
+PASSAGE_WIDTH = 1.0
+GALLERY_WIDTH = 1.2
+MIN_KITCHEN_WIDTH = 0.6
+MIN_STORAGE_WIDTH = 0.6
+# Areas of the rooms beyond which the area is worth a part of it, and this part
+USEFUL_AREA = {"bedroom": 14.0, "hall": 5.0, "bathroom": 6.0, "WC": 2.4, "passage": 4.0, "storage": 4.0}
+EXCESS_VALUE = {"living": 0.4, "bedroom": 0.4, "hall": 0.1, "bathroom": 0.2, "WC": 0.1, "passage": 0.0, "storage": 0.1}
 # Windows (French windows): (width, height) of the window of a living room and of a bedroom, and their widest,
 # when the glazing aimed at needs them
 WINDOWS = {"living room": (2.4, 2.15), "bedroom": (1.4, 2.15)}
 WIDEST_WINDOWS = {"living room": 4.0, "bedroom": 2.0}
-WINDOW_MARGIN = 0.3
+MIN_WINDOW_WIDTH = 0.9
+WINDOW_MARGIN = 0.2
 GLAZING_RATIO = 1.0 / 6.0
 DOOR_WIDTH = 0.93
+# Quality lost per metre of the entrance door away from the end of its interval towards the stair
+DOOR_AWAY = 0.004
+DOOR_ROOM = DOOR_WIDTH + 0.05
 # Rooms the other rooms open on, by preference
 CIRCULATIONS = ("passage", "hall", "living room")
-MIN_FRONTAGE = 2.6
 SIDES = ("S", "N", "W", "E")
+EPSILON = 1e-6
 
 
 @dataclass
@@ -65,11 +82,11 @@ class Interior:
     Interior of a dwelling, in the frame of its rectangle (x from 0 to its width, y from 0 to its depth).
 
     :param kind: type of the dwelling.
-    :param layout: template used, and the façades it opens on.
-    :param rooms: rooms, (name, (x_min, y_min, x_max, y_max)).
+    :param layout: template used, and the façade it is seen from.
+    :param rooms: rooms, (name, (x_min, y_min, x_max, y_max)), tiling the rectangle.
     :param windows: windows, (start, end, height), on the sides of the rectangle.
-    :param doors: doors, (start, end).
-    :param quality: share of the area that is useful, the windows and the orientations counted.
+    :param doors: doors, (start, end), the entrance door first.
+    :param quality: share of the area that is useful, the lack of windows counted.
     :param through: whether the main rooms open on two opposite façades.
     :param issues: what the dwelling lacks without being unviable.
     """
@@ -90,30 +107,21 @@ class Interior:
 
     @property
     def partition_segments(self) -> list[tuple]:
-        """
-        Partitions, segments ((x, y), (x, y)): the sides of the rooms inside the rectangle, those of the rooms on both
-        sides of a partition merged on each line.
-        """
-        width = max(box[2] for _, box in self.rooms)
-        depth = max(box[3] for _, box in self.rooms)
+        """Partitions, segments ((x, y), (x, y)): the sides shared by two rooms, but the kitchen and its living room."""
         lines = {}
-        for _, (x0, y0, x1, y1) in self.rooms:
-            for axis, position, low, high in ((1, y0, x0, x1), (1, y1, x0, x1), (0, x0, y0, y1), (0, x1, y0, y1)):
-                if abs(position) < 1e-6 or abs(position - (depth if axis else width)) < 1e-6 or high - low < 1e-6:
-                    continue
+        for (name, box), (other_name, other) in itertools.combinations(self.rooms, 2):
+            if {name, other_name} == {"living room", "kitchen"}:
+                continue
+            side = _shared_side(box, other, 0.01)
+            if side is not None:
+                axis, position, low, high = side
                 lines.setdefault((axis, round(position, 3)), []).append((low, high))
         segments = []
         for (axis, position), intervals in sorted(lines.items()):
-            intervals.sort()
-            low, high = intervals[0]
-            for next_low, next_high in intervals[1:] + [(math.inf, math.inf)]:
-                if next_low > high + 1e-6:
-                    segments.append(
-                        ((low, position), (high, position)) if axis else ((position, low), (position, high))
-                    )
-                    low, high = next_low, next_high
-                else:
-                    high = max(high, next_high)
+            for low, high in _union(intervals):
+                segments.append(
+                    ((position, low), (position, high)) if axis == 0 else ((low, position), (high, position))
+                )
         return segments
 
     @property
@@ -122,362 +130,331 @@ class Interior:
         return sum(math.dist(start, end) for start, end in self.partition_segments)
 
 
-def _frame(side: str, width: float, depth: float):
-    """
-    Frame of a template along a side of the rectangle: its length along the side, its depth into the rectangle,
-    the map of its coordinates (a along the side, b from it) to the rectangle, and the names of the sides of the
-    template (front on the side, back, left at a = 0, right).
-    """
-    if side == "S":
-        return width, depth, (lambda a, b: (a, b)), {"S": "front", "N": "back", "W": "left", "E": "right"}
-    if side == "N":
-        return (
-            width,
-            depth,
-            (lambda a, b: (width - a, depth - b)),
-            {"N": "front", "S": "back", "E": "left", "W": "right"},
-        )
-    if side == "W":
-        return depth, width, (lambda a, b: (b, depth - a)), {"W": "front", "E": "back", "N": "left", "S": "right"}
-    return depth, width, (lambda a, b: (width - b, a)), {"E": "front", "W": "back", "S": "left", "N": "right"}
-
-
-def _box(to_rectangle, a0: float, b0: float, a1: float, b1: float) -> tuple:
-    """Box of the rectangle from a box of the template."""
-    (x0, y0), (x1, y1) = to_rectangle(a0, b0), to_rectangle(a1, b1)
-    return min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)
-
-
-def _main_rooms(kind: str, depth: float, frontage: float) -> list[tuple[str, float]] | None:
-    """Main rooms along a frontage at a depth: (name, width), the extra frontage shared; None if they do not fit."""
-    bedrooms = BEDROOMS[kind]
-    widths = [("living room", max(LIVING_ROOM_WIDTH, LIVING_ROOM_AREA[kind] / depth))]
-    for index in range(bedrooms):
-        minimum = MAIN_BEDROOM_WIDTH if index == 0 else BEDROOM_WIDTH
-        area = MAIN_BEDROOM_AREA if index == 0 else BEDROOM_AREA
-        widths.append(("bedroom", max(minimum, area / depth)))
-    return _share(widths, frontage)
-
-
-def _share(widths: list[tuple[str, float]], frontage: float) -> list[tuple[str, float]] | None:
-    """Rooms widened to a frontage, the living room taking half of the extra; None if they do not fit."""
-    extra = frontage - sum(width for _, width in widths)
-    if extra < -1e-6:
-        return None
-    if len(widths) == 1:
-        return [(widths[0][0], frontage)]
-    shares = [0.5] + [0.5 / (len(widths) - 1)] * (len(widths) - 1)
-    return [(name, width + share * extra) for (name, width), share in zip(widths, shares)]
-
-
-def _service(kind: str, length: float, door: str) -> list[tuple[str, float]] | None:
-    """Service rooms along a length, the hall at the door end: (name, width); None if they do not fit."""
-    rooms = [("hall", HALL_WIDTH), ("bathroom", BATHROOM_SIZE)]
-    if BEDROOMS[kind] >= 2:
-        rooms.append(("WC", WC_WIDTH))
-    rest = length - sum(width for _, width in rooms)
-    if rest < -1e-6:
-        return None
-    if rest > 0.3:
-        rooms.append(("storage", rest))
-    else:
-        rooms[0] = ("hall", HALL_WIDTH + max(rest, 0.0))
-    return rooms if door != "right" else rooms[::-1]
-
-
-def _quality(kind: str, rooms: list[tuple[str, tuple]], glazing: float, through: bool) -> tuple[float, list[str]]:
-    """Share of the area of a dwelling that is useful, its glazing and its orientation counted."""
-    total = useful = storage = 0.0
-    living = 0.0
-    for name, (x0, y0, x1, y1) in rooms:
-        area = (x1 - x0) * (y1 - y0)
-        total += area
-        if name == "storage":
-            storage += area
-            continue
-        if name in LARGE_ROOM:
-            living += area
-            useful += min(area, LARGE_ROOM[name]) + 0.5 * max(area - LARGE_ROOM[name], 0.0)
-        elif name in SERVICE_ROOM:
-            useful += min(area, SERVICE_ROOM[name]) + 0.2 * max(area - SERVICE_ROOM[name], 0.0)
+def _union(intervals: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """Union of intervals, sorted."""
+    result = []
+    for low, high in sorted(intervals):
+        if result and low <= result[-1][1] + EPSILON:
+            result[-1] = (result[-1][0], max(result[-1][1], high))
         else:
-            useful += area
-    useful += min(storage, STORAGE_AREA) + 0.3 * max(storage - STORAGE_AREA, 0.0)
-    issues = []
-    quality = useful / max(total, 1e-9)
-    if glazing < GLAZING_RATIO * total * 0.9 - 1e-6:
-        issues.append(f"windows of {glazing:.1f} m2 for {total:.0f} m2, under 1/6")
-        quality *= 0.95
-    if through:
-        quality *= 1.03
-    return quality, issues
+            result.append((low, high))
+    return result
 
 
-def _windows(rooms: list[tuple[str, float, float]], to_rectangle, frontage: float, wide: bool = False) -> list:
+def _shared_side(box: tuple, other: tuple, least: float = DOOR_ROOM) -> tuple | None:
     """
-    Windows of the main rooms (name, a0, a1) on the front of a template, within its frontage with windows: of their
-    usual width, or of their widest.
+    Side shared by two boxes of rooms over a length at least: (axis, position, low, high), the side at x = position
+    for the axis 0 and at y = position for the axis 1; None if they do not touch.
     """
-    windows = []
-    for name, a0, a1 in rooms:
-        if name not in WINDOWS:
-            continue
-        a1 = min(a1, frontage)
-        width, height = WINDOWS[name]
-        width = min(WIDEST_WINDOWS[name] if wide else width, a1 - a0 - 2 * WINDOW_MARGIN)
-        if width <= 0.4:
-            continue
-        middle = 0.5 * (a0 + a1)
-        windows.append((to_rectangle(middle - 0.5 * width, 0.0), to_rectangle(middle + 0.5 * width, 0.0), height))
-    return windows
-
-
-def _glazed(rooms: list[tuple[str, tuple]], fronts: list[tuple]) -> list:
-    """Windows of the main rooms on their fronts (rooms, map, frontage), widened if short of 1/6 of the area."""
-    area = sum((x1 - x0) * (y1 - y0) for _, (x0, y0, x1, y1) in rooms)
-    windows = [
-        window for placed, to_rectangle, frontage in fronts for window in _windows(placed, to_rectangle, frontage)
-    ]
-    if sum(math.dist(s, e) * h for s, e, h in windows) < GLAZING_RATIO * area:
-        windows = [
-            window
-            for placed, to_rectangle, frontage in fronts
-            for window in _windows(placed, to_rectangle, frontage, wide=True)
-        ]
-    return windows
-
-
-def _deep_living(kind: str, length: float, deep: float, frontage: float, to_rectangle, door_side: str, passage=True):
-    """
-    Rooms on one façade with the living room through the whole depth, its kitchen at the back, the bedrooms on the
-    façade beside it, the passage and the service rooms behind them: (rooms, doors, main rooms placed), or None.
-    Without passage, a single bedroom opens on the living room.
-    """
-    bedrooms = BEDROOMS[kind]
-    if not bedrooms or deep > MAX_ROOM_DEPTH + 2.0 or (not passage and bedrooms > 1):
-        return None
-    service_depth = BATHROOM_SIZE + (PASSAGE_WIDTH if passage else 0.0)
-    room_depth = min(MAX_ROOM_DEPTH, deep - service_depth)
-    if room_depth < MIN_ROOM_DEPTH - 1e-6:
-        return None
-    beds = [
-        max(
-            MAIN_BEDROOM_WIDTH if i == 0 else BEDROOM_WIDTH,
-            (MAIN_BEDROOM_AREA if i == 0 else BEDROOM_AREA) / room_depth,
-        )
-        for i in range(bedrooms)
-    ]
-    service = [HALL_WIDTH, BATHROOM_SIZE] + ([WC_WIDTH] if bedrooms >= 2 else [])
-    living = min(frontage, length) - max(sum(beds), sum(service))
-    if living < max(LIVING_ROOM_WIDTH, LIVING_ROOM_AREA[kind] / deep) - 1e-6:
-        return None
-    band = length - living
-    scale = band / sum(beds)
-    # The living room at the end of the door when the door is on a side; the bedrooms and the service band beyond
-    left = door_side != "left"
-    rooms = [("living room", _box(to_rectangle, 0.0 if left else band, 0.0, living if left else length, deep))]
-    placed = [("living room", 0.0 if left else band, living if left else length)]
-    doors = []
-    a = living if left else 0.0
-    for width in beds:
-        rooms.append(("bedroom", _box(to_rectangle, a, 0.0, a + width * scale, room_depth)))
-        placed.append(("bedroom", a, a + width * scale))
-        doors.append((to_rectangle(a + 0.2, room_depth), to_rectangle(a + 0.2 + DOOR_WIDTH, room_depth)))
-        a += width * scale
-    start = living if left else 0.0
-    passage_width = PASSAGE_WIDTH if passage else 0.0
-    if passage:
-        rooms.append(("passage", _box(to_rectangle, start, room_depth, start + band, room_depth + PASSAGE_WIDTH)))
-    names = ["hall", "bathroom"] + (["WC"] if bedrooms >= 2 else [])
-    extra = band - sum(service)
-    widths = service + ([extra] if extra > 0.3 else [])
-    if extra <= 0.3:
-        widths[0] += max(extra, 0.0)
-    names += ["storage"] if extra > 0.3 else []
-    if not left:
-        names, widths = names[::-1], widths[::-1]
-    a = start
-    for name, width in zip(names, widths):
-        rooms.append((name, _box(to_rectangle, a, room_depth + passage_width, a + width, deep)))
-        if name == "hall":
-            if door_side == "back":
-                doors.append((to_rectangle(a + 0.3, deep), to_rectangle(a + 0.3 + DOOR_WIDTH, deep)))
-            else:
-                edge = 0.0 if door_side == "left" else length
-                doors.append((to_rectangle(edge, deep - 0.3 - DOOR_WIDTH), to_rectangle(edge, deep - 0.3)))
-        a += width
-    door_x = living if left else band
-    if passage:
-        doors.append((to_rectangle(door_x, room_depth + 0.05), to_rectangle(door_x, room_depth + 0.05 + DOOR_WIDTH)))
-    else:
-        # The bedroom opens on the living room, the hall on it at the back
-        doors[0] = (to_rectangle(door_x, 0.5), to_rectangle(door_x, 0.5 + DOOR_WIDTH))
-        doors.append((to_rectangle(door_x, room_depth + 0.3), to_rectangle(door_x, room_depth + 0.3 + DOOR_WIDTH)))
-    return rooms, doors, placed
-
-
-def _mono(kind: str, width: float, depth: float, windows: dict, door: str, side: str) -> Interior | None:
-    """Interior on one façade."""
-    length, deep, to_rectangle, names = _frame(side, width, depth)
-    frontage = min(windows[side], length)
-    if frontage < MIN_FRONTAGE:
-        return None
-    door_side = names[door]
-    if door_side == "front":
-        return None
-    service_depth = BATHROOM_SIZE + (PASSAGE_WIDTH if BEDROOMS[kind] else 0.0)
-    rooms, doors = [], []
-    deep_living = _deep_living(kind, length, deep, frontage, to_rectangle, door_side)
-    penalty = 1.0
-    if deep_living is None:
-        deep_living = _deep_living(kind, length, deep, frontage, to_rectangle, door_side, passage=False)
-        penalty = 0.97
-    if deep_living is not None:
-        rooms, doors, placed = deep_living
-        layout = f"one façade ({side}), deep living room" + ("" if penalty == 1.0 else ", bedroom off the living room")
-    elif deep - MIN_ROOM_DEPTH >= service_depth - 1e-6:
-        # Main rooms on the façade, the service band behind them
-        room_depth = min(MAX_ROOM_DEPTH, deep - service_depth)
-        main = _main_rooms(kind, room_depth, frontage)
-        if main is None:
-            return None
-        if frontage < length - 1e-6:
-            main[-1] = (main[-1][0], main[-1][1] + length - frontage)
-        service = _service(kind, length, door_side)
-        if service is None:
-            return None
-        a = 0.0
-        placed = []
-        for name, room_width in main:
-            rooms.append((name, _box(to_rectangle, a, 0.0, a + room_width, room_depth)))
-            placed.append((name, a, a + room_width))
-            a += room_width
-        b = room_depth
-        if BEDROOMS[kind]:
-            rooms.append(("passage", _box(to_rectangle, 0.0, b, length, b + PASSAGE_WIDTH)))
-            b += PASSAGE_WIDTH
-        a = 0.0
-        for name, room_width in service:
-            rooms.append((name, _box(to_rectangle, a, b, a + room_width, deep)))
-            if name == "hall":
-                if door_side == "back":
-                    doors.append((to_rectangle(a + 0.3, deep), to_rectangle(a + 0.3 + DOOR_WIDTH, deep)))
-                else:
-                    edge = 0.0 if door_side == "left" else length
-                    doors.append((to_rectangle(edge, b + 0.3), to_rectangle(edge, b + 0.3 + DOOR_WIDTH)))
-            a += room_width
-        for name, a0, a1 in placed:
-            doors.append((to_rectangle(a0 + 0.2, room_depth), to_rectangle(a0 + 0.2 + DOOR_WIDTH, room_depth)))
-        layout = f"one façade ({side})"
-    else:
-        # Too shallow: the service rooms along the façade, beside the main rooms
-        service_length = HALL_WIDTH + BATHROOM_SIZE + (WC_WIDTH if BEDROOMS[kind] >= 2 else 0.0)
-        main = _main_rooms(kind, deep, min(frontage, length - service_length))
-        service = _service(kind, length - sum(w for _, w in main), "left") if main else None
-        if main is None or service is None:
-            return None
-        a = 0.0
-        placed = []
-        for name, room_width in main + service:
-            rooms.append((name, _box(to_rectangle, a, 0.0, a + room_width, deep)))
-            placed.append((name, a, a + room_width))
-            a += room_width
-        doors.append((to_rectangle(length - HALL_WIDTH, deep), to_rectangle(length - HALL_WIDTH + DOOR_WIDTH, deep)))
-        layout = f"one shallow façade ({side})"
-    window_list = _glazed(rooms, [(placed, to_rectangle, frontage)])
-    glazing = sum(math.dist(s, e) * h for s, e, h in window_list)
-    quality, issues = _quality(kind, rooms, glazing, False)
-    return Interior(kind, layout, rooms, window_list, doors, quality * penalty, False, issues)
-
-
-def _through(kind: str, width: float, depth: float, windows: dict, door: str, side: str) -> Interior | None:
-    """Interior through the floor: the living room on a façade, the bedrooms on the opposite one."""
-    length, deep, to_rectangle, names = _frame(side, width, depth)
-    opposite = {"S": "N", "N": "S", "W": "E", "E": "W"}[side]
-    day, night = min(windows[side], length), min(windows[opposite], length)
-    if day < LIVING_ROOM_WIDTH or night < MIN_FRONTAGE or BEDROOMS[kind] == 0:
-        return None
-    door_side = names[door]
-    if door_side not in ("left", "right"):
-        return None
-    bedrooms = BEDROOMS[kind]
-    night_fit = max(int((night + 1e-6) // BEDROOM_WIDTH), 0)
-    night_rooms = min(bedrooms, night_fit)
-    day_rooms = bedrooms - night_rooms
-    middle_depth = BATHROOM_SIZE + PASSAGE_WIDTH
-    night_depth = min(NIGHT_ROOM_DEPTH, max(MIN_ROOM_DEPTH, deep - middle_depth - MIN_ROOM_DEPTH))
-    day_depth = min(MAX_ROOM_DEPTH, deep - middle_depth - night_depth)
-    if day_depth < MIN_ROOM_DEPTH - 1e-6:
-        return None
-    day_widths = [("living room", max(LIVING_ROOM_WIDTH, LIVING_ROOM_AREA[kind] / day_depth))]
-    day_widths += [("bedroom", max(BEDROOM_WIDTH, BEDROOM_AREA / day_depth))] * day_rooms
-    night_widths = [
-        (
-            "bedroom",
-            max(
-                MAIN_BEDROOM_WIDTH if i == 0 else BEDROOM_WIDTH,
-                (MAIN_BEDROOM_AREA if i == 0 else BEDROOM_AREA) / night_depth,
-            ),
-        )
-        for i in range(night_rooms)
-    ]
-    day_main, night_main = _share(day_widths, day), _share(night_widths, night)
-    service = _service(kind, length, door_side)
-    if day_main is None or night_main is None or service is None:
-        return None
-    if day < length - 1e-6:
-        day_main[-1] = (day_main[-1][0], day_main[-1][1] + length - day)
-    if night < length - 1e-6:
-        night_main[-1] = (night_main[-1][0], night_main[-1][1] + length - night)
-    rooms, doors, placed_day, placed_night = [], [], [], []
-    a = 0.0
-    for name, room_width in day_main:
-        rooms.append((name, _box(to_rectangle, a, 0.0, a + room_width, day_depth)))
-        placed_day.append((name, a, a + room_width))
-        a += room_width
-    a = 0.0
-    for name, room_width in night_main:
-        rooms.append((name, _box(to_rectangle, a, deep - night_depth, a + room_width, deep)))
-        placed_night.append((name, a, a + room_width))
-        doors.append(
-            (to_rectangle(a + 0.2, deep - night_depth), to_rectangle(a + 0.2 + DOOR_WIDTH, deep - night_depth))
-        )
-        a += room_width
-    b0, b1 = day_depth, deep - night_depth - PASSAGE_WIDTH
-    rooms.append(("passage", _box(to_rectangle, 0.0, b1, length, deep - night_depth)))
-    a = 0.0
-    for name, room_width in service:
-        rooms.append((name, _box(to_rectangle, a, b0, a + room_width, b1)))
-        if name == "hall":
-            edge = 0.0 if door_side == "left" else length
-            doors.append((to_rectangle(edge, b0 + 0.2), to_rectangle(edge, b0 + 0.2 + DOOR_WIDTH)))
-        a += room_width
-    for name, a0, _ in placed_day:
-        doors.append((to_rectangle(a0 + 0.2, day_depth), to_rectangle(a0 + 0.2 + DOOR_WIDTH, day_depth)))
-    _, _, to_back, _ = _frame(opposite, width, depth)
-    window_list = _glazed(
-        rooms,
-        [
-            (placed_day, to_rectangle, day),
-            ([(n, length - a1, length - a0) for n, a0, a1 in placed_night], to_back, night),
-        ],
-    )
-    glazing = sum(math.dist(s, e) * h for s, e, h in window_list)
-    quality, issues = _quality(kind, rooms, glazing, True)
-    return Interior(kind, f"through ({side} and {opposite})", rooms, window_list, doors, quality, True, issues)
-
-
-def _shared_side(box: tuple, other: tuple) -> tuple | None:
-    """Side shared by two boxes of rooms: (axis of the side, its position, low, high), None if they do not touch."""
     for axis in (0, 1):
-        # A side at x = constant (axis 0) or y = constant (axis 1)
-        for position in (box[axis + 2], box[axis]):
-            if abs(position - other[axis]) < 1e-6 or abs(position - other[axis + 2]) < 1e-6:
+        for position, opposite in ((box[axis + 2], other[axis]), (box[axis], other[axis + 2])):
+            if abs(position - opposite) < EPSILON:
                 low = max(box[1 - axis], other[1 - axis])
                 high = min(box[3 - axis], other[3 - axis])
-                if high - low >= DOOR_WIDTH + 0.05:
+                if high - low >= least - EPSILON:
                     return axis, position, low, high
     return None
+
+
+def _area(box: tuple) -> float:
+    """Area of a box."""
+    return (box[2] - box[0]) * (box[3] - box[1])
+
+
+# Templates: tilings of a rectangle by rooms, in the frame (a, b) of a façade, a along it and b inwards
+
+
+def _row(names: list[str], widths: list[float], a: float, b0: float, b1: float) -> list[tuple[str, tuple]]:
+    """Rooms side by side along the façade from an abscissa, between two depths."""
+    rooms = []
+    for name, width in zip(names, widths):
+        rooms.append((name, (a, b0, a + width, b1)))
+        a += width
+    return rooms
+
+
+def _bedroom_widths(count: int, depth: float) -> list[float]:
+    """Least widths of bedrooms of a depth, the main one first."""
+    return [
+        max(MAIN_BEDROOM_WIDTH, MAIN_BEDROOM_AREA / depth) if i == 0 else max(BEDROOM_WIDTH, BEDROOM_AREA / depth)
+        for i in range(count)
+    ]
+
+
+def _service_rows(kind: str, width: float, kitchen: bool):
+    """
+    Rows of service rooms filling a width, (names, widths): the hall first, last or between, the rest of the width
+    given to a kitchen at the start of the row (towards the living room), to a storage or to the hall.
+    """
+    sizes = {"hall": HALL_WIDTH, "bathroom": BATHROOM_SIZE}
+    orders = [("hall", "bathroom"), ("bathroom", "hall")]
+    if BEDROOMS[kind] >= 2:
+        sizes["WC"] = WC_WIDTH
+        orders = [("hall", "WC", "bathroom"), ("bathroom", "WC", "hall"), ("WC", "hall", "bathroom")]
+    rest = width - sum(sizes.values())
+    if rest < -EPSILON:
+        return
+    for order in orders:
+        widths = [sizes[name] for name in order]
+        if rest < MIN_STORAGE_WIDTH:
+            widths[order.index("bathroom")] += max(rest, 0.0)
+            yield list(order), widths
+            continue
+        yield [*order, "storage"], [*widths, rest]
+        yield ["storage", *order], [rest, *widths]
+        if kitchen:
+            yield ["kitchen", *order], [rest, *widths]
+            if rest > MIN_KITCHEN_WIDTH + 1.0 + MIN_STORAGE_WIDTH:
+                yield ["kitchen", *order, "storage"], [rest - 1.0, *widths, 1.0]
+
+
+def _studio(kind: str, length: float, deep: float):
+    """Studios: the living room on the façade, the service rooms and the kitchen behind it."""
+    if BEDROOMS[kind]:
+        return
+    for service in {BATHROOM_SIZE, max(BATHROOM_SIZE, deep - MAX_ROOM_DEPTH)}:
+        depth = deep - service
+        if not MIN_ROOM_DEPTH - EPSILON <= depth <= MAX_ROOM_DEPTH + EPSILON or service > 3.5:
+            continue
+        for names, widths in _service_rows(kind, length, True):
+            yield "studio", [("living room", (0.0, 0.0, length, depth)), *_row(names, widths, 0.0, depth, deep)]
+
+
+def _shallow_studio(kind: str, length: float, deep: float):
+    """Studios in a shallow dwelling: the living room through the depth, the hall and the bathroom beside it."""
+    bathroom = deep - HALL_WIDTH
+    if BEDROOMS[kind] or deep > MAX_ROOM_DEPTH or bathroom < BATHROOM_SIZE:
+        return
+    for services in (BATHROOM_SIZE, 1.8):
+        living = length - services
+        if living >= LIVING_ROOM_WIDTH:
+            yield (
+                "studio, services beside",
+                [
+                    ("living room", (0.0, 0.0, living, deep)),
+                    ("bathroom", (living, 0.0, length, bathroom)),
+                    ("hall", (living, bathroom, length, deep)),
+                ],
+            )
+
+
+def _behind(kind: str, length: float, deep: float):
+    """Narrow two rooms: the living room and the bedroom on the façade, the kitchen, the hall and the bathroom behind."""
+    if BEDROOMS[kind] != 1:
+        return
+    for service in (BATHROOM_SIZE, 2.5, 2.8, 3.1):
+        depth = deep - service
+        if not MIN_ROOM_DEPTH <= depth <= MAX_ROOM_DEPTH:
+            continue
+        living = LIVING_ROOM_WIDTH
+        while living <= length - MAIN_BEDROOM_WIDTH + EPSILON:
+            # The hall opens on both rooms, across their partition
+            hall = living - DOOR_ROOM
+            bathroom = hall + 2.0 * DOOR_ROOM
+            if length - bathroom >= MIN_BATHROOM_WIDTH:
+                yield (
+                    "services behind",
+                    [
+                        ("living room", (0.0, 0.0, living, depth)),
+                        ("bedroom", (living, 0.0, length, depth)),
+                        ("kitchen", (0.0, depth, hall, deep)),
+                        ("hall", (hall, depth, bathroom, deep)),
+                        ("bathroom", (bathroom, depth, length, deep)),
+                    ],
+                )
+            living = round(living + 0.25, 3)
+
+
+def _beside(kind: str, length: float, deep: float):
+    """The living room and its kitchen through the depth, the bedrooms and the service rooms beside them."""
+    bedrooms = BEDROOMS[kind]
+    if not bedrooms or deep > MAX_ROOM_DEPTH + 4.0:
+        return
+    least, usual = LIVING_AREA[kind]
+    for corner, passage in itertools.product((0, 1), (PASSAGE_WIDTH, 0.0)):
+        front = bedrooms - corner
+        if front < 1 or (not passage and (front > 2 or corner)):
+            continue
+        service_least = BATHROOM_SIZE if not corner else max(BATHROOM_SIZE, MIN_ROOM_DEPTH - passage)
+        for service in {service_least, 2.6, 3.0, round(deep - passage - 4.0, 2), round(deep - passage - 5.0, 2)}:
+            depth = deep - passage - service
+            if service < service_least - EPSILON or not MIN_ROOM_DEPTH - EPSILON <= depth <= MAX_BEDROOM_DEPTH:
+                continue
+            corner_width = max(BEDROOM_WIDTH, BEDROOM_AREA / (service + passage)) if corner else 0.0
+            widths = _bedroom_widths(front, depth)
+            services = HALL_WIDTH + BATHROOM_SIZE + (WC_WIDTH if bedrooms >= 2 else 0.0)
+            band_least = max(sum(widths), services + corner_width)
+            living_least = max(LIVING_ROOM_WIDTH, least / deep)
+            if band_least + living_least > length + EPSILON:
+                continue
+            bands = {band_least, length - living_least}
+            bands |= {
+                min(max(length - area / deep, band_least), length - living_least) for area in (usual, 0.85 * usual)
+            }
+            for band in {round(band, 3) for band in bands}:
+                living = length - band
+                scale = band / sum(widths)
+                beds = _row(["bedroom"] * front, [width * scale for width in widths], living, 0.0, depth)
+                last_bed = beds[-1][1][0]
+                if deep > LIVING_KITCHEN_DEPTH:
+                    base = [
+                        ("living room", (0.0, 0.0, living, MAX_ROOM_DEPTH)),
+                        ("kitchen", (0.0, MAX_ROOM_DEPTH, living, deep)),
+                    ]
+                else:
+                    base = [("living room", (0.0, 0.0, living, deep))]
+                back = depth + passage
+                for corner_try in {corner_width, max(corner_width, band - services)} if corner else {0.0}:
+                    row_width = band - corner_try
+                    for names, row in _service_rows(kind, row_width, False):
+                        rooms = base + beds + _row(names, row, living, back, deep)
+                        end = length
+                        if corner:
+                            end = length - corner_try
+                            rooms.append(("bedroom", (end, depth, length, deep)))
+                        elif passage and rooms[-1][1][0] >= last_bed + DOOR_ROOM and rooms[-1][0] != "hall":
+                            # The passage stops at the last room of the row, which takes its end
+                            name, (a0, _, a1, b1) = rooms[-1]
+                            rooms[-1] = (name, (a0, depth, a1, b1))
+                            end = a0
+                        if passage:
+                            rooms.append(("passage", (living, depth, end, back)))
+                        yield "corner" if corner else "one façade", rooms
+
+
+def _gallery(kind: str, length: float, deep: float):
+    """In a shallow dwelling: the bedrooms and the service rooms on the façade beside the living room, along a hall."""
+    bedrooms = BEDROOMS[kind]
+    depth = deep - GALLERY_WIDTH
+    if bedrooms < 2 or not MIN_ROOM_DEPTH <= depth <= MAX_BEDROOM_DEPTH or deep > LIVING_KITCHEN_DEPTH:
+        return
+    widths = _bedroom_widths(bedrooms, depth)
+    bath = max(MIN_BATHROOM_WIDTH, 5.0 / depth)
+    for toilets in (WC_WIDTH, 0.0):
+        # The WC on the façade, or at the end of the hall
+        yield from _gallery_rooms(kind, length, deep, widths, bath, toilets)
+
+
+def _gallery_rooms(kind: str, length: float, deep: float, widths: list[float], bath: float, toilets: float):
+    """Tilings of a shallow dwelling along a hall, from the least widths of its bedrooms and of its service rooms."""
+    depth = deep - GALLERY_WIDTH
+    least, usual = LIVING_AREA[kind]
+    band_least = sum(widths) + bath + toilets
+    living_least = max(LIVING_ROOM_WIDTH, least / deep)
+    if band_least + living_least > length + EPSILON:
+        return
+    for band in {band_least, max(band_least, min(length - usual / deep, length - living_least))}:
+        living = length - band
+        scale = (band - bath - toilets) / sum(widths)
+        beds = [width * scale for width in widths]
+        names = ["bedroom", "WC", "bathroom", *["bedroom"] * (len(beds) - 1)]
+        row = [room for room in _row(names, [beds[0], toilets, bath, *beds[1:]], living, 0.0, depth) if _area(room[1])]
+        end = length - beds[-1] + 1.2
+        yield (
+            "gallery",
+            [
+                ("living room", (0.0, 0.0, living, deep)),
+                *row,
+                ("hall", (living, depth, end, deep)),
+                ("storage" if toilets else "WC", (end, depth, length, deep)),
+            ],
+        )
+
+
+def _through(kind: str, length: float, deep: float):
+    """The living room on the façade, the bedrooms on the opposite one, the service rooms between them."""
+    bedrooms = BEDROOMS[kind]
+    if not bedrooms:
+        return
+    for night, service, passage in itertools.product((3.0, 3.5, 4.0, 4.5), (2.2, 2.6, 3.2), (PASSAGE_WIDTH, 0.0)):
+        day = deep - night - service - passage
+        if not MIN_ROOM_DEPTH <= day <= MAX_ROOM_DEPTH + 0.5:
+            continue
+        widths = _bedroom_widths(bedrooms, night)
+        if sum(widths) > length + EPSILON:
+            continue
+        scale = length / sum(widths)
+        beds = _row(["bedroom"] * bedrooms, [width * scale for width in widths], 0.0, deep - night, deep)
+        last_bed = beds[-1][1][0]
+        for names, row in _service_rows(kind, length, True):
+            rooms = [("living room", (0.0, 0.0, length, day)), *beds, *_row(names, row, 0.0, day, day + service)]
+            end = length
+            if passage and rooms[-1][1][0] >= last_bed + DOOR_ROOM and rooms[-1][0] != "hall":
+                name, (a0, b0, a1, _) = rooms[-1]
+                rooms[-1] = (name, (a0, b0, a1, day + service + passage))
+                end = a0
+            if passage:
+                rooms.append(("passage", (0.0, day + service, end, deep - night)))
+            yield "through", rooms
+
+
+# Checks of a tiling
+
+
+def useful_share(kind: str, areas: list[tuple[str, float]]) -> float:
+    """Share of the area of rooms (name, area) that is useful; 0 if the living room is too small."""
+    total = useful = living = 0.0
+    for name, area in areas:
+        total += area
+        if name in ("living room", "kitchen"):
+            living += area
+            if name == "living room" and area < MIN_LIVING_ROOM_AREA - EPSILON:
+                return 0.0
+            continue
+        useful += min(area, USEFUL_AREA[name]) + EXCESS_VALUE[name] * max(area - USEFUL_AREA[name], 0.0)
+        if name == "passage":
+            useful -= 0.5 * area
+    least, usual = LIVING_AREA[kind]
+    if living < least - EPSILON:
+        return 0.0
+    useful += min(living, usual) + EXCESS_VALUE["living"] * max(living - usual, 0.0)
+    return useful / total
+
+
+def _side_of(box: tuple, side: str, width: float, depth: float) -> tuple[float, float] | None:
+    """Interval of a side of the rectangle that a box stands on, None if it does not."""
+    touching = {
+        "S": box[1] < EPSILON,
+        "N": box[3] > depth - EPSILON,
+        "W": box[0] < EPSILON,
+        "E": box[2] > width - EPSILON,
+    }
+    if not touching[side]:
+        return None
+    return (box[0], box[2]) if side in "SN" else (box[1], box[3])
+
+
+def _on_side(side: str, low: float, high: float, width: float, depth: float) -> tuple[tuple, tuple]:
+    """Segment on a side of the rectangle."""
+    if side in "SN":
+        y = 0.0 if side == "S" else depth
+        return (low, y), (high, y)
+    x = 0.0 if side == "W" else width
+    return (x, low), (x, high)
+
+
+def _room_windows(rooms, width: float, depth: float, windows: dict, wide: bool) -> list[tuple] | None:
+    """Windows of the main rooms, of their usual or widest width; None if a main room has no window."""
+    result = []
+    for name, box in rooms:
+        if name not in WINDOWS:
+            continue
+        lit = False
+        for side, interval in windows.items():
+            stands = _side_of(box, side, width, depth)
+            if stands is None:
+                continue
+            low, high = max(stands[0], interval[0]) + WINDOW_MARGIN, min(stands[1], interval[1]) - WINDOW_MARGIN
+            size = min((WIDEST_WINDOWS if wide else {n: w for n, (w, _) in WINDOWS.items()})[name], high - low)
+            if size < MIN_WINDOW_WIDTH:
+                continue
+            middle = 0.5 * (low + high)
+            start, end = _on_side(side, middle - 0.5 * size, middle + 0.5 * size, width, depth)
+            result.append((start, end, WINDOWS[name][1]))
+            lit = True
+        if not lit:
+            return None
+    return result
 
 
 def _door(side: tuple) -> tuple:
@@ -489,79 +466,147 @@ def _door(side: tuple) -> tuple:
     return (start, position), (start + DOOR_WIDTH, position)
 
 
-def _with_doors(interior: Interior, width: float, depth: float) -> Interior | None:
+def _doors(rooms, width: float, depth: float, entrance: tuple) -> tuple[list[tuple], bool] | None:
     """
-    Interior with a door to every room: from the hall, the passage and the living room open on each other, then
-    every other room opens on one of them, the passage first, the hall, the living room last; None if a room
-    cannot be reached. The entrance door, on a side of the rectangle, is kept.
+    Doors of the rooms: the entrance door of the hall in its interval (side, low, high), the hall, the passage and
+    the living room open on each other, then every other room on one of them, the passage first, the hall, the
+    living room last; and whether a room opens on the living room only. None if a room cannot be reached.
     """
-
-    def outside(door) -> bool:
-        (xa, ya), (xb, yb) = door
-        return any(
-            abs(a - value) < 1e-6 and abs(b - value) < 1e-6
-            for a, b, value in ((xa, xb, 0.0), (xa, xb, width), (ya, yb, 0.0), (ya, yb, depth))
-        )
-
-    def preference(index: int) -> int:
-        return CIRCULATIONS.index(interior.rooms[index][0])
-
-    doors = [door for door in interior.doors if outside(door)]
-    halls = [index for index, (name, _) in enumerate(interior.rooms) if name == "hall"]
-    if not halls:
+    side, low, high, stair = entrance
+    index = next(i for i, (name, _) in enumerate(rooms) if name == "hall")
+    stands = _side_of(rooms[index][1], side, width, depth)
+    if stands is None or min(stands[1], high) - max(stands[0], low) < DOOR_ROOM - EPSILON:
         return None
-    reached = {halls[0]}
-    circulations = [index for index, (name, _) in enumerate(interior.rooms) if name in CIRCULATIONS]
-    # The rooms of circulation, reached from the hall, then every other room on one of them
+    low, high = max(stands[0], low), min(stands[1], high)
+    # In the middle of a short side of the hall, towards the stair on a long one
+    jamb = 0.5 * (high - low - DOOR_WIDTH)
+    if stair:
+        jamb = min(jamb, 0.3)
+    start = high - DOOR_WIDTH - jamb if stair > 0 else low + jamb
+    doors = [_on_side(side, start, start + DOOR_WIDTH, width, depth)]
+    reached = [index]
+    through_living = False
+    circulations = [i for i, (name, _) in enumerate(rooms) if name in CIRCULATIONS]
     grown = True
     while grown:
         grown = False
-        for index in circulations:
-            if index in reached:
+        for i in circulations:
+            if i in reached:
                 continue
-            for other in sorted(reached, key=preference):
-                side = _shared_side(interior.rooms[index][1], interior.rooms[other][1])
-                if side is not None:
-                    doors.append(_door(side))
-                    reached.add(index)
+            for other in sorted(reached, key=lambda j: CIRCULATIONS.index(rooms[j][0])):
+                shared = _shared_side(rooms[i][1], rooms[other][1])
+                if shared is not None:
+                    through_living |= rooms[i][0] == "passage" and rooms[other][0] == "living room"
+                    doors.append(_door(shared))
+                    reached.append(i)
                     grown = True
                     break
-    for index, (name, box) in enumerate(interior.rooms):
-        if index in reached:
-            continue
+    if len(reached) < len(circulations):
+        return None
+    reached.sort(key=lambda j: CIRCULATIONS.index(rooms[j][0]))
+    for i, (name, box) in enumerate(rooms):
         if name in CIRCULATIONS:
-            return None
-        for other in sorted((i for i in reached if interior.rooms[i][0] in CIRCULATIONS), key=preference):
-            side = _shared_side(box, interior.rooms[other][1])
-            if side is not None:
-                doors.append(_door(side))
-                reached.add(index)
+            continue
+        if name == "kitchen":
+            # Open on the living room
+            if not any(rooms[j][0] == "living room" and _shared_side(box, rooms[j][1], 0.5) for j in reached):
+                return None
+            continue
+        for other in reached:
+            shared = _shared_side(box, rooms[other][1])
+            if shared is not None:
+                if rooms[other][0] == "living room" and name in ("bathroom", "WC"):
+                    return None
+                through_living |= rooms[other][0] == "living room" and name == "bedroom"
+                doors.append(_door(shared))
                 break
         else:
             return None
-    interior.doors = doors
-    return interior
+    return doors, through_living
+
+
+def _to_rectangle(side: str, mirrored: bool, box: tuple, width: float, depth: float) -> tuple:
+    """Box of the rectangle from a box (a_min, b_min, a_max, b_max) of a template seen from a side."""
+    length = width if side in "SN" else depth
+    a0, b0, a1, b1 = box
+    if mirrored:
+        a0, a1 = length - a1, length - a0
+    if side == "S":
+        return a0, b0, a1, b1
+    if side == "N":
+        return a0, depth - b1, a1, depth - b0
+    if side == "W":
+        return b0, a0, b1, a1
+    return width - b1, a0, width - b0, a1
 
 
 @cache
-def _plan(kind: str, width: float, depth: float, windows: tuple, door: str) -> Interior | None:
-    """Best interior of a dwelling shape, rounded for the cache."""
-    lengths = dict(zip(SIDES, windows))
+def _plan(kind: str, width: float, depth: float, windows: tuple, entrance: tuple) -> Interior | None:
+    """Best interior of a dwelling shape."""
+    allowed = {side: interval for side, interval in zip(SIDES, windows) if interval is not None}
     candidates = []
-    for side in SIDES:
-        if lengths[side] >= MIN_FRONTAGE:
-            candidates.append(_mono(kind, width, depth, lengths, door, side))
-            candidates.append(_through(kind, width, depth, lengths, door, side))
-    candidates = [_with_doors(candidate, width, depth) for candidate in candidates if candidate is not None]
-    candidates = [candidate for candidate in candidates if candidate is not None]
-    return max(candidates, key=lambda candidate: candidate.quality) if candidates else None
+    for side in allowed:
+        length, deep = (width, depth) if side in "SN" else (depth, width)
+        for template in (_studio, _shallow_studio, _behind, _beside, _gallery, _through):
+            for name, tiling in template(kind, length, deep):
+                useful = useful_share(kind, [(room, _area(box)) for room, box in tiling])
+                for room, (a0, b0, a1, b1) in tiling:
+                    if room == "bedroom" and max(a1 - a0, b1 - b0) > 2.0 * min(a1 - a0, b1 - b0):
+                        useful *= 0.97
+                if useful > 0.0:
+                    candidates.append((useful, name, side, tiling))
+    candidates.sort(key=lambda candidate: -candidate[0])
+    best = None
+    for useful, name, side, tiling in candidates:
+        if best is not None and useful <= best.quality:
+            break
+        for mirrored in (False, True):
+            rooms = [(room, _to_rectangle(side, mirrored, box, width, depth)) for room, box in tiling]
+            found = _doors(rooms, width, depth, entrance)
+            if found is None:
+                continue
+            room_windows = _room_windows(rooms, width, depth, allowed, False)
+            if room_windows is None:
+                continue
+            doors, through_living = found
+            interior = Interior(kind, f"{name} ({side})", rooms, room_windows, doors, useful, name == "through")
+            if interior.glazing < GLAZING_RATIO * width * depth:
+                interior.windows = _room_windows(rooms, width, depth, allowed, True)
+            if interior.glazing < 0.9 * GLAZING_RATIO * width * depth:
+                interior.issues.append(f"windows of {interior.glazing:.1f} m2 for {width * depth:.0f} m2, under 1/6")
+                interior.quality *= 0.95
+            if through_living:
+                interior.quality *= 0.97
+            if entrance[3]:
+                # The nearer the stair the door is, the shorter the corridor
+                along = 0 if entrance[0] in "SN" else 1
+                position = 0.5 * (doors[0][0][along] + doors[0][1][along])
+                away = position - entrance[1] if entrance[3] < 0 else entrance[2] - position
+                interior.quality -= DOOR_AWAY * away
+            if best is None or interior.quality > best.quality:
+                best = interior
+    return best
 
 
-def plan(kind: str, width: float, depth: float, windows: dict, door: str) -> Interior | None:
+def plan(kind: str, width: float, depth: float, windows: dict, entrance: tuple) -> Interior | None:
     """
-    Interior of a dwelling of a type in a rectangle (width along x, depth along y), with the lengths of its sides
-    S (y = 0), N (y = depth), W (x = 0) and E (x = width) where windows are allowed, its entrance door on a side;
-    None if no template holds the rooms of its type.
+    Interior of a dwelling of a type in a rectangle (width along x, depth along y); None if no template holds the
+    rooms of its type.
+
+    :param windows: intervals (low, high) of the sides S (y = 0), N (y = depth), W (x = 0) and E (x = width) where
+        windows are allowed.
+    :param entrance: where the entrance door may open, (side, low, high, stair), the stair towards the low end (-1),
+        the high end (1) or neither (0).
     """
-    rounded = tuple(round(2.0 * windows.get(side, 0.0)) / 2.0 for side in SIDES)
-    return _plan(kind, round(width, 1), round(depth, 1), rounded, door)
+
+    def rounded(interval) -> tuple | None:
+        if interval is None or interval[1] - interval[0] < MIN_WINDOW_WIDTH + 2.0 * WINDOW_MARGIN:
+            return None
+        return round(interval[0], 1), round(interval[1], 1)
+
+    side, low, high, stair = entrance
+    # Rounded down: the rooms along the sides take what is left (see DwellingDesigner)
+    width, depth = (math.floor(20.0 * size + 1e-3) / 20.0 for size in (width, depth))
+    return _plan(
+        kind, width, depth, tuple(rounded(windows.get(s)) for s in SIDES), (side, round(low, 1), round(high, 1), stair)
+    )

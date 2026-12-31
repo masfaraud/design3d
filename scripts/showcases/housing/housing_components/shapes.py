@@ -203,8 +203,8 @@ class Sector:
 
 def signed_area(polygon: np.ndarray) -> float:
     """Signed area of a polygon, positive when counterclockwise."""
-    u, v = polygon[:, 0], polygon[:, 1]
-    return 0.5 * float(np.dot(u, np.roll(v, -1)) - np.dot(v, np.roll(u, -1)))
+    x, y = polygon[:, 0], polygon[:, 1]
+    return 0.5 * float(x[:-1] @ y[1:] - x[1:] @ y[:-1] + x[-1] * y[0] - x[0] * y[-1])
 
 
 def _clip(polygon: np.ndarray, start: np.ndarray, end: np.ndarray, left: bool) -> np.ndarray:

@@ -1,8 +1,8 @@
 """
 Dwellings of the building: each floor cut into dwellings served by the cores, along corridors or from the landings.
 
-Each part of a floor is cut across its length into bays of 2.50 m, the width of a slot of the car park: on the lines
-of the grid of the structure when they cross the floor, so that the walls between the dwellings can stand on its
+Each part of a floor is cut across its length into bays of 1.25 m, half the width of a slot of the car park: on the
+lines of the grid of the structure when they cross the floor, so that the walls between the dwellings can stand on its
 bearing walls. The bays of a core go to its landing; the other bays go to the nearest core, in runs from it to the
 ends of the floor. A run is laid out:
 
@@ -16,13 +16,19 @@ The length of the corridor of each run is the one whose dwellings sell best, und
 stair that the fire safety allows (see housing_components/cores.py). Along the corridor, the bays of each row are
 grouped into dwellings by dynamic programming, each dwelling of a type (T1 to T5) by its living area, valued at its
 price (see housing_components/economics.py) weighted to follow the mix of the program. The corridors take floor area
-that does not sell, the cost of serving the dwellings with fewer cores: the layouts of the dwellings on each option of
+that does not sell: they start anywhere along the side of the core, and stop after their last door. They are the cost
+of serving the dwellings with fewer cores: the layouts of the dwellings on each option of
 the cores give the global optimizer the area that sells against the cost of the stairs and lifts.
+
+Little area is lost: the rooms of a dwelling are laid out in the largest rectangles of its pieces, then spread to its
+outline (the notch of a core, a slanting façade), and the bays left over go to the dwellings beside them. A dwelling
+is worth its useful area, the share of its area that its rooms need (see housing_components/interiors.py).
 
 The ground floor keeps the hall of each core, the bike room and the room of the bins, and loses the place of the
 access to the car park.
 """
 
+import itertools
 import math
 from dataclasses import dataclass, field
 
@@ -45,35 +51,49 @@ from housing_components.cores import (
     longest_door_distance,
 )
 from housing_components.economics import THROUGH_PREMIUM, TYPE_PRICES
-from housing_components.facades import FacadeEdge, FacadeRules, windowed_length
-from housing_components.interiors import plan
+from housing_components.facades import FacadeEdge, FacadeRules, ray_hit, windowed_interval
+from housing_components.interiors import DOOR_ROOM, Interior, plan, useful_share
 from housing_components.issues import DesignIssue
 from housing_components.options import DesignOption
 from housing_components.program import DWELLING_TYPES, Program
 from housing_components.shapes import StreetFrame, merged, signed_area
 
-# Width of the bays: a slot of the car park
-BAY = 2.5
+# Width of the bays: half a slot of the car park, for the walls to stand on the grid or between its lines
+BAY = 1.25
 # Width of the corridors, the doors of the dwellings on their sides
 CORRIDOR_WIDTH = 1.4
 # Depth of the dwellings on one façade, at least; depth of the floor through which a dwelling still lives
 MONO_MIN_DEPTH = 5.0
 THROUGH_MAX_DEPTH = 15.0
 # Widest dwelling, in bays
-MAX_BAYS = 6
+MAX_BAYS = 12
 # Bays of the dwelling at the end of a corridor
-END_BAYS = (1, 2, 3)
+END_BAYS = (3, 4, 5, 6, 7, 8)
 # Living area of a dwelling over its gross area: its walls, its partitions and its ducts
 LIVING_RATIO = 0.9
 # Living area of each dwelling type, from (included) and up to (excluded), in m2
 TYPE_AREAS = {"T1": (22.0, 38.0), "T2": (38.0, 55.0), "T3": (55.0, 74.0), "T4": (74.0, 92.0), "T5": (92.0, 125.0)}
 # Distance of the door of a dwelling from the end of its side on the corridor
 DOOR_OFFSET = 1.0
+# Distance of the rectangle of a dwelling from its entrance door, at most: the hall takes the area between them
+DOOR_RECESS = 4.0
+# Rectangles of a dwelling tried for its rooms, and their share of its area, at least
+MAX_RECTANGLES = 3
+MIN_RECTANGLE_SHARE = 0.5
+# The corridors stop at this distance from their last door
+CORRIDOR_END = 0.3
 # Ground floor: hall of each core, room of the bins per dwelling (at least 8 m2)
 HALL_AREA = 15.0
 BINS_AREA_PER_DWELLING = 0.25
 # Area of a bay given up (storage of the common parts) is worth this share of its area, against dwellings
 LOST_VALUE = -0.2
+# Bays given up that go to the dwellings beside them: their width, and their share of the area of these, at most
+SCRAP_WIDTH = 1.25
+SCRAP_RATIO = 0.15
+# Value lost by a layout whose mix is away from the program, per unit of the sum of the differences of the shares
+MIX_VALUE = 0.25
+# Floors less long than this ratio of their width are tried with corridors in both directions
+SQUARE_RATIO = 1.8
 # Rounds of the weights of the dwelling types towards the mix of the program
 MIX_ROUNDS = 6
 # Bays of the ground floor blocked by the access of the car park beyond this share of their area
@@ -87,7 +107,7 @@ WALL_OPACITY = 0.9
 WALL_HEIGHT = 2.5
 DOOR_HEIGHT = 2.04
 DOOR_COLOR = (0.55, 0.38, 0.22)
-ROOM_LABELS = {"living room": "living", "bedroom": "bed", "bathroom": "bath", "storage": "stor."}
+ROOM_LABELS = {"living room": "living", "bedroom": "bed", "bathroom": "bath", "storage": "stor.", "kitchen": "kit."}
 TYPE_COLORS = {
     "T1": (0.99, 0.85, 0.55),
     "T2": (0.98, 0.70, 0.40),
@@ -112,6 +132,10 @@ def clip_half(polygon: np.ndarray, coordinate: int, value: float, above: bool) -
     if len(polygon) == 0:
         return polygon
     side = polygon[:, coordinate] - value if above else value - polygon[:, coordinate]
+    if side.min() >= 0.0:
+        return polygon
+    if side.max() < 0.0:
+        return np.zeros((0, 2))
     points = []
     for index, point in enumerate(polygon):
         following = (index + 1) % len(polygon)
@@ -123,33 +147,182 @@ def clip_half(polygon: np.ndarray, coordinate: int, value: float, above: bool) -
     return np.array(points) if len(points) >= 3 else np.zeros((0, 2))
 
 
-def largest_rectangle(pieces: list[np.ndarray]) -> tuple[float, float, float, float]:
+def door_side(box: tuple, door: tuple) -> tuple[float, float] | None:
     """
-    Largest axis-parallel rectangle (x_min, y_min, x_max, y_max) inside pieces of a floor, its sides on their
-    coordinates: the box of the pieces, but where a core cuts a notch in it.
+    Interval of a side of a box where an entrance door (side, line, low, high, stair) may open: the side at most at
+    DOOR_RECESS from the line of the door; None if there is no room for it.
+    """
+    side, line, low, high, _ = door
+    along = 0 if side in "SN" else 1
+    position = {"S": box[1], "N": box[3], "W": box[0], "E": box[2]}[side]
+    low, high = max(low, box[along]), min(high, box[along + 2])
+    return (low, high) if abs(position - line) <= DOOR_RECESS and high - low >= DOOR_ROOM else None
+
+
+def largest_rectangles(pieces: list[np.ndarray], door: tuple) -> list[tuple[float, float, float, float]]:
+    """
+    Largest axis-parallel rectangles (x_min, y_min, x_max, y_max) inside pieces of a floor, none inside another,
+    their sides on the coordinates of the pieces, on which the entrance door may open (see door_side).
     """
     gross = sum(area(piece) for piece in pieces)
     points = np.concatenate(pieces)
     (x_min, y_min), (x_max, y_max) = points.min(axis=0), points.max(axis=0)
-    if gross >= (x_max - x_min) * (y_max - y_min) - 0.05:
-        return x_min, y_min, x_max, y_max
+    box = (x_min, y_min, x_max, y_max)
+    if gross >= (x_max - x_min) * (y_max - y_min) - 0.05 and door_side(box, door) is not None:
+        return [box]
+    points = np.concatenate(outlines(pieces))
     xs = sorted({round(x, 3) for x in points[:, 0]})
     ys = sorted({round(y, 3) for y in points[:, 1]})
-    candidates = sorted(
-        (
-            ((xb - xa) * (yb - ya), xa, ya, xb, yb)
-            for i, xa in enumerate(xs)
-            for xb in xs[i + 1 :]
-            for j, ya in enumerate(ys)
-            for yb in ys[j + 1 :]
-        ),
-        reverse=True,
-    )
-    for box_area, xa, ya, xb, yb in candidates:
+    candidates = [
+        ((xb - xa) * (yb - ya), xa, ya, xb, yb)
+        for i, xa in enumerate(xs)
+        for xb in xs[i + 1 :]
+        for j, ya in enumerate(ys)
+        for yb in ys[j + 1 :]
+        if (xb - xa) * (yb - ya) > MIN_RECTANGLE_SHARE * gross and door_side((xa, ya, xb, yb), door) is not None
+    ]
+    found = []
+    for box_area, xa, ya, xb, yb in sorted(candidates, reverse=True):
+        if any(xa >= box[0] and ya >= box[1] and xb <= box[2] and yb <= box[3] for box in found):
+            continue
         covered = sum(area(clip_box(piece, xa, xb, ya, yb)) for piece in pieces)
         if covered >= box_area - 0.05:
-            return xa, ya, xb, yb
-    return x_min, y_min, x_max, y_max
+            found.append((xa, ya, xb, yb))
+            if len(found) == MAX_RECTANGLES:
+                break
+    return found
+
+
+def spread_parts(interior: Interior, box: tuple, pieces: list[np.ndarray]) -> list[tuple[str, list[np.ndarray]]]:
+    """
+    Rooms (name, pieces) of an interior laid out in a rectangle of the pieces of a dwelling: the rooms along the sides
+    of the rectangle take what is left of the pieces beyond them (the notch of a core, a slanting façade).
+    """
+    x0, y0 = box[:2]
+    width = max(room[2] for _, room in interior.rooms)
+    depth = max(room[3] for _, room in interior.rooms)
+    rooms = []
+    for name, (xa, ya, xb, yb) in interior.rooms:
+        limits_x = (-math.inf if xa < 1e-6 else x0 + xa, math.inf if xb > width - 1e-6 else x0 + xb)
+        limits_y = (-math.inf if ya < 1e-6 else y0 + ya, math.inf if yb > depth - 1e-6 else y0 + yb)
+        parts = [clip_box(piece, *limits_x, *limits_y) for piece in pieces]
+        rooms.append((name, [part for part in parts if len(part) and area(part) > 0.01]))
+    return rooms
+
+
+def spread_quality(kind: str, interior: Interior, box: tuple, pieces: list[np.ndarray]) -> float:
+    """Quality of an interior once its rooms are spread to the outline of its dwelling."""
+    laid_out = [(name, (xb - xa) * (yb - ya)) for name, (xa, ya, xb, yb) in interior.rooms]
+    areas = [(name, sum(area(part) for part in parts)) for name, parts in spread_parts(interior, box, pieces)]
+    return interior.quality * useful_share(kind, areas) / useful_share(kind, laid_out)
+
+
+def separating_walls(dwellings: list[list[np.ndarray]], others: list[list[np.ndarray]]) -> list[tuple]:
+    """
+    Walls (start, end) between the dwellings, and between them and the other parts of a floor (corridors, common
+    pieces), each given by its pieces, in one frame.
+    """
+    sides = []
+    for index, pieces in enumerate([*dwellings, *others]):
+        for loop in outlines(pieces):
+            for start, end in zip(loop, np.roll(loop, -1, axis=0)):
+                for axis in (0, 1):
+                    if abs(start[axis] - end[axis]) < 1e-3:
+                        low, high = sorted((start[1 - axis], end[1 - axis]))
+                        sides.append((index, axis, start[axis], low, high))
+    walls = []
+    for (index, axis, position, low, high), (other, other_axis, at, other_low, other_high) in itertools.combinations(
+        sides, 2
+    ):
+        if index == other or axis != other_axis or abs(position - at) > 0.01 or min(index, other) >= len(dwellings):
+            continue
+        low, high = max(low, other_low), min(high, other_high)
+        if high - low > 0.05:
+            walls.append(((position, low), (position, high)) if axis == 0 else ((low, position), (high, position)))
+    return walls
+
+
+def share_scraps(entries: list[list], scraps: list[np.ndarray]) -> list[np.ndarray]:
+    """
+    Gives the scraps of a floor (bays given up that are too narrow for a dwelling) to the dwellings beside them, up to
+    a share of their area, which is worth less in proportion; the scraps beside no dwelling are left.
+
+    :param entries: dwellings, [type, pieces, distance of the door, interior, quality, rectangle, ...].
+    """
+    areas = [sum(area(piece) for piece in entry[1]) for entry in entries]
+    given = [0.0] * len(entries)
+    left = sorted(scraps, key=area)
+    shared = True
+    while shared:
+        shared = False
+        for index, scrap in enumerate(left):
+            scrap_area = area(scrap)
+            (xa, ya), (xb, yb) = scrap.min(axis=0), scrap.max(axis=0)
+            if xb - xa > SCRAP_WIDTH + 1e-3:
+                continue
+            best = (0.7 * min(yb - ya, MONO_MIN_DEPTH), None)
+            for i, entry in enumerate(entries):
+                if given[i] + scrap_area > SCRAP_RATIO * areas[i]:
+                    continue
+                for piece in entry[1]:
+                    (pa, qa), (pb, qb) = piece.min(axis=0), piece.max(axis=0)
+                    contact = min(yb, qb) - max(ya, qa)
+                    if min(abs(pa - xb), abs(pb - xa)) < 1e-3 and contact > best[0]:
+                        best = (contact, i)
+            if best[1] is None:
+                continue
+            i = best[1]
+            before = areas[i] + given[i]
+            given[i] += scrap_area
+            entries[i][1].append(scrap)
+            entries[i][4] *= (before + 0.5 * scrap_area) / (before + scrap_area)
+            del left[index]
+            shared = True
+            break
+    return left
+
+
+def spread(interior: Interior, box: tuple, pieces: list[np.ndarray]) -> tuple[list, list, list, list]:
+    """
+    Rooms, windows, doors and partitions of an interior laid out in a rectangle of the pieces of a dwelling, spread
+    to its outline: the rooms along the sides of the rectangle take what is left of the pieces beyond them (the
+    notch of a core, a slanting façade), and the partitions, the windows and the entrance door follow.
+    """
+    x0, y0 = box[:2]
+    width = max(room[2] for _, room in interior.rooms)
+    depth = max(room[3] for _, room in interior.rooms)
+    limits = [(start, end) for loop in outlines(pieces) for start, end in zip(loop, np.roll(loop, -1, axis=0))]
+
+    def outwards(point, direction) -> tuple:
+        """Point of the outline from a point of a side of the rectangle, given outwards."""
+        origin = np.array([x0 + point[0], y0 + point[1]])
+        reach = min((ray_hit(origin, np.array(direction, dtype=float), a, b) for a, b in limits), default=math.inf)
+        return tuple(origin + (reach if reach < math.inf else 0.0) * np.array(direction))
+
+    def on_side(point, other) -> tuple | None:
+        """Outward normal of the side of the rectangle holding two points."""
+        for axis, value, normal in ((0, 0.0, (-1, 0)), (0, width, (1, 0)), (1, 0.0, (0, -1)), (1, depth, (0, 1))):
+            if abs(point[axis] - value) < 1e-6 and abs(other[axis] - value) < 1e-6:
+                return normal
+        return None
+
+    def end_of_partition(point, other) -> tuple:
+        """End of a partition, up to the outline if it stands on a side of the rectangle."""
+        for axis, value, sign in ((0, 0.0, -1), (0, width, 1), (1, 0.0, -1), (1, depth, 1)):
+            if abs(point[axis] - value) < 1e-6 and abs(point[1 - axis] - other[1 - axis]) < 1e-6:
+                return outwards(point, (sign, 0) if axis == 0 else (0, sign))
+        return x0 + point[0], y0 + point[1]
+
+    rooms = [(name, loop) for name, parts in spread_parts(interior, box, pieces) for loop in outlines(parts)]
+    windows = []
+    for start, end, height in interior.windows:
+        normal = on_side(start, end)
+        windows.append((outwards(start, normal), outwards(end, normal), height))
+    normal = on_side(*interior.doors[0])
+    doors = [tuple(outwards(point, normal) for point in interior.doors[0])]
+    doors += [tuple((x0 + x, y0 + y) for x, y in door) for door in interior.doors[1:]]
+    partitions = [(end_of_partition(a, b), end_of_partition(b, a)) for a, b in interior.partition_segments]
+    return rooms, windows, doors, partitions
 
 
 def openings(segments: list[tuple], doors: list[tuple]) -> list[tuple]:
@@ -229,6 +402,29 @@ class Dwelling:
     glazing: float = 0.0
     interior_issues: list[str] = field(default_factory=list)
     partition_walls: list[tuple] = field(default_factory=list)
+    quality: float = 1.0
+    interior: tuple | None = None
+
+    def furnish(self):
+        """
+        Sets the rooms, the partitions, the doors and the windows of the dwelling from its interior (interior,
+        rectangle, axis of the bays), once its layout is chosen.
+        """
+        interior, box, axis = self.interior
+
+        def to_uv(points) -> np.ndarray:
+            return np.array(points) if axis == 0 else np.array(points)[:, ::-1]
+
+        def segment(a, b) -> tuple:
+            return tuple(tuple(point) for point in to_uv([a, b]))
+
+        rooms, windows, doors, partitions = spread(interior, box, [to_uv(piece) for piece in self.pieces])
+        self.rooms = [(name, to_uv(room)) for name, room in rooms]
+        self.windows = [(*segment(a, b), height) for a, b, height in windows]
+        self.doors = [segment(a, b) for a, b in doors]
+        self.partition_walls = [segment(a, b) for a, b in partitions]
+        self.partitions = sum(math.dist(a, b) for a, b in partitions)
+        self.glazing = sum(math.dist(a, b) * height for a, b, height in windows)
 
     @property
     def living_area(self) -> float:
@@ -479,16 +675,9 @@ class DwellingLayout:
                 fill(outline, facecolor=TYPE_COLORS[dwelling.kind], edgecolor="0.2", lw=0.6, zorder=5)
             largest = max(shapes, key=area)
             middle = frame.to_site(design3d.Point2D(*largest.mean(axis=0)))
-            ax.text(
-                middle.x,
-                middle.y,
-                dwelling.kind + ("s" if dwelling.social else ""),
-                fontsize=10 if rooms else 5,
-                fontweight="bold" if rooms else "normal",
-                ha="center",
-                va="center",
-                zorder=7,
-            )
+            label = dwelling.kind + ("s" if dwelling.social else "")
+            if not rooms:
+                ax.text(middle.x, middle.y, label, fontsize=5, ha="center", va="center", zorder=7)
             # Partitions, entrance and interior doors as gaps, windows in blue on the façades
             for start, end in dwelling.partition_walls:
                 line(start, end, color="0.25", lw=0.5, zorder=6)
@@ -502,15 +691,21 @@ class DwellingLayout:
                     if name == "passage" or room_area < 1.5:
                         continue
                     middle = frame.to_site(design3d.Point2D(*room.mean(axis=0)))
-                    ax.text(
-                        middle.x,
-                        middle.y,
-                        f"{ROOM_LABELS.get(name, name)}\n{room_area:.1f}",
-                        fontsize=6,
-                        ha="center",
-                        va="center",
-                        zorder=7,
-                    )
+                    text = f"{ROOM_LABELS.get(name, name)}\n{room_area:.1f}"
+                    ax.text(middle.x, middle.y, text, fontsize=6, ha="center", va="top", zorder=7)
+                    if name == "living room" and label:
+                        # The type of the dwelling over the name of its living room
+                        ax.text(
+                            middle.x,
+                            middle.y,
+                            label,
+                            fontsize=10,
+                            fontweight="bold",
+                            ha="center",
+                            va="bottom",
+                            zorder=7,
+                        )
+                        label = ""
         for start, end in self.separating_walls.get(level, []):
             line(start, end, color="black", lw=1.0, zorder=6.4)
         for piece in self.corridors.get(level, []):
@@ -594,59 +789,95 @@ class DwellingDesigner:
 
     # Layout of a run of bays
 
-    def _interior(self, pieces: list[np.ndarray], door: str, weights: dict) -> tuple | None:
+    def _interior(self, pieces: list[np.ndarray], door: tuple, weights: dict) -> tuple | None:
         """
-        Best dwelling in pieces of bays, its entrance door on a side of their box (S, N, W or E): its type by its
-        area or the type under it, laid out with the windows that the PLU allows on the sides of its box, as
-        (value, type, interior, box); None if no type has a viable interior.
+        Best dwelling in pieces of bays, its entrance door on a side (side, line, low, high, stair): its type by its area
+        or the type under it, laid out with the windows that the PLU allows, as (value, type, interior, quality,
+        box); None if no type has a viable interior.
         """
-        key = (self._edges_key, tuple(tuple(np.round(piece, 2).ravel()) for piece in pieces), door)
+        key = (
+            self._edges_key,
+            tuple(piece.tobytes() for piece in pieces),
+            (door[0], *(round(float(value), 2) for value in door[1:])),
+        )
         if key not in self._interiors:
             self._interiors[key] = self._interiors_of(pieces, door)
         found = self._interiors[key]
         if found is None:
             return None
-        gross, filled, corner, interiors = found
+        gross, interiors = found
         best = None
-        for candidate, interior in interiors:
-            value = LIVING_RATIO * gross * TYPE_PRICES[candidate] * weights[candidate] * interior.quality * filled
+        for candidate, (interior, quality, box) in interiors.items():
+            value = LIVING_RATIO * gross * TYPE_PRICES[candidate] * weights[candidate] * quality
             if interior.through:
                 value *= 1.0 + THROUGH_PREMIUM
             if best is None or value > best[0]:
-                best = (value, candidate, interior, corner)
+                best = (value, candidate, interior, quality, box)
         return best
 
-    def _interiors_of(self, pieces: list[np.ndarray], door: str) -> tuple | None:
+    def _interiors_of(self, pieces: list[np.ndarray], door: tuple) -> tuple | None:
         """
         Viable interiors of a dwelling in pieces of bays, of the type of its area and of the type under it: (gross
-        area, share of it in the rectangle laid out, corner of the rectangle, [(type, interior)]), None if none.
+        area, type -> (interior, quality, rectangle)), None if none. The rooms are laid out in the largest rectangles
+        of the pieces, then spread to the rest of the area: the best of them once spread is kept.
         """
         gross = sum(area(piece) for piece in pieces)
         kind = dwelling_type(LIVING_RATIO * gross)
         if kind is None:
             return None
-        x0, y0, x1, y1 = largest_rectangle(pieces)
-        # The rooms are laid out in the largest rectangle of the pieces, out of the notch of a core: the rest of the
-        # area, an entry or a closet around the core, is worth half
-        filled = 0.5 + 0.5 * (x1 - x0) * (y1 - y0) / gross
-        windows = {
-            "S": windowed_length(self._edges, (0.0, -1.0), y0, x0, x1, 0),
-            "N": windowed_length(self._edges, (0.0, 1.0), y1, x0, x1, 0),
-            "W": windowed_length(self._edges, (-1.0, 0.0), x0, y0, y1, 1),
-            "E": windowed_length(self._edges, (1.0, 0.0), x1, y0, y1, 1),
-        }
         index = DWELLING_TYPES.index(kind)
-        interiors = []
-        for candidate in DWELLING_TYPES[max(index - 1, 0) : index + 1]:
-            interior = plan(candidate, x1 - x0, y1 - y0, windows, door)
-            if interior is not None:
-                interiors.append((candidate, interior))
-        return (gross, filled, (x0, y0), interiors) if interiors else None
+        edges = self._own_edges(pieces)
+        interiors = {}
+        for box in largest_rectangles(pieces, door):
+            x0, y0, x1, y1 = box
+            windows = {}
+            for side, normal, line, low, high, axis in (
+                ("S", (0.0, -1.0), y0, x0, x1, 0),
+                ("N", (0.0, 1.0), y1, x0, x1, 0),
+                ("W", (-1.0, 0.0), x0, y0, y1, 1),
+                ("E", (1.0, 0.0), x1, y0, y1, 1),
+            ):
+                interval = windowed_interval(edges, normal, line, low, high, axis)
+                if interval is not None:
+                    windows[side] = (interval[0] - low, interval[1] - low)
+            origin = x0 if door[0] in "SN" else y0
+            low, high = door_side(box, door)
+            entrance = (door[0], low - origin, high - origin, door[4])
+            for candidate in DWELLING_TYPES[max(index - 1, 0) : index + 1]:
+                interior = plan(candidate, x1 - x0, y1 - y0, windows, entrance)
+                if interior is None:
+                    continue
+                quality = spread_quality(candidate, interior, box, pieces)
+                if candidate not in interiors or quality > interiors[candidate][1]:
+                    interiors[candidate] = (interior, quality, box)
+        return (gross, interiors) if interiors else None
 
-    def _side(self, pieces: list[list[np.ndarray]], door: str, weights: dict) -> tuple[float, list[tuple]]:
+    def _own_edges(self, pieces: list[np.ndarray]) -> list[FacadeEdge]:
+        """Parts of the façades with windows allowed that stand on pieces of the floor."""
+        starts = np.concatenate(pieces)
+        ends = np.concatenate([np.roll(piece, -1, axis=0) for piece in pieces])
+        own = []
+        for edge in self._edges:
+            if not edge.windows:
+                continue
+            origin = np.array(edge.start)
+            direction = np.array(edge.end) - origin
+            length = float(np.hypot(*direction))
+            direction = direction / length
+            normal = np.array([-direction[1], direction[0]])
+            on_line = (np.abs((starts - origin) @ normal) < 0.02) & (np.abs((ends - origin) @ normal) < 0.02)
+            for a, b in zip((starts[on_line] - origin) @ direction, (ends[on_line] - origin) @ direction):
+                low, high = max(min(a, b), 0.0), min(max(a, b), length)
+                if high - low > 0.05:
+                    part = (tuple(origin + low * direction), tuple(origin + high * direction))
+                    own.append(FacadeEdge(*part, edge.kind, edge.distance, edge.windows))
+        return own
+
+    def _side(self, pieces: list[list[np.ndarray]], door: tuple, weights: dict) -> tuple[float, list[tuple]]:
         """
-        Dwellings along a row of bays (the pieces of each bay on one side of the corridor), their doors on a side:
-        the value of the best grouping and its groups (start, end, dwelling), a dwelling None for a bay given up.
+        Dwellings along a row of bays (the pieces of each bay on one side of the corridor), their doors on the
+        corridor (side, line, low, high, stair): the value of the best grouping and its groups (start, end, dwelling), a
+        dwelling None for a bay given up.
         """
         areas = [sum(area(piece) for piece in bay) for bay in pieces]
         count = len(areas)
@@ -656,8 +887,6 @@ class DwellingDesigner:
         for end in range(1, count + 1):
             for width in range(1, min(MAX_BAYS, end) + 1):
                 start = end - width
-                if best[start] == -math.inf:
-                    continue
                 group = [piece for bay in pieces[start:end] for piece in bay]
                 dwelling = self._interior(group, door, weights) if group else None
                 if dwelling is not None:
@@ -703,22 +932,25 @@ class DwellingDesigner:
         high = float(np.median([bay.y_max for bay in others]))
         depth = high - low
         middle = 0.5 * (core_y[0] + core_y[1])
+        half = 0.5 * CORRIDOR_WIDTH
         if depth >= 2 * MONO_MIN_DEPTH + CORRIDOR_WIDTH:
-            center = min(
-                max(middle, low + MONO_MIN_DEPTH + 0.5 * CORRIDOR_WIDTH), high - MONO_MIN_DEPTH - 0.5 * CORRIDOR_WIDTH
-            )
-            band = (center - 0.5 * CORRIDOR_WIDTH, center + 0.5 * CORRIDOR_WIDTH)
+            # The corridor starts anywhere along the side of the core
+            centers = {
+                round(min(max(center, low + MONO_MIN_DEPTH + half), high - MONO_MIN_DEPTH - half), 2)
+                for center in (core_y[0] + half, middle, core_y[1] - half)
+            }
+            bands = [(center - half, center + half) for center in sorted(centers)]
         elif middle - low < high - middle:
-            band = (low - 1.0, low + CORRIDOR_WIDTH)
+            bands = [(low - 1.0, low + CORRIDOR_WIDTH)]
         else:
-            band = (high - CORRIDOR_WIDTH, high + 1.0)
+            bands = [(high - CORRIDOR_WIDTH, high + 1.0)]
         count = len(bays) - core_bays
         lengths = {count}
         if depth <= THROUGH_MAX_DEPTH:
             lengths |= {0} if count <= max(END_BAYS) else {count - end for end in END_BAYS}
         best = None
-        for length in sorted(lengths):
-            layout = self._corridor(bays, core_bays, length, band, weights)
+        for band, length in itertools.product(bands, sorted(lengths)):
+            layout = self._corridor(bays, core_bays, length, band, core_y, weights)
             if layout is None:
                 continue
             within = layout["door"] <= allowed + 1e-6
@@ -727,55 +959,91 @@ class DwellingDesigner:
                 best = (key, layout)
         return best[1] if best is not None else None
 
-    def _corridor(self, bays: list[_Bay], core_bays: int, length: int, band: tuple, weights: dict) -> dict | None:
+    def _corridor(self, bays: list[_Bay], core_bays: int, length: int, band: tuple, core_y: tuple, weights: dict):
         """
         Layout of a run with a corridor along its first bays past the core, and a dwelling through the floor at its
-        end; without corridor, the dwelling through the floor wraps the core.
+        end; without corridor, the dwelling through the floor wraps the core. None if this dwelling is not viable.
         """
-        dwellings, corridors, walls = [], [], []
+        dwellings, corridors, doors, along = [], [], [], []
         value, door = 0.0, 0.0
         served = core_bays + length if length else 0
+        outwards = bays[0].x_min < bays[-1].x_min or (len(bays) == 1 and bays[0].core is None)
+        corridor_bays = bays[core_bays:served]
+        if corridor_bays:
+            low = min(bay.piece[:, 0].min() for bay in corridor_bays)
+            high = max(bay.piece[:, 0].max() for bay in corridor_bays)
+            stair = low if outwards else high
         for side, (y_min, y_max) in (("back", (-math.inf, band[0])), ("front", (band[1], math.inf))):
             pieces = [bay.pieces(y_min, y_max) for bay in bays[:served]]
             if sum(area(piece) for bay in pieces for piece in bay) < 1.0:
                 continue
-            side_value, groups = self._side(pieces, "N" if side == "back" else "S", weights)
+            y = band[0] if side == "back" else band[1]
+            opening = ("N" if side == "back" else "S", y, low, high, -1 if outwards else 1) if corridor_bays else None
+            side_value, groups = self._side(pieces, opening, weights)
             value += side_value
             for start, end, dwelling in groups:
                 group = [piece for bay in pieces[start:end] for piece in bay]
                 if dwelling is None:
                     dwellings.append(("lost", group))
                     continue
-                distance = max(start - core_bays, 0) * BAY + DOOR_OFFSET
+                _, kind, interior, quality, box = dwelling
+                (xa, _), (xb, _) = interior.doors[0]
+                distance = abs(box[0] + 0.5 * (xa + xb) - stair)
                 door = max(door, distance)
-                dwellings.append((dwelling[1], group, dwelling[2].through, distance, dwelling[2], dwelling[3]))
-                if end < served:
-                    x = bays[end].x_min if bays[end].x_min > bays[start].x_min else bays[end].x_max
-                    walls.append(((x, max(y_min, bays[end].y_min)), (x, min(y_max, bays[end].y_max))))
-            y = band[0] if side == "back" else band[1]
-            corridor_bays = bays[core_bays:served]
-            if corridor_bays:
-                xs = [bay.x_min for bay in corridor_bays] + [bay.x_max for bay in corridor_bays]
-                walls.append(((min(xs), y), (max(xs), y)))
-        for bay in bays[core_bays:served]:
+                doors.append(distance + 0.5 * abs(xb - xa))
+                dwellings.append((kind, group, distance, interior, quality, box))
+                along.append((len(dwellings) - 1, BAY * max(start - core_bays, 0)))
+        # Without a dwelling at its end, the corridor stops after its last door: the dwelling along the rest takes it
+        reach, taker = math.inf, None
+        if corridor_bays and served == len(bays) and doors:
+            reach = max(doors) + CORRIDOR_END
+        cut = stair + (reach if outwards else -reach) if corridor_bays else 0.0
+        rest = []
+        for bay in corridor_bays:
             corridor = clip_box(bay.piece, -math.inf, math.inf, band[0], band[1])
-            if area(corridor) > 0.01:
-                corridors.append(corridor)
+            kept = clip_box(corridor, -math.inf, cut, *band) if outwards else clip_box(corridor, cut, math.inf, *band)
+            beyond = clip_box(corridor, cut, math.inf, *band) if outwards else clip_box(corridor, -math.inf, cut, *band)
+            corridors.extend(piece for piece in (kept,) if len(piece) and area(piece) > 0.01)
+            rest.extend(piece for piece in (beyond,) if len(piece) and area(piece) > 0.01)
+        if rest:
+            for index, start in along:
+                kind, group, distance, interior, quality, box = dwellings[index]
+                points = np.concatenate(group)
+                x_min, x_max = points[:, 0].min() - 1e-3, points[:, 0].max() + 1e-3
+                taken = [piece for piece in rest if x_min <= piece[:, 0].min() and piece[:, 0].max() <= x_max]
+                if start > reach or not taken:
+                    continue
+                larger = spread_quality(kind, interior, box, group + taken)
+                before, after = (sum(area(piece) for piece in pieces) for pieces in (group, group + taken))
+                gain = LIVING_RATIO * TYPE_PRICES[kind] * weights[kind] * (after * larger - before * quality)
+                if taker is None or gain > taker[0]:
+                    left = [piece for piece in rest if not any(piece is other for other in taken)]
+                    taker = (gain, index, (kind, group + taken, distance, interior, larger, box), left)
+            if taker is not None:
+                gain, index, dwelling, left = taker
+                value += gain
+                dwellings[index] = dwelling
+                if left:
+                    dwellings.append(("lost", left))
+            else:
+                corridors.extend(rest)
         if served < len(bays):
             pieces = [piece for bay in bays[served:] for piece in bay.pieces()]
-            near_core = bays[served].x_min < bays[-1].x_min
-            dwelling = self._interior(pieces, "W" if near_core else "E", weights)
+            # The door at the end of the corridor, or on the side of the core
+            first = bays[max(served, core_bays)] if len(bays) > max(served, core_bays) else None
+            if first is None:
+                return None
+            line = first.x_min if outwards else first.x_max
+            opening = ("W" if outwards else "E", line, *(band if length else core_y), 0)
+            dwelling = self._interior(pieces, opening, weights)
             if dwelling is None:
                 return None
-            value += dwelling[0]
+            end_value, kind, interior, quality, box = dwelling
+            value += end_value
             distance = length * BAY + (DOOR_OFFSET if length == 0 else 0.0)
             door = max(door, distance)
-            dwellings.append((dwelling[1], pieces, dwelling[2].through, distance, dwelling[2], dwelling[3]))
-            if served:
-                bay = bays[served]
-                x = bay.x_min if bay.x_min > bays[0].x_min else bay.x_max
-                walls.append(((x, bay.y_min), (x, bay.y_max)))
-        return {"value": value, "door": door, "dwellings": dwellings, "corridors": corridors, "walls": walls}
+            dwellings.append((kind, pieces, distance, interior, quality, box))
+        return {"value": value, "door": door, "dwellings": dwellings, "corridors": corridors}
 
     # Layout of a floor
 
@@ -842,10 +1110,16 @@ class DwellingDesigner:
     def _part(self, level: int, polygon: np.ndarray, serving: list, allowed: float, weights: dict, top: bool):
         """
         Dwellings, corridors, common pieces, walls and area given up of a part of a floor, its cores (index, core)
-        serving it.
+        serving it: with its corridors along its longest direction, or the best of both if it is nearly square.
         """
         extent = polygon.max(axis=0) - polygon.min(axis=0)
         axis = 0 if extent[0] >= extent[1] else 1
+        axes = (axis, 1 - axis) if serving and max(extent) < SQUARE_RATIO * min(extent) else (axis,)
+        parts = [self._part_along(axis, level, polygon, serving, allowed, weights, top) for axis in axes]
+        return max(parts, key=lambda part: part[0])[1:]
+
+    def _part_along(self, axis: int, level: int, polygon, serving: list, allowed: float, weights: dict, top: bool):
+        """Value and layout of a part of a floor (see _part) with its corridors along an axis."""
         xy = polygon if axis == 0 else polygon[:, ::-1]
 
         def to_uv(piece: np.ndarray) -> np.ndarray:
@@ -859,7 +1133,8 @@ class DwellingDesigner:
 
         dwellings, corridors, commons, walls = [], [], [], []
         if not serving:
-            return dwellings, corridors, [to_uv(xy)], walls, area(xy)
+            return 0.0, dwellings, corridors, [to_uv(xy)], walls, area(xy)
+        value, reachable = 0.0, True
         edges = self.facades.edges(polygon)
         if axis == 1:
             edges = [
@@ -893,6 +1168,7 @@ class DwellingDesigner:
                     commons.append(to_uv(bays[j].piece))
                     needed -= bays[j].area
             lost = 0.0
+        entries, scraps, passages = [], [], []
         for (i, direction), run in runs.items():
             first = core_bays[i][1] if core_bays[i][0] == direction else []
             if not run and not first:
@@ -903,42 +1179,44 @@ class DwellingDesigner:
                 commons.extend(to_uv(piece) for piece in pieces)
                 lost += sum(area(piece) for piece in pieces)
                 continue
-            corridors.extend(to_uv(piece) for piece in layout["corridors"])
-            commons.extend(to_uv(piece) for piece in layout["given up"])
-            lost += sum(area(piece) for piece in layout["given up"])
-            walls.extend((tuple(to_uv(np.array([a]))[0]), tuple(to_uv(np.array([b]))[0])) for a, b in layout["walls"])
+            value += layout["value"]
+            reachable &= layout["door"] <= allowed + 1e-6
+            # A corridor to no door is given up with its bays
+            served = any(entry[0] != "lost" for entry in layout["dwellings"])
+            (passages if served else scraps).extend(layout["corridors"])
+            scraps.extend(layout["given up"])
             for entry in layout["dwellings"]:
                 if entry[0] == "lost":
-                    commons.extend(to_uv(piece) for piece in entry[1])
-                    continue
-                kind, pieces, through, distance, interior, (x0, y0) = entry
-                dwelling = Dwelling(
-                    level,
-                    kind,
-                    [to_uv(piece) for piece in pieces],
-                    sum(area(piece) for piece in pieces),
-                    through,
-                    distance,
-                    serving[i][0],
-                    top,
-                    layout=interior.layout,
-                    partitions=interior.partitions,
-                    glazing=interior.glazing,
-                    interior_issues=list(interior.issues),
-                )
-                for name, (rx0, ry0, rx1, ry1) in interior.rooms:
-                    room = clip_box(xy, x0 + rx0, x0 + rx1, y0 + ry0, y0 + ry1)
-                    if area(room) > 0.05:
-                        dwelling.rooms.append((name, to_uv(room)))
-
-                def point(p, x0=x0, y0=y0):
-                    return tuple(to_uv(np.array([[x0 + p[0], y0 + p[1]]]))[0])
-
-                dwelling.windows = [(point(a), point(b), height) for a, b, height in interior.windows]
-                dwelling.doors = [(point(a), point(b)) for a, b in interior.doors]
-                dwelling.partition_walls = [(point(a), point(b)) for a, b in interior.partition_segments]
-                dwellings.append(dwelling)
-        return dwellings, corridors, commons, walls, lost
+                    scraps.extend(entry[1])
+                else:
+                    kind, pieces, *others = entry
+                    entries.append([kind, list(pieces), *others, serving[i][0]])
+        scraps = share_scraps(entries, scraps)
+        commons.extend(to_uv(piece) for piece in scraps)
+        corridors.extend(to_uv(piece) for piece in passages)
+        others = [[to_uv(piece) for piece in passages], commons]
+        walls = separating_walls(
+            [[to_uv(piece) for piece in entry[1]] for entry in entries], [pieces for pieces in others if pieces]
+        )
+        lost += sum(area(piece) for piece in scraps)
+        for kind, pieces, distance, interior, quality, box, core in entries:
+            dwelling = Dwelling(
+                level,
+                kind,
+                [to_uv(piece) for piece in pieces],
+                sum(area(piece) for piece in pieces),
+                interior.through,
+                distance,
+                core,
+                top,
+                layout=interior.layout,
+                interior_issues=list(interior.issues),
+                quality=quality,
+                interior=(interior, box, axis),
+            )
+            dwellings.append(dwelling)
+        value += LOST_VALUE * lost - (0.0 if reachable else area(xy))
+        return value, dwellings, corridors, commons, walls, lost
 
     def _layout(self, cores: CoreLayout, weights: dict, allowed: float) -> DwellingLayout:
         """Dwellings of the building on cores, their doors within a distance from a stair."""
@@ -1006,15 +1284,21 @@ class DwellingDesigner:
             counts = layout.counts
             total = max(sum(counts.values()), 1)
             error = sum(abs(counts[kind] / total - target[kind]) for kind in DWELLING_TYPES)
-            if best is None or error < best[0]:
-                best = (error, layout)
+            # The useful area at the prices of the types, and the mix: a layout on the mix that wastes its floors
+            # is not worth a fuller one a little away from it
+            value = sum(TYPE_PRICES[d.kind] * d.quality * d.living_area for d in layout.dwellings)
+            score = value / self.building.gross_area - MIX_VALUE * error
+            if best is None or score > best[0]:
+                best = (score, error, layout)
             for kind in DWELLING_TYPES:
                 share = counts[kind] / total
                 if target[kind] > 0.0:
                     weights[kind] *= (target[kind] / max(share, 0.02)) ** 0.5
-        layout = best[1]
-        if best[0] > 0.5:
+        _, error, layout = best
+        for dwelling in layout.dwellings:
+            dwelling.furnish()
+        if error > 0.5:
             layout.issues.append(
-                DesignIssue("dwellings", f"mix of the dwellings away from the program ({best[0]:.0%})", blocking=False)
+                DesignIssue("dwellings", f"mix of the dwellings away from the program ({error:.0%})", blocking=False)
             )
         return layout
