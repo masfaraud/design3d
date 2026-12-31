@@ -83,6 +83,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   floor under it, which reaches a storey without stairs. Fit and F go back to the orbit camera. The collisions, on by
   default, stop both cameras before the surfaces of the model and make them slide along; switched off from the toolbar
   (K key), the cameras go through the parts, the pedestrian still walking on the ground
+- babylonjs viewer: dark mode switched on and off from the toolbar (N key), `dark_mode=True` still opening the page in
+  dark mode. Its background is now a neutral grey instead of purple
 - `babylon_data` of volume models, assemblies and compounds has a `tree` entry describing the hierarchy of the
   primitives
 - ExtrudedProfile: `draft_angle`, `inner_draft_angles` and `symmetric` options. A draft shrinks the section away

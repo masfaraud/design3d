@@ -2,6 +2,8 @@
 Unit testing of the babylonjs data and html pages of the models.
 """
 
+import os
+import tempfile
 import unittest
 
 import design3d
@@ -160,6 +162,18 @@ class TestBabylonPage(unittest.TestCase):
         # broke the orbit around the pivot on the pages loading the latest babylonjs from the CDN
         self.assertNotIn("camera._", page)
         self.assertIn("BABYLON.Matrix.RotationAlignToRef(BABYLON.Vector3.UpReadOnly, camera.upVector", page)
+
+    def test_dark_mode(self):
+        for dark_mode in (False, True):
+            with tempfile.TemporaryDirectory() as directory:
+                path = self.model.save_babylonjs_to_file(os.path.join(directory, "page"), dark_mode=dark_mode)
+                with open(path, encoding="utf-8") as file:
+                    page = file.read()
+            # The argument gives the mode at startup, which the toolbar then switches
+            self.assertIn(f"'dark_mode': {int(dark_mode)}", page)
+            self.assertIn("setDarkMode(!!data.dark_mode);", page)
+            self.assertIn('toolButton("Dark"', page)
+            self.assertIn('key === "n"', page)
 
     def test_debug_page(self):
         page = VolumeModel.babylonjs_script(self.model.babylon_data(), title="model", debug=True)
