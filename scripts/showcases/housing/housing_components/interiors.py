@@ -12,14 +12,16 @@ rectangle with rooms, seen from each side with windows and mirrored:
   end of the service rooms, lit from the other façade;
 - in a shallow dwelling, the bedrooms and the service rooms all on the façade, along a hall;
 - two rooms too narrow for that: the kitchen, the hall and the bathroom behind the living room and the bedroom;
+- in both, the bedrooms on a passage or a lobby of their own, apart from the hall, where the width allows it;
 - through the floor (traversant): the living room on one façade, the bedrooms on the other, the service rooms and
   the kitchen between them.
 
 The passage stops at the last door it serves, the kitchen is open on the living room or takes a corner of it, and the
 widths of the rooms aim at the usual areas of their type: the area beyond them counts less in the quality of the
-interior, which the split of the floors and the prices use. The templates are tried from the best quality down, and
-the first one that works is kept: a window for each main room, the entrance door in the hall and a way from it to
-every room.
+interior, which the split of the floors and the prices use. The privacy of the bedrooms (seen from the entrance door,
+near it, mixed with the day rooms, along their noise) weighs on the choice of the interior and on the split of the
+floors, not on the prices. An interior works with a window for each main room, the entrance door in the hall and a way
+from it to every room: the best one that works is kept.
 
 The minimums of a dwelling: a living room with its kitchen of 18 m2 (studio) to 30 m2 (T5), bedrooms of 9 m2 and a
 main bedroom of 10.5 m2, at least 2.60 m wide, lit within 6 m of their window; a bathroom of 2.20 m x 2.20 m and a
@@ -78,6 +80,15 @@ DOOR_WIDTH = 0.93
 # Quality lost per metre of the entrance door away from the end of its interval towards the stair
 DOOR_AWAY = 0.004
 DOOR_ROOM = DOOR_WIDTH + 0.05
+# Privacy of the bedrooms: weight of its lack in the choice of the interiors and of the split of the floors (not in the
+# prices, which the market does not tell), and weights of its defects
+PRIVACY_WEIGHT = 0.15
+PRIVACY_DEFECTS = {"seen": 0.4, "near": 0.25, "mixed": 0.2, "noise": 0.15}
+# Distance of the door of a bedroom from the entrance door beyond which it is not near it
+PRIVATE_DISTANCE = 3.0
+# Point of view of a visitor, from the entrance door
+VISITOR_STEP = 0.4
+NIGHT_ROOMS = ("bedroom", "bathroom", "WC", "passage", "storage")
 # Rooms the other rooms open on, by preference
 CIRCULATIONS = ("passage", "hall", "living room")
 SIDES = ("S", "N", "W", "E")
@@ -97,6 +108,8 @@ class Interior:
     :param quality: share of the area that is useful, the lack of windows counted.
     :param through: whether the main rooms open on two opposite façades.
     :param issues: what the dwelling lacks without being unviable.
+    :param privacy: privacy of the bedrooms, from 0 to 1 (see _privacy).
+    :param exposed: bedrooms whose door is seen from the entrance door.
     """
 
     kind: str
@@ -107,6 +120,13 @@ class Interior:
     quality: float
     through: bool = False
     issues: list[str] = field(default_factory=list)
+    privacy: float = 1.0
+    exposed: int = 0
+
+    @property
+    def comfort(self) -> float:
+        """Factor of the quality for the privacy of the bedrooms, to choose between interiors."""
+        return 1.0 - PRIVACY_WEIGHT * (1.0 - self.privacy)
 
     @property
     def glazing(self) -> float:
@@ -273,6 +293,31 @@ def _behind(kind: str, length: float, deep: float):
             living = round(living + 0.25, 3)
 
 
+def _night_lobby(kind: str, length: float, deep: float):
+    """Two rooms, the services behind them, the bedroom and the bathroom on a lobby apart from the hall."""
+    if BEDROOMS[kind] != 1:
+        return
+    for service in (BATHROOM_SIZE, 2.5, 2.8, 3.1):
+        depth = deep - service
+        if not MIN_ROOM_DEPTH <= depth <= MAX_ROOM_DEPTH:
+            continue
+        living = LIVING_ROOM_WIDTH
+        while living <= length - max(MAIN_BEDROOM_WIDTH, PASSAGE_WIDTH + MIN_BATHROOM_WIDTH) + EPSILON:
+            lobby = living + PASSAGE_WIDTH
+            yield (
+                "services behind, night lobby",
+                [
+                    ("living room", (0.0, 0.0, living, depth)),
+                    ("bedroom", (living, 0.0, length, depth)),
+                    ("kitchen", (0.0, depth, living - HALL_WIDTH, deep)),
+                    ("hall", (living - HALL_WIDTH, depth, living, deep)),
+                    ("passage", (living, depth, lobby, deep)),
+                    ("bathroom", (lobby, depth, length, deep)),
+                ],
+            )
+            living = round(living + 0.25, 3)
+
+
 def _beside(kind: str, length: float, deep: float):
     """The living room and its kitchen through the depth, the bedrooms and the service rooms beside them."""
     bedrooms = BEDROOMS[kind]
@@ -364,6 +409,22 @@ def _gallery_rooms(kind: str, length: float, deep: float, widths: list[float], b
                 ("living room", (0.0, 0.0, living, deep)),
                 *row,
                 ("hall", (living, depth, end, deep)),
+                ("storage" if toilets else "WC", (end, depth, length, deep)),
+            ],
+        )
+        # The hall before the service rooms, the bedrooms grouped beyond them on a passage
+        services = living + bath + toilets
+        if services - living < HALL_WIDTH:
+            continue
+        names = ["bathroom", "WC", *["bedroom"] * len(beds)]
+        row = [room for room in _row(names, [bath, toilets, *beds], living, 0.0, depth) if _area(room[1])]
+        yield (
+            "gallery, night passage",
+            [
+                ("living room", (0.0, 0.0, living, deep)),
+                *row,
+                ("hall", (living, depth, services, deep)),
+                ("passage", (services, depth, end, deep)),
                 ("storage" if toilets else "WC", (end, depth, length, deep)),
             ],
         )
@@ -465,13 +526,21 @@ def _room_windows(rooms, width: float, depth: float, windows: dict, wide: bool) 
     return result
 
 
-def _door(side: tuple) -> tuple:
-    """Door on a shared side, near its start with a jamb of 0.20 m at most."""
+def _door(side: tuple, away: tuple | None = None) -> tuple:
+    """Door on a shared side, near its start, or its end away from a point, with a jamb of 0.20 m at most."""
     axis, position, low, high = side
-    start = low + max(0.025, min(0.2, 0.5 * (high - low - DOOR_WIDTH)))
+    jamb = max(0.025, min(0.2, 0.5 * (high - low - DOOR_WIDTH)))
+    start = low + jamb
+    if away is not None and away[1 - axis] < 0.5 * (low + high):
+        start = high - jamb - DOOR_WIDTH
     if axis == 0:
         return (position, start), (position, start + DOOR_WIDTH)
     return (start, position), (start + DOOR_WIDTH, position)
+
+
+def _middle(segment: tuple) -> tuple[float, float]:
+    """Middle of a segment."""
+    return 0.5 * (segment[0][0] + segment[1][0]), 0.5 * (segment[0][1] + segment[1][1])
 
 
 def _doors(rooms, width: float, depth: float, entrance: tuple) -> tuple[list[tuple], bool] | None:
@@ -526,7 +595,7 @@ def _doors(rooms, width: float, depth: float, entrance: tuple) -> tuple[list[tup
                 if rooms[other][0] == "living room" and name in ("bathroom", "WC"):
                     return None
                 through_living |= rooms[other][0] == "living room" and name == "bedroom"
-                doors.append(_door(shared))
+                doors.append(_door(shared, _middle(doors[0]) if name == "bedroom" else None))
                 break
         else:
             return None
@@ -546,6 +615,108 @@ def _to_rectangle(side: str, mirrored: bool, box: tuple, width: float, depth: fl
     if side == "W":
         return b0, a0, b1, a1
     return width - b1, a0, width - b0, a1
+
+
+def _clear(eye: tuple, target: tuple, walls: list[tuple], doors: list[tuple]) -> bool:
+    """Whether a point is seen from another one, through the open doors of the partitions (all along an axis)."""
+    for start, end in walls:
+        axis = 0 if start[0] == end[0] else 1
+        reach = target[axis] - eye[axis]
+        if abs(reach) < EPSILON:
+            continue
+        ratio = (start[axis] - eye[axis]) / reach
+        if not EPSILON < ratio < 1.0 - 1e-3:
+            continue
+        at = eye[1 - axis] + ratio * (target[1 - axis] - eye[1 - axis])
+        if not start[1 - axis] < at < end[1 - axis]:
+            continue
+        if not any(
+            abs(a[axis] - start[axis]) < EPSILON
+            and abs(b[axis] - start[axis]) < EPSILON
+            and a[1 - axis] < at < b[1 - axis]
+            for a, b in doors
+        ):
+            return False
+    return True
+
+
+def _privacy(interior: Interior, width: float, depth: float, entrance: tuple) -> tuple[float, int]:
+    """
+    Privacy of the bedrooms of an interior, from 0 to 1 (1 for a studio), and the number of their doors seen from the
+    entrance door, the other doors open. Each bedroom loses it by its door:
+
+    - seen from the entrance door, the more so as it is seen from the front;
+    - near the entrance door, or on the hall;
+
+    and by its place:
+
+    - mixed with the day rooms: on the living room, or apart from the other bedrooms;
+    - along the noise of the living room, of the kitchen and of the corridor of the building.
+    """
+    bedrooms = [i for i, (name, _) in enumerate(interior.rooms) if name == "bedroom"]
+    if not bedrooms:
+        return 1.0, 0
+    boxes = [box for _, box in interior.rooms]
+    names = [name for name, _ in interior.rooms]
+    door = _middle(interior.doors[0])
+    inwards = {"S": (0.0, 1.0), "N": (0.0, -1.0), "W": (1.0, 0.0), "E": (-1.0, 0.0)}[entrance[0]]
+    eye = (door[0] + VISITOR_STEP * inwards[0], door[1] + VISITOR_STEP * inwards[1])
+    walls = interior.partition_segments
+
+    def on_side(segment, box) -> bool:
+        """Whether a door is on a side of a box."""
+        x, y = _middle(segment)
+        inside = box[0] - EPSILON < x < box[2] + EPSILON and box[1] - EPSILON < y < box[3] + EPSILON
+        return inside and min(abs(x - box[0]), abs(x - box[2]), abs(y - box[1]), abs(y - box[3])) < EPSILON
+
+    # The bedrooms that the other night rooms link together, the largest group
+    groups, left = [], set(bedrooms)
+    while left:
+        group, border = set(), [left.pop()]
+        while border:
+            i = border.pop()
+            group.add(i)
+            border.extend(
+                j
+                for j, name in enumerate(names)
+                if name in NIGHT_ROOMS and j not in group and j not in border and _shared_side(boxes[i], boxes[j], 0.1)
+            )
+        left -= group
+        groups.append(group)
+    night = max(groups, key=lambda group: sum(1 for i in group if i in bedrooms))
+
+    lost, exposed = 0.0, 0
+    for i in bedrooms:
+        own = next(segment for segment in interior.doors[1:] if on_side(segment, boxes[i]))
+        host = next(
+            names[j] for j in range(len(names)) if j != i and on_side(own, boxes[j]) and names[j] in CIRCULATIONS
+        )
+        (xa, ya), (xb, yb) = own
+        seen = 0.0
+        for ratio in (0.1, 0.5, 0.9):
+            target = (xa + ratio * (xb - xa), ya + ratio * (yb - ya))
+            if _clear(eye, target, walls, interior.doors):
+                across = abs(target[0] - eye[0]) if xa == xb else abs(target[1] - eye[1])
+                seen += across / max(math.dist(eye, target), EPSILON) / 3.0
+        exposed += int(seen > 0.1)
+        near = 0.5 * max(1.0 - math.dist(door, _middle(own)) / PRIVATE_DISTANCE, 0.0) + 0.5 * (host == "hall")
+        noise = sum(
+            side[3] - side[2]
+            for j, name in enumerate(names)
+            if name in ("living room", "kitchen") and (side := _shared_side(boxes[i], boxes[j], 0.1))
+        )
+        stands = _side_of(boxes[i], entrance[0], width, depth)
+        if stands is not None:
+            noise += max(min(stands[1], entrance[2]) - max(stands[0], entrance[1]), 0.0)
+        half = boxes[i][2] - boxes[i][0] + boxes[i][3] - boxes[i][1]
+        defects = {
+            "seen": seen,
+            "near": near,
+            "mixed": float(host == "living room" or i not in night),
+            "noise": min(noise / half, 1.0),
+        }
+        lost += sum(PRIVACY_DEFECTS[name] * defect for name, defect in defects.items())
+    return float(1.0 - lost / len(bedrooms)), exposed
 
 
 def kitchen_corner(interior: Interior, box: tuple, target: float, grown) -> tuple | None:
@@ -609,7 +780,7 @@ def _plan(kind: str, width: float, depth: float, windows: tuple, entrance: tuple
     candidates = []
     for side in allowed:
         length, deep = (width, depth) if side in "SN" else (depth, width)
-        for template in (_studio, _shallow_studio, _behind, _beside, _gallery, _through):
+        for template in (_studio, _shallow_studio, _behind, _night_lobby, _beside, _gallery, _through):
             for name, tiling in template(kind, length, deep):
                 useful = useful_share(kind, [(room, _area(box)) for room, box in tiling])
                 for room, (a0, b0, a1, b1) in tiling:
@@ -620,7 +791,7 @@ def _plan(kind: str, width: float, depth: float, windows: tuple, entrance: tuple
     candidates.sort(key=lambda candidate: -candidate[0])
     best = None
     for useful, name, side, tiling in candidates:
-        if best is not None and useful <= best.quality:
+        if best is not None and useful <= best.quality * best.comfort:
             break
         for mirrored in (False, True):
             rooms = [(room, _to_rectangle(side, mirrored, box, width, depth)) for room, box in tiling]
@@ -645,8 +816,11 @@ def _plan(kind: str, width: float, depth: float, windows: tuple, entrance: tuple
                 position = 0.5 * (doors[0][0][along] + doors[0][1][along])
                 away = position - entrance[1] if entrance[3] < 0 else entrance[2] - position
                 interior.quality -= DOOR_AWAY * away
-            if best is None or interior.quality > best.quality:
-                best = interior
+            score = best.quality * best.comfort if best is not None else 0.0
+            if interior.quality > score:
+                interior.privacy, interior.exposed = _privacy(interior, width, depth, entrance)
+                if interior.quality * interior.comfort > score:
+                    best = interior
     return best
 
 

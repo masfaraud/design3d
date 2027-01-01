@@ -489,6 +489,11 @@ class Dwelling:
     kitchen_limits: list[tuple] = field(default_factory=list)
     interior: tuple | None = None
 
+    @property
+    def comfort(self) -> float:
+        """Factor of the quality for the privacy of the bedrooms."""
+        return self.interior[0].comfort if self.interior is not None else 1.0
+
     def furnish(self):
         """
         Sets the rooms, the partitions, the doors and the windows of the dwelling from its interior (interior,
@@ -579,6 +584,17 @@ class DwellingLayout:
         return sum(1 for dwelling in self.dwellings if dwelling.through) / max(len(self.dwellings), 1)
 
     @property
+    def privacy(self) -> float:
+        """Mean privacy of the bedrooms of the dwellings that have some, from 0 to 1."""
+        notes = [d.interior[0].privacy for d in self.dwellings if d.interior is not None and d.kind != "T1"]
+        return sum(notes) / len(notes) if notes else 1.0
+
+    @property
+    def exposed_bedrooms(self) -> int:
+        """Bedrooms whose door is seen from the entrance door of their dwelling."""
+        return sum(d.interior[0].exposed for d in self.dwellings if d.interior is not None)
+
+    @property
     def max_per_landing(self) -> int:
         """Most dwellings served by a core on a floor."""
         loads = {}
@@ -613,6 +629,7 @@ class DwellingLayout:
                 "living area": self.living_area,
                 "corridor area": self.corridor_area,
                 "through share": self.through_share,
+                "privacy": self.privacy,
                 "dwellings per landing": self.max_per_landing,
                 "door to stair distance": self.max_door_distance,
             },
@@ -626,6 +643,7 @@ class DwellingLayout:
         return (
             f"{self.name}: {len(self.dwellings)} dwellings ({mix}), {self.living_area:.0f} m2 of living area, "
             f"{self.corridor_area:.0f} m2 of corridors, {self.through_share:.0%} through, "
+            f"privacy {self.privacy:.2f} with {self.exposed_bedrooms} bedroom doors seen from the entrance, "
             f"{self.max_per_landing} per landing at most, doors at {self.max_door_distance:.1f} m of a stair at most; "
             f"{sum(d.partitions for d in self.dwellings):.0f} m of partitions, "
             f"{sum(d.glazing for d in self.dwellings):.0f} m2 of windows"
@@ -901,7 +919,7 @@ class DwellingDesigner:
         gross, interiors = found
         best = None
         for candidate, (interior, quality, box) in interiors.items():
-            value = LIVING_RATIO * gross * TYPE_PRICES[candidate] * weights[candidate] * quality
+            value = LIVING_RATIO * gross * TYPE_PRICES[candidate] * weights[candidate] * quality * interior.comfort
             if interior.through:
                 value *= 1.0 + THROUGH_PREMIUM
             if best is None or value > best[0]:
@@ -941,7 +959,8 @@ class DwellingDesigner:
                 if interior is None:
                     continue
                 quality = spread_quality(candidate, interior, box, pieces)
-                if candidate not in interiors or quality > interiors[candidate][1]:
+                known = interiors.get(candidate)
+                if known is None or quality * interior.comfort > known[1] * known[0].comfort:
                     interiors[candidate] = (interior, quality, box)
         return (gross, interiors) if interiors else None
 
@@ -1108,7 +1127,8 @@ class DwellingDesigner:
                     continue
                 larger = spread_quality(kind, interior, box, group + taken)
                 before, after = (sum(area(piece) for piece in pieces) for pieces in (group, group + taken))
-                gain = LIVING_RATIO * TYPE_PRICES[kind] * weights[kind] * (after * larger - before * quality)
+                more = (after * larger - before * quality) * interior.comfort
+                gain = LIVING_RATIO * TYPE_PRICES[kind] * weights[kind] * more
                 if taker is None or gain > taker[0]:
                     left = [piece for piece in rest if not any(piece is other for other in taken)]
                     taker = (gain, index, (kind, group + taken, distance, interior, larger, box), left)
@@ -1379,7 +1399,7 @@ class DwellingDesigner:
             error = sum(abs(counts[kind] / total - target[kind]) for kind in DWELLING_TYPES)
             # The useful area at the prices of the types, and the mix: a layout on the mix that wastes its floors
             # is not worth a fuller one a little away from it
-            value = sum(TYPE_PRICES[d.kind] * d.quality * d.living_area for d in layout.dwellings)
+            value = sum(TYPE_PRICES[d.kind] * d.quality * d.comfort * d.living_area for d in layout.dwellings)
             score = value / self.building.gross_area - MIX_VALUE * error
             if best is None or score > best[0]:
                 best = (score, error, layout)
