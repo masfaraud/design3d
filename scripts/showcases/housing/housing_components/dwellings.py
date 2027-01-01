@@ -24,13 +24,17 @@ Little area is lost: the rooms of a dwelling are laid out in the largest rectang
 outline (the notch of a core, a slanting façade), and the bays left over go to the dwellings beside them. A dwelling
 is worth its useful area, the share of its area that its rooms need (see housing_components/interiors.py).
 
+The wet rooms stand over each other: the interiors with their wet rooms side by side are preferred, then the ground
+floor and the top floors are laid out again around the waste water stacks of the usual floor (see
+housing_components/drainage.py), if they save more than they lose.
+
 The ground floor keeps the hall of each core, the bike room and the room of the bins, and loses the place of the
 access to the car park.
 """
 
 import itertools
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -51,6 +55,7 @@ from housing_components.cores import (
     inside_polygon,
     longest_door_distance,
 )
+from housing_components.drainage import STACK_COLOR, Drainage, DrainageDesigner
 from housing_components.economics import THROUGH_PREMIUM, TYPE_PRICES
 from housing_components.facades import FacadeEdge, FacadeRules, ray_hit, windowed_interval
 from housing_components.interiors import (
@@ -58,6 +63,7 @@ from housing_components.interiors import (
     KITCHEN_AREA,
     LARGE_KITCHEN,
     MIN_LIVING_ROOM_AREA,
+    WET_REACH,
     Interior,
     kitchen_corner,
     plan,
@@ -102,12 +108,18 @@ SCRAP_WIDTH = 1.25
 SCRAP_RATIO = 0.15
 # Value lost by a layout whose mix is away from the program, per unit of the sum of the differences of the shares
 MIX_VALUE = 0.25
+# Value of the useful area, in euros per m2, to compare the floors laid out on the stacks with the cost of these
+AREA_VALUE = 5_000.0
 # Floors less long than this ratio of their width are tried with corridors in both directions
 SQUARE_RATIO = 1.8
 # Rounds of the weights of the dwelling types towards the mix of the program
 MIX_ROUNDS = 6
 # Bays of the ground floor blocked by the access of the car park beyond this share of their area
 BLOCKED_SHARE = 0.25
+# Distance from a waste water stack to the wet rooms that it serves, at most
+MAX_REACH = max(WET_REACH.values())
+# What the interior of a dwelling sets in it
+FURNITURE = ("rooms", "windows", "doors", "kitchen_limits", "partition_walls", "partitions", "glazing")
 PLAN_OPACITY = 0.5
 WINDOW_COLOR = (0.25, 0.55, 0.85)
 PARTITION_COLOR = (0.95, 0.95, 0.92)
@@ -141,21 +153,23 @@ def dwelling_type(living_area: float) -> str | None:
 
 def clip_half(polygon: np.ndarray, coordinate: int, value: float, above: bool) -> np.ndarray:
     """Part of a polygon on one side of an axis-parallel line (Sutherland-Hodgman, the polygon may be concave)."""
-    if len(polygon) == 0:
+    if len(polygon) == 0 or math.isinf(value) and (value < 0.0) == above:
         return polygon
-    side = polygon[:, coordinate] - value if above else value - polygon[:, coordinate]
-    if side.min() >= 0.0:
+    # Plain floats: faster than arrays for the few points of a room
+    side = [x - value if above else value - x for x in polygon[:, coordinate].tolist()]
+    if min(side) >= 0.0:
         return polygon
-    if side.max() < 0.0:
+    if max(side) < 0.0:
         return np.zeros((0, 2))
     points = []
-    for index, point in enumerate(polygon):
-        following = (index + 1) % len(polygon)
+    vertices = polygon.tolist()
+    for index, (x, y) in enumerate(vertices):
+        following = (index + 1) % len(vertices)
         if side[index] >= 0.0:
-            points.append(point)
+            points.append((x, y))
         if (side[index] >= 0.0) != (side[following] >= 0.0):
             ratio = side[index] / (side[index] - side[following])
-            points.append(point + ratio * (polygon[following] - point))
+            points.append((x + ratio * (vertices[following][0] - x), y + ratio * (vertices[following][1] - y)))
     return np.array(points) if len(points) >= 3 else np.zeros((0, 2))
 
 
@@ -193,11 +207,29 @@ def largest_rectangles(pieces: list[np.ndarray], door: tuple) -> list[tuple[floa
         for yb in ys[j + 1 :]
         if (xb - xa) * (yb - ya) > MIN_RECTANGLE_SHARE * gross and door_side((xa, ya, xb, yb), door) is not None
     ]
+    # Most pieces are rectangles, whose part in a box needs no clipping
+    boxes, others = [], []
+    for piece in pieces:
+        (u_min, v_min), (u_max, v_max) = piece.min(axis=0).tolist(), piece.max(axis=0).tolist()
+        if abs((u_max - u_min) * (v_max - v_min) - area(piece)) < 1e-6:
+            boxes.append((u_min, v_min, u_max, v_max))
+        else:
+            others.append((piece, (u_min, v_min, u_max, v_max)))
+
+    def overlap(box: tuple, other: tuple) -> float:
+        """Area common to two boxes."""
+        return max(min(box[2], other[2]) - max(box[0], other[0]), 0.0) * max(
+            min(box[3], other[3]) - max(box[1], other[1]), 0.0
+        )
+
     found = []
     for box_area, xa, ya, xb, yb in sorted(candidates, reverse=True):
         if any(xa >= box[0] and ya >= box[1] and xb <= box[2] and yb <= box[3] for box in found):
             continue
-        covered = sum(area(clip_box(piece, xa, xb, ya, yb)) for piece in pieces)
+        covered = sum(overlap((xa, ya, xb, yb), other) for other in boxes)
+        if covered + sum(overlap((xa, ya, xb, yb), around) for _, around in others) < box_area - 0.05:
+            continue
+        covered += sum(area(clip_box(piece, xa, xb, ya, yb)) for piece, _ in others)
         if covered >= box_area - 0.05:
             found.append((xa, ya, xb, yb))
             if len(found) == MAX_RECTANGLES:
@@ -491,7 +523,7 @@ class Dwelling:
 
     @property
     def comfort(self) -> float:
-        """Factor of the quality for the privacy of the bedrooms."""
+        """Factor of the quality for the privacy of the bedrooms and the ducts of the waste water."""
         return self.interior[0].comfort if self.interior is not None else 1.0
 
     def furnish(self):
@@ -547,6 +579,7 @@ class DwellingLayout:
     family: str | None
     floor_height: float
     issues: list[DesignIssue] = field(default_factory=list)
+    drainage: Drainage | None = None
 
     @property
     def feasible(self) -> bool:
@@ -619,10 +652,11 @@ class DwellingLayout:
         """Option of the dwellings and their cores proposed to the global optimizer."""
         cores_construction, cores_yearly = self.cores.costs()
         smoke_construction, smoke_yearly = self.smoke_control()
+        drainage = self.drainage.cost() if self.drainage is not None else 0.0
         return DesignOption(
             "dwellings",
             self.name,
-            cores_construction + smoke_construction,
+            cores_construction + smoke_construction + drainage,
             cores_yearly + smoke_yearly,
             {
                 "dwellings": len(self.dwellings),
@@ -630,6 +664,8 @@ class DwellingLayout:
                 "corridor area": self.corridor_area,
                 "through share": self.through_share,
                 "privacy": self.privacy,
+                "waste water stacks": len(self.drainage.stacks) if self.drainage is not None else 0,
+                "offsets of the stacks": self.drainage.offsets if self.drainage is not None else 0,
                 "dwellings per landing": self.max_per_landing,
                 "door to stair distance": self.max_door_distance,
             },
@@ -647,6 +683,7 @@ class DwellingLayout:
             f"{self.max_per_landing} per landing at most, doors at {self.max_door_distance:.1f} m of a stair at most; "
             f"{sum(d.partitions for d in self.dwellings):.0f} m of partitions, "
             f"{sum(d.glazing for d in self.dwellings):.0f} m2 of windows"
+            + (f"; {self.drainage.report()}" if self.drainage is not None else "")
         )
 
     def volumes(self, frame: StreetFrame, altitude) -> list:
@@ -756,7 +793,16 @@ class DwellingLayout:
                 )
             if components:
                 assemblies.append(assembly(components, f"Level +{level}"))
+        if self.drainage is not None and self.drainage.stacks:
+            ducts = self.drainage.volumes(frame, altitude, self.floor_height)
+            assemblies.append(assembly(ducts, "Waste water stacks"))
         return assemblies
+
+    def _inside(self, level: int, point: tuple) -> bool:
+        """Whether a point is on the floor of a level."""
+        pieces = [piece for dwelling in self.dwellings if dwelling.level == level for piece in dwelling.pieces]
+        pieces += [*self.corridors.get(level, []), *self.commons.get(level, [])]
+        return any(inside_polygon(np.array([point]), np.asarray(piece))[0] for piece in pieces)
 
     def plot(self, ax, frame: StreetFrame, level: int, title: str = "", rooms: bool = False):
         """
@@ -823,6 +869,18 @@ class DwellingLayout:
             fill(piece, facecolor=CORRIDOR_COLOR, edgecolor="none", zorder=5)
         for piece in self.commons.get(level, []):
             fill(piece, facecolor=COMMON_COLOR, edgecolor="none", zorder=5)
+        # Ducts of the waste water, with the branches to the wet rooms they serve beyond them, and their offsets in the
+        # false ceiling of the level dashed
+        for stack in self.drainage.stacks if self.drainage is not None else []:
+            if level not in stack.positions or not self._inside(level, stack.positions[level]):
+                continue
+            fill(stack.outline(level), facecolor=STACK_COLOR, edgecolor="white", lw=0.4, zorder=6.8)
+            for _, _, (start, end) in stack.served.get(level, []):
+                if math.dist(start, end) > 0.05:
+                    line(start, end, color=STACK_COLOR, lw=1.0, zorder=6.7)
+            for below, upper, lower in stack.offsets:
+                if below == level:
+                    line(upper, lower, color=STACK_COLOR, lw=1.2, ls=(0, (2, 1)), dash_capstyle="butt", zorder=6.7)
         for core in self.cores.cores:
             if core.bottom_level <= level <= core.top_level:
                 fill(np.array([(p.x, p.y) for p in core.rectangle.outline()]), facecolor="tab:red", zorder=6)
@@ -895,8 +953,15 @@ class DwellingDesigner:
         self.facades = FacadeRules(building, frame)
         self._edges = []
         self._edges_key = ()
+        # Waste water stacks of the floors above and below, in the frame of the part laid out
+        self._stacks = ()
         # Interiors of the groups of pieces already laid out, by the façades of their part, their pieces and door
+        self._shells = {}
         self._interiors = {}
+        # Dwellings already furnished: most of them stand on several floors
+        self._furnished = {}
+        # Parts of the floors already laid out: most floors have the same shape
+        self._floors = {}
 
     # Layout of a run of bays
 
@@ -906,13 +971,22 @@ class DwellingDesigner:
         or the type under it, laid out with the windows that the PLU allows, as (value, type, interior, quality,
         box); None if no type has a viable interior.
         """
-        key = (
+        shape = (
             self._edges_key,
             tuple(piece.tobytes() for piece in pieces),
             (door[0], *(round(float(value), 2) for value in door[1:])),
         )
+        stacks = ()
+        if self._stacks:
+            # Those that its wet rooms can reach
+            points = np.concatenate(pieces)
+            (x_min, y_min), (x_max, y_max) = points.min(axis=0) - MAX_REACH, points.max(axis=0) + MAX_REACH
+            stacks = tuple((x, y) for x, y in self._stacks if x_min < x < x_max and y_min < y < y_max)
+        key = (*shape, stacks)
         if key not in self._interiors:
-            self._interiors[key] = self._interiors_of(pieces, door)
+            if shape not in self._shells:
+                self._shells[shape] = self._shells_of(pieces, door)
+            self._interiors[key] = self._interiors_of(pieces, self._shells[shape], stacks)
         found = self._interiors[key]
         if found is None:
             return None
@@ -926,19 +1000,17 @@ class DwellingDesigner:
                 best = (value, candidate, interior, quality, box)
         return best
 
-    def _interiors_of(self, pieces: list[np.ndarray], door: tuple) -> tuple | None:
+    def _shells_of(self, pieces: list[np.ndarray], door: tuple) -> tuple:
         """
-        Viable interiors of a dwelling in pieces of bays, of the type of its area and of the type under it: (gross
-        area, type -> (interior, quality, rectangle)), None if none. The rooms are laid out in the largest rectangles
-        of the pieces, then spread to the rest of the area: the best of them once spread is kept.
+        Where the rooms of a dwelling in pieces of bays may be laid out: (gross area, type of its area, rectangles),
+        each rectangle with its intervals of windows and of the entrance door.
         """
         gross = sum(area(piece) for piece in pieces)
         kind = dwelling_type(LIVING_RATIO * gross)
         if kind is None:
-            return None
-        index = DWELLING_TYPES.index(kind)
+            return gross, None, []
         edges = self._own_edges(pieces)
-        interiors = {}
+        shells = []
         for box in largest_rectangles(pieces, door):
             x0, y0, x1, y1 = box
             windows = {}
@@ -953,9 +1025,26 @@ class DwellingDesigner:
                     windows[side] = (interval[0] - low, interval[1] - low)
             origin = x0 if door[0] in "SN" else y0
             low, high = door_side(box, door)
-            entrance = (door[0], low - origin, high - origin, door[4])
+            shells.append((box, windows, (door[0], low - origin, high - origin, door[4])))
+        return gross, kind, shells
+
+    def _interiors_of(self, pieces: list[np.ndarray], shells: tuple, stacks: tuple) -> tuple | None:
+        """
+        Viable interiors of a dwelling in pieces of bays, of the type of its area and of the type under it: (gross
+        area, type -> (interior, quality, rectangle)), None if none. The rooms are laid out in the largest rectangles
+        of the pieces (see _shells_of), around the waste water stacks of the other floors, then spread to the rest of
+        the area: the best of them once spread is kept.
+        """
+        gross, kind, rectangles = shells
+        if kind is None:
+            return None
+        index = DWELLING_TYPES.index(kind)
+        interiors = {}
+        for box, windows, entrance in rectangles:
+            x0, y0, x1, y1 = box
+            around = [(x - x0, y - y0) for x, y in stacks]
             for candidate in DWELLING_TYPES[max(index - 1, 0) : index + 1]:
-                interior = plan(candidate, x1 - x0, y1 - y0, windows, entrance)
+                interior = plan(candidate, x1 - x0, y1 - y0, windows, entrance, around)
                 if interior is None:
                     continue
                 quality = spread_quality(candidate, interior, box, pieces)
@@ -1220,18 +1309,40 @@ class DwellingDesigner:
             core_bays[i] = (direction, sorted(mine, key=lambda j: direction * bays[j].middle))
         return runs, core_bays
 
-    def _part(self, level: int, polygon: np.ndarray, serving: list, allowed: float, weights: dict, top: bool):
+    def _part(
+        self, level: int, polygon: np.ndarray, serving: list, allowed: float, weights: dict, top: bool, stacks: list
+    ):
         """
         Dwellings, corridors, common pieces, walls and area given up of a part of a floor, its cores (index, core)
         serving it: with its corridors along its longest direction, or the best of both if it is nearly square.
         """
+        key = (
+            level == 0,
+            polygon.tobytes(),
+            tuple(index for index, _ in serving),
+            tuple(core.rectangle.key() for _, core in serving),
+            allowed,
+            tuple(weights.items()),
+            tuple(stacks),
+        )
+        if key not in self._floors:
+            self._floors[key] = self._best_part(level, polygon, serving, allowed, weights, top, stacks)
+        dwellings, *others = self._floors[key]
+        return [replace(dwelling, level=level, top=top) for dwelling in dwellings], *others
+
+    def _best_part(
+        self, level: int, polygon: np.ndarray, serving: list, allowed: float, weights: dict, top: bool, stacks: list
+    ):
+        """Layout of a part of a floor (see _part), along the best of its directions."""
         extent = polygon.max(axis=0) - polygon.min(axis=0)
         axis = 0 if extent[0] >= extent[1] else 1
         axes = (axis, 1 - axis) if serving and max(extent) < SQUARE_RATIO * min(extent) else (axis,)
-        parts = [self._part_along(axis, level, polygon, serving, allowed, weights, top) for axis in axes]
+        parts = [self._part_along(axis, level, polygon, serving, allowed, weights, top, stacks) for axis in axes]
         return max(parts, key=lambda part: part[0])[1:]
 
-    def _part_along(self, axis: int, level: int, polygon, serving: list, allowed: float, weights: dict, top: bool):
+    def _part_along(
+        self, axis: int, level: int, polygon, serving: list, allowed: float, weights: dict, top: bool, stacks: list
+    ):
         """Value and layout of a part of a floor (see _part) with its corridors along an axis."""
         xy = polygon if axis == 0 else polygon[:, ::-1]
 
@@ -1254,6 +1365,7 @@ class DwellingDesigner:
                 FacadeEdge(edge.end[::-1], edge.start[::-1], edge.kind, edge.distance, edge.windows) for edge in edges
             ]
         self._edges = edges
+        self._stacks = tuple((u, v) if axis == 0 else (v, u) for u, v in stacks)
         self._edges_key = tuple(
             (
                 round(edge.start[0], 2),
@@ -1331,8 +1443,13 @@ class DwellingDesigner:
         value += LOST_VALUE * lost - (0.0 if reachable else area(xy))
         return value, dwellings, corridors, commons, walls, lost
 
-    def _layout(self, cores: CoreLayout, weights: dict, allowed: float) -> DwellingLayout:
-        """Dwellings of the building on cores, their doors within a distance from a stair."""
+    def _layout(
+        self, cores: CoreLayout, weights: dict, allowed: float, stacks: dict[int, list] | None = None
+    ) -> DwellingLayout:
+        """
+        Dwellings of the building on cores, their doors within a distance from a stair, and on the waste water stacks
+        (u, v) of the other floors on some levels.
+        """
         dwellings, corridors, commons, walls = [], {}, {}, {}
         lost = 0.0
         for floor, parts in zip(self.building.floors, self.parts):
@@ -1342,7 +1459,9 @@ class DwellingDesigner:
                     for index, core in enumerate(cores.cores)
                     if core.bottom_level <= floor.level <= max(core.top_level, 0) and core_inside(core, polygon)
                 ]
-                part = self._part(floor.level, polygon, serving, allowed, weights, floor.top)
+                part = self._part(
+                    floor.level, polygon, serving, allowed, weights, floor.top, (stacks or {}).get(floor.level, [])
+                )
                 dwellings.extend(part[0])
                 corridors.setdefault(floor.level, []).extend(part[1])
                 commons.setdefault(floor.level, []).extend(part[2])
@@ -1383,6 +1502,73 @@ class DwellingDesigner:
                     layouts.append(layout)
         return layouts
 
+    def _furnish(self, dwelling: Dwelling):
+        """Rooms, partitions, doors and windows of a dwelling, those of a same dwelling on another floor if any."""
+        interior, box, axis = dwelling.interior
+        key = (id(interior), tuple(box), axis, tuple(piece.tobytes() for piece in dwelling.pieces))
+        if key not in self._furnished:
+            dwelling.furnish()
+            self._furnished[key] = dwelling
+        known = self._furnished[key]
+        for name in FURNITURE:
+            setattr(dwelling, name, getattr(known, name))
+
+    def _on_stacks(self, layout: DwellingLayout, weights: dict, allowed: float, target: dict) -> tuple:
+        """
+        Layout with its waste water stacks, and its difference with the mix: the ground floor and the top floors are
+        laid out again on the stacks of the floors between them, and kept if they save more than they lose.
+        """
+
+        def drained(candidate: DwellingLayout) -> tuple:
+            """Value of a layout in euros, its area for its stacks, the layout and its difference with the mix."""
+            for dwelling in candidate.dwellings:
+                self._furnish(dwelling)
+            candidate.drainage = DrainageDesigner(candidate, self.ground_obstacles).design()
+            counts = candidate.counts
+            total = max(sum(counts.values()), 1)
+            error = sum(abs(counts[kind] / total - target[kind]) for kind in DWELLING_TYPES)
+            useful = sum(
+                TYPE_PRICES[d.kind] * d.quality * d.interior[0].privacy_factor * d.living_area
+                for d in candidate.dwellings
+            )
+            value = AREA_VALUE * (useful - MIX_VALUE * error * self.building.gross_area) - candidate.drainage.value
+            return value, candidate, error
+
+        best = drained(layout)
+        if not layout.dwellings:
+            return best[1:]
+        shapes = {
+            floor.level: tuple(tuple(np.round(polygon, 2).ravel()) for polygon in parts)
+            for floor, parts in zip(self.building.floors, self.parts)
+        }
+        upper = [shape for level, shape in shapes.items() if level > 0] or list(shapes.values())
+        usual = max(upper, key=upper.count)
+        reference = min(level for level, shape in shapes.items() if shape == usual and (level > 0 or len(shapes) == 1))
+        # From the usual floor up and down, each floor of another shape on the stacks of the floor next to it
+        stacks = {}
+        levels = [(level, level - 1) for level in range(reference + 1, max(shapes) + 1)]
+        levels += [(level, level + 1) for level in range(reference - 1, -1, -1)]
+        for level, beside in levels:
+            if level > 0 and shapes[level] == shapes[beside]:
+                # Laid out as the floor next to it
+                if beside in stacks:
+                    stacks[level] = stacks[beside]
+                continue
+            side = -1 if beside < level else 1
+            around = [
+                stack.positions[beside]
+                for stack in best[1].drainage.stacks
+                if any(side * (served - beside) >= 0 for served in stack.served)
+            ]
+            same = [level]
+            while side < 0 and shapes.get(same[-1] + 1) == shapes[level]:
+                same.append(same[-1] + 1)
+            tried = {**stacks, **{other: around for other in same}}
+            candidate = drained(self._layout(layout.cores, weights, allowed, tried))
+            if candidate[0] > best[0] and candidate[1].feasible >= best[1].feasible:
+                best, stacks = candidate, tried
+        return best[1:]
+
     def design(self, cores: CoreLayout, family: str) -> DwellingLayout:
         """
         Dwellings on cores, their doors within the distance from a stair of a fire safety family, the weights of
@@ -1393,6 +1579,7 @@ class DwellingDesigner:
         weights = {kind: 1.0 if target[kind] > 0.0 else 0.6 for kind in DWELLING_TYPES}
         best = None
         for _ in range(MIX_ROUNDS):
+            used = dict(weights)
             layout = self._layout(cores, weights, allowed)
             counts = layout.counts
             total = max(sum(counts.values()), 1)
@@ -1402,14 +1589,13 @@ class DwellingDesigner:
             value = sum(TYPE_PRICES[d.kind] * d.quality * d.comfort * d.living_area for d in layout.dwellings)
             score = value / self.building.gross_area - MIX_VALUE * error
             if best is None or score > best[0]:
-                best = (score, error, layout)
+                best = (score, error, layout, used)
             for kind in DWELLING_TYPES:
                 share = counts[kind] / total
                 if target[kind] > 0.0:
                     weights[kind] *= (target[kind] / max(share, 0.02)) ** 0.5
-        _, error, layout = best
-        for dwelling in layout.dwellings:
-            dwelling.furnish()
+        layout, error = self._on_stacks(*best[2:], allowed, target)
+        layout.issues.extend(layout.drainage.issues)
         if error > 0.5:
             layout.issues.append(
                 DesignIssue("dwellings", f"mix of the dwellings away from the program ({error:.0%})", blocking=False)

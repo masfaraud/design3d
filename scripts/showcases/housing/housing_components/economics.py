@@ -202,6 +202,7 @@ def balance(name: str, market: Market, layout, car_park, structure, floor_area: 
             (len(dwelling.doors) - 1) * costs.INTERIOR_DOOR_COST + costs.ENTRANCE_DOOR_COST
             for dwelling in layout.dwellings
         ),
+        "drainage": layout.drainage.cost() if layout.drainage is not None else 0.0,
         "windows": sum(dwelling.glazing for dwelling in layout.dwellings) * costs.WINDOW_COST,
         "rest of the works": floor_area * costs.OTHER_WORKS_COST,
     }

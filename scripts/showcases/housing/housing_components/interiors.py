@@ -32,7 +32,7 @@ layout of the dwellings tries the type under it, or gives up its bays.
 
 import itertools
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cache
 
 BEDROOMS = {"T1": 0, "T2": 1, "T3": 2, "T4": 3, "T5": 4}
@@ -66,6 +66,8 @@ KITCHEN_AREA = {"T1": 4.5, "T2": 6.0, "T3": 7.0, "T4": 8.0, "T5": 9.0}
 KITCHEN_SIDES = (1.8, 3.6)
 KITCHEN_DOOR_DISTANCE = 0.6
 KITCHEN_PASSAGE = 1.5
+# What a kitchen apart from the ducts costs in the choice of its corner, in m2 of error on its area
+AWAY_KITCHEN = 1.5
 # Areas of the rooms beyond which the area is worth a part of it, and this part
 USEFUL_AREA = {"bedroom": 14.0, "hall": 5.0, "bathroom": 6.0, "WC": 2.4, "passage": 4.0, "storage": 4.0}
 EXCESS_VALUE = {"living": 0.4, "bedroom": 0.4, "hall": 0.1, "bathroom": 0.2, "WC": 0.1, "passage": 0.0, "storage": 0.1}
@@ -88,6 +90,18 @@ PRIVACY_DEFECTS = {"seen": 0.4, "near": 0.25, "mixed": 0.2, "noise": 0.15}
 PRIVATE_DISTANCE = 3.0
 # Point of view of a visitor, from the entrance door
 VISITOR_STEP = 0.4
+# Ducts of the waste water: distance from a duct to a wet room it serves, at most (the WC needs a pipe of 100 mm on a
+# slope), and side of a duct
+WET_REACH = {"WC": 1.0, "bathroom": 1.5, "kitchen": 3.0}
+DUCT_SIZE = 0.5
+# Share of the value of a dwelling lost for each duct after the first one; for each group of wet rooms away from the
+# stacks of the floors above and below; for each of these stacks that falls where it cannot stand (it is offset in a
+# false ceiling), in a main room, in the hall
+EXTRA_DUCT = 0.01
+AWAY_FROM_STACKS = 0.03
+STACK_IN_ROOM = {"blocked": 0.03, "living room": 0.015, "bedroom": 0.015, "hall": 0.004}
+# Interiors kept for the stacks to choose between them: their score, as a share of the best one
+SCORE_MARGIN = 0.86
 NIGHT_ROOMS = ("bedroom", "bathroom", "WC", "passage", "storage")
 # Rooms the other rooms open on, by preference
 CIRCULATIONS = ("passage", "hall", "living room")
@@ -110,6 +124,8 @@ class Interior:
     :param issues: what the dwelling lacks without being unviable.
     :param privacy: privacy of the bedrooms, from 0 to 1 (see _privacy).
     :param exposed: bedrooms whose door is seen from the entrance door.
+    :param drainage: share of the value that the ducts of the waste water leave (see _drainage).
+    :param stacks: waste water stacks of the other floors around it, (x, y) in its rectangle.
     """
 
     kind: str
@@ -122,11 +138,18 @@ class Interior:
     issues: list[str] = field(default_factory=list)
     privacy: float = 1.0
     exposed: int = 0
+    drainage: float = 1.0
+    stacks: tuple = ()
+
+    @property
+    def privacy_factor(self) -> float:
+        """Factor of the quality for the privacy of the bedrooms."""
+        return 1.0 - PRIVACY_WEIGHT * (1.0 - self.privacy)
 
     @property
     def comfort(self) -> float:
-        """Factor of the quality for the privacy of the bedrooms, to choose between interiors."""
-        return 1.0 - PRIVACY_WEIGHT * (1.0 - self.privacy)
+        """Factor of the quality for the privacy of the bedrooms and the ducts, to choose between interiors."""
+        return self.privacy_factor * self.drainage
 
     @property
     def glazing(self) -> float:
@@ -719,6 +742,62 @@ def _privacy(interior: Interior, width: float, depth: float, entrance: tuple) ->
     return float(1.0 - lost / len(bedrooms)), exposed
 
 
+def _gap(box: tuple, other: tuple) -> float:
+    """Distance between two boxes."""
+    return math.hypot(max(box[0] - other[2], other[0] - box[2], 0.0), max(box[1] - other[3], other[1] - box[3], 0.0))
+
+
+def _box_of(start: tuple, end: tuple) -> tuple:
+    """Box of a segment."""
+    return min(start[0], end[0]), min(start[1], end[1]), max(start[0], end[0]), max(start[1], end[1])
+
+
+def _drainage(interior: Interior, stacks: tuple) -> float:
+    """
+    Share of the value of an interior that the ducts of its waste water leave: the wet rooms side by side share a duct,
+    the others need one each; given the stacks of the floors above and below, the wet rooms are to be near them, and
+    the stacks to fall in their corners, not in the middle of a room, in a passage or on a door.
+    """
+    wet = [(name, box) for name, box in interior.rooms if name in WET_REACH]
+    if all(name != "kitchen" for name, _ in wet):
+        # The kitchen takes a corner of the living room
+        wet.append(("kitchen", next(box for name, box in interior.rooms if name == "living room")))
+    groups = []
+    for name, box in wet:
+        beside = [group for group in groups if any(_shared_side(box, other, DUCT_SIZE) for _, other in group)]
+        groups = [group for group in groups if group not in beside]
+        groups.append([(name, box), *(room for group in beside for room in group)])
+    if not stacks:
+        return 1.0 - EXTRA_DUCT * (len(groups) - 1)
+    lost, standing = 0.0, []
+    half = 0.5 * DUCT_SIZE
+    openings = [_box_of(*door) for door in interior.doors] + [_box_of(*window[:2]) for window in interior.windows]
+    for x, y in stacks:
+        for name, (xa, ya, xb, yb) in interior.rooms:
+            if not (xa <= x < xb and ya <= y < yb):
+                continue
+            if (
+                name == "passage"
+                or min(x - xa, xb - x, y - ya, yb - y) > half + 0.05
+                or any(_gap((x, y, x, y), opening) < half + 0.03 for opening in openings)
+            ):
+                lost += STACK_IN_ROOM["blocked"]
+                continue
+            if name != "living room" or any(host == name for host, _ in standing):
+                lost += STACK_IN_ROOM.get(name, 0.0)
+            standing.append((name, (x, y, x, y)))
+    for group in groups:
+        # A branch goes through the service rooms only, and the kitchen stands around a stack of the living room
+        near = any(
+            (host == "living room" and name == "kitchen")
+            or (host in (*WET_REACH, "storage") and _gap(stack, box) <= WET_REACH[name])
+            for name, box in group
+            for host, stack in standing
+        )
+        lost += 0.0 if near else AWAY_FROM_STACKS
+    return 1.0 - lost
+
+
 def kitchen_corner(interior: Interior, box: tuple, target: float, grown) -> tuple | None:
     """
     Corner of a box of the living room for the kitchen: away from the doors, then from the windows, and near the
@@ -732,18 +811,10 @@ def kitchen_corner(interior: Interior, box: tuple, target: float, grown) -> tupl
     width, depth = x1 - x0, y1 - y0
     least, largest = KITCHEN_SIDES
 
-    def gap(corner, other) -> float:
-        """Distance between two boxes."""
-        return math.hypot(
-            max(corner[0] - other[2], other[0] - corner[2], 0.0), max(corner[1] - other[3], other[1] - corner[3], 0.0)
-        )
-
-    def of_segment(start, end) -> tuple:
-        """Box of a segment."""
-        return min(start[0], end[0]), min(start[1], end[1]), max(start[0], end[0]), max(start[1], end[1])
-
-    doors = [of_segment(*door) for door in interior.doors]
-    windows = [of_segment(*window[:2]) for window in interior.windows]
+    # The ducts: the stacks of the other floors, or the walls of the bathroom and of the WC
+    wet = [(x, y, x, y) for x, y in interior.stacks] or wet
+    doors = [_box_of(*door) for door in interior.doors]
+    windows = [_box_of(*window[:2]) for window in interior.windows]
     sides = [least + 0.2 * i for i in range(round((largest - least) / 0.2) + 1)]
     best = None
     for w, d in itertools.product([*sides, width], [*sides, depth]):
@@ -759,13 +830,13 @@ def kitchen_corner(interior: Interior, box: tuple, target: float, grown) -> tupl
                 max(min(other[2], corner[2]) - max(other[0], corner[0]), 0.0)
                 + max(min(other[3], corner[3]) - max(other[1], corner[1]), 0.0)
                 for other in windows
-                if gap(corner, other) < EPSILON
+                if _gap(corner, other) < EPSILON
             )
             key = (
-                round(max(KITCHEN_DOOR_DISTANCE - min(gap(corner, door) for door in doors), 0.0), 2),
+                round(max(KITCHEN_DOOR_DISTANCE - min(_gap(corner, door) for door in doors), 0.0), 2),
                 max(abs(grown(corner) - target) - 0.25 * target, 0.0)
                 + lit
-                + 0.5 * min(gap(corner, other) for other in wet),
+                + min(AWAY_KITCHEN * (_gap(corner, other) > DUCT_SIZE) + 0.5 * _gap(corner, other) for other in wet),
                 abs(w - d),
             )
             if best is None or key < best[0]:
@@ -774,8 +845,8 @@ def kitchen_corner(interior: Interior, box: tuple, target: float, grown) -> tupl
 
 
 @cache
-def _plan(kind: str, width: float, depth: float, windows: tuple, entrance: tuple) -> Interior | None:
-    """Best interior of a dwelling shape."""
+def _plans(kind: str, width: float, depth: float, windows: tuple, entrance: tuple, margin: float) -> list[Interior]:
+    """Best interiors of a dwelling shape, down to a share of the score of the best one."""
     allowed = {side: interval for side, interval in zip(SIDES, windows) if interval is not None}
     candidates = []
     for side in allowed:
@@ -789,9 +860,9 @@ def _plan(kind: str, width: float, depth: float, windows: tuple, entrance: tuple
                 if useful > 0.0:
                     candidates.append((useful, name, side, tiling))
     candidates.sort(key=lambda candidate: -candidate[0])
-    best = None
+    found_plans, best = [], 0.0
     for useful, name, side, tiling in candidates:
-        if best is not None and useful <= best.quality * best.comfort:
+        if useful <= margin * best:
             break
         for mirrored in (False, True):
             rooms = [(room, _to_rectangle(side, mirrored, box, width, depth)) for room, box in tiling]
@@ -816,15 +887,28 @@ def _plan(kind: str, width: float, depth: float, windows: tuple, entrance: tuple
                 position = 0.5 * (doors[0][0][along] + doors[0][1][along])
                 away = position - entrance[1] if entrance[3] < 0 else entrance[2] - position
                 interior.quality -= DOOR_AWAY * away
-            score = best.quality * best.comfort if best is not None else 0.0
-            if interior.quality > score:
+            interior.drainage = _drainage(interior, ())
+            if interior.quality * interior.drainage > margin * best:
                 interior.privacy, interior.exposed = _privacy(interior, width, depth, entrance)
-                if interior.quality * interior.comfort > score:
-                    best = interior
-    return best
+                score = interior.quality * interior.comfort
+                if score > margin * best:
+                    found_plans.append((score, interior))
+                    best = max(best, score)
+    found_plans.sort(key=lambda found: -found[0])
+    return [interior for score, interior in found_plans if score >= margin * best]
 
 
-def plan(kind: str, width: float, depth: float, windows: dict, entrance: tuple) -> Interior | None:
+@cache
+def _plan(kind: str, width: float, depth: float, windows: tuple, entrance: tuple, stacks: tuple) -> Interior | None:
+    """Best interior of a dwelling shape, over and under the stacks of the other floors if any."""
+    plans = _plans(kind, width, depth, windows, entrance, SCORE_MARGIN if stacks else 1.0)
+    if not plans or not stacks:
+        return plans[0] if plans else None
+    placed = [replace(interior, stacks=stacks, drainage=_drainage(interior, stacks)) for interior in plans]
+    return max(placed, key=lambda interior: interior.quality * interior.comfort)
+
+
+def plan(kind: str, width: float, depth: float, windows: dict, entrance: tuple, stacks: list = ()) -> Interior | None:
     """
     Interior of a dwelling of a type in a rectangle (width along x, depth along y); None if no template holds the
     rooms of its type.
@@ -833,6 +917,7 @@ def plan(kind: str, width: float, depth: float, windows: dict, entrance: tuple) 
         windows are allowed.
     :param entrance: where the entrance door may open, (side, low, high, stair), the stair towards the low end (-1),
         the high end (1) or neither (0).
+    :param stacks: waste water stacks (x, y) of the other floors, to stand the wet rooms around them.
     """
 
     def rounded(interval) -> tuple | None:
@@ -843,6 +928,15 @@ def plan(kind: str, width: float, depth: float, windows: dict, entrance: tuple) 
     side, low, high, stair = entrance
     # Rounded down: the rooms along the sides take what is left (see DwellingDesigner)
     width, depth = (math.floor(20.0 * size + 1e-3) / 20.0 for size in (width, depth))
+    reach = max(WET_REACH.values())
+    around = {
+        (round(x, 1), round(y, 1)) for x, y in stacks if -reach < x < width + reach and -reach < y < depth + reach
+    }
     return _plan(
-        kind, width, depth, tuple(rounded(windows.get(s)) for s in SIDES), (side, round(low, 1), round(high, 1), stair)
+        kind,
+        width,
+        depth,
+        tuple(rounded(windows.get(s)) for s in SIDES),
+        (side, round(low, 1), round(high, 1), stair),
+        tuple(sorted(around)),
     )

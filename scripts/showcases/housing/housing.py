@@ -449,7 +449,8 @@ plt.tight_layout()
 
 # Plans of the floors of the design shown on each site, from the ground floor to the top: the rooms of the dwellings
 # with their names and areas, the partitions in grey, the separating walls in black, the doors as gaps and the windows
-# in blue, only on the façades where the PLU allows views
+# in blue, only on the façades where the PLU allows views; the ducts of the waste water stacks as dark blue squares,
+# with their branches to the wet rooms, and their offsets in the false ceiling of the level dashed
 for site_name, frame, layout in shown_layouts:
     levels = sorted({dwelling.level for dwelling in layout.dwellings} | set(layout.commons))
     axes = []

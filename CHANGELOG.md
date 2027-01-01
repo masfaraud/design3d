@@ -128,8 +128,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it opens on it, the corridors stop at their last door, and the dwellings sell for their useful area. The bedrooms
   are rated for their privacy (seen from the entrance door, near it, mixed with the day rooms, along their noise),
   which weighs on the choice of the interiors and of the split of the floors, with templates of night passages. The
-  plans of the floors show the rooms,
-  partitions, doors and windows, and the 3D shows the partitions and separating walls through the half transparent
+  bathrooms, WCs and kitchens stand around waste water stacks that go through the floors, with the ground floor and
+  the top floors laid out on the stacks of the usual floor, their offsets and their collector priced. The plans of
+  the floors show the rooms, partitions, doors, windows and ducts, and the 3D shows the partitions and separating walls through the half transparent
   ground and neighbour buildings, grouped by level and by dwelling, each with its rooms, partitions, doors and
   windows.
 - Housing showcase, fourth step: the dwellings and the balance of the developer. Each floor is cut into dwellings of

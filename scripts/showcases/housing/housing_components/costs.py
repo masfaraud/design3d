@@ -74,5 +74,10 @@ INTERIOR_DOOR_COST = 350.0
 ENTRANCE_DOOR_COST = 1_200.0
 WINDOW_COST = 650.0
 # The rest of the works, per m2 of floor, until their own design systems price them: façades, roofing, finishes,
-# plumbing, electricity, heating and ventilation
-OTHER_WORKS_COST = 1_100.0
+# plumbing but the waste water stacks, electricity, heating and ventilation
+OTHER_WORKS_COST = 1_075.0
+# Waste water stack, per floor: cast iron or acoustic pipe of 100 mm, its branches, its fire collar and its casing;
+# offset in a false ceiling (insulated casing, access panel); pipes hung under the basement slab or in an offset, per m
+STACK_FLOOR_COST = 1_000.0
+STACK_OFFSET_COST = 1_500.0
+COLLECTOR_COST = 180.0
