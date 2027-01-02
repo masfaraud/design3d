@@ -112,9 +112,6 @@ BABYLON_UNPACKER_BODY_TEMPLATE = """
         // This creates a basic Babylon Scene object (non-mesh)
         var scene = new BABYLON.Scene(engine);
         scene.useRightHandedSystem = true;
-        if (babylon_data['dark_mode'] == 0) {
-            scene.clearColor = new BABYLON.Color4(.9, .9, .9, .9);
-        }
       	var camera = new BABYLON.ArcRotateCamera("ArcRotateCamera",
                                               0.785, 0.785, 1.5*babylon_data['max_length'],
                                               new BABYLON.Vector3(babylon_data['center'][0],

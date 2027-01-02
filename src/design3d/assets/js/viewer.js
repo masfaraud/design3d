@@ -103,7 +103,6 @@ function design3dViewer(ctx) {
       return e;
    }
 
-   if (data.dark_mode) document.body.classList.add("d3d-dark");
    var panel = el("aside", {id: "d3d-panel"});
    var header = el("header");
    header.appendChild(el("div", {id: "d3d-title", title: root.name}, root.name));
@@ -410,12 +409,10 @@ function design3dViewer(ctx) {
    var pivotMarker = BABYLON.MeshBuilder.CreateSphere("d3dPivot", {diameter: 1, segments: 12}, scene);
    var pivotMaterial = new BABYLON.StandardMaterial("d3dPivotMaterial", scene);
    pivotMaterial.disableLighting = true;
-   pivotMaterial.emissiveColor = BABYLON.Color3.FromHexString(data.dark_mode ? "#6ea0ff" : "#2f6fde");
    pivotMaterial.alpha = 0.85;
    pivotMarker.material = pivotMaterial;
    // Outlined to stand out from parts of the same color
    pivotMarker.renderOutline = true;
-   pivotMarker.outlineColor = data.dark_mode ? BABYLON.Color3.Black() : BABYLON.Color3.White();
    pivotMarker.outlineWidth = 0.12;
    pivotMarker.isPickable = false;
    // Second rendering group, drawn after clearing the depth buffer: the marker stays visible inside the model
@@ -771,13 +768,9 @@ function design3dViewer(ctx) {
       light.specular = BABYLON.Color3.Black();
       light.groundColor = new BABYLON.Color3(0.6, 0.6, 0.6);
 
-      var dark = !!data.dark_mode;
-      var faceColor = dark ? "#3a3e45" : "#eef0f3", chamferColor = dark ? "#2c2f35" : "#cfd4dc";
-      var textColor = dark ? "#e6e8eb" : "#1f2328";
-      var hoverColor = BABYLON.Color3.FromHexString(dark ? "#6ea0ff" : "#2f6fde").scale(0.6);
+      var hoverColor; // set with the other colors of the cube by setCubeDarkMode
 
-      function labelMaterial(text, name) {
-         var texture = new BABYLON.DynamicTexture(name + "Texture", 256, cubeScene, true);
+      function drawLabel(texture, text, faceColor, textColor) {
          var context = texture.getContext();
          context.fillStyle = faceColor;
          context.fillRect(0, 0, 256, 256);
@@ -787,9 +780,6 @@ function design3dViewer(ctx) {
          context.textBaseline = "middle";
          context.fillText(text, 128, 132);
          texture.update();
-         var material = new BABYLON.StandardMaterial(name + "Material", cubeScene);
-         material.diffuseTexture = texture;
-         return material;
       }
 
       var regions = [];
@@ -812,16 +802,16 @@ function design3dViewer(ctx) {
          vertexData.indices = indices;
          vertexData.uvs = uvs;
          vertexData.applyToMesh(mesh);
-         var material = label ? labelMaterial(label, "viewCube " + key)
-                              : new BABYLON.StandardMaterial("viewCube " + key, cubeScene);
-         if (!label) material.diffuseColor = BABYLON.Color3.FromHexString(chamferColor);
+         var material = new BABYLON.StandardMaterial("viewCube " + key, cubeScene);
+         if (label) {
+            material.diffuseTexture = new BABYLON.DynamicTexture("viewCube " + key + "Texture", 256, cubeScene, true);
+         }
          material.backFaceCulling = false;
          material.specularColor = BABYLON.Color3.Black();
          mesh.material = material;
          mesh.enableEdgesRendering(0.99);
          mesh.edgesWidth = 1.5;
-         mesh.edgesColor = dark ? new BABYLON.Color4(0.6, 0.63, 0.68, 1) : new BABYLON.Color4(0.45, 0.48, 0.53, 1);
-         mesh.metadata = {direction: new BABYLON.Vector3(x, y, z)};
+         mesh.metadata = {direction: new BABYLON.Vector3(x, y, z), label: label};
          regions.push(mesh);
       }); }); });
 
@@ -832,6 +822,22 @@ function design3dViewer(ctx) {
          hovered = mesh;
          if (hovered) hovered.material.emissiveColor = hoverColor;
       }
+
+      function setCubeDarkMode(dark) {
+         setHovered(null);
+         hoverColor = BABYLON.Color3.FromHexString(dark ? "#6ea0ff" : "#2f6fde").scale(0.6);
+         regions.forEach(function (mesh) {
+            if (mesh.metadata.label) {
+               drawLabel(mesh.material.diffuseTexture, mesh.metadata.label,
+                         dark ? "#3a3e45" : "#eef0f3", dark ? "#e6e8eb" : "#1f2328");
+            } else {
+               mesh.material.diffuseColor = BABYLON.Color3.FromHexString(dark ? "#2c2f35" : "#cfd4dc");
+            }
+            mesh.edgesColor = dark ? new BABYLON.Color4(0.6, 0.63, 0.68, 1)
+                                   : new BABYLON.Color4(0.45, 0.48, 0.53, 1);
+         });
+      }
+
       function pickRegion(e) {
          var pick = cubeScene.pick(e.offsetX, e.offsetY);
          return pick && pick.hit ? pick.pickedMesh : null;
@@ -879,7 +885,7 @@ function design3dViewer(ctx) {
          }
       });
       cubeEngine.runRenderLoop(function () { cubeScene.render(); });
-      return {canvas: cubeCanvas, engine: cubeEngine, scene: cubeScene, regions: regions};
+      return {canvas: cubeCanvas, engine: cubeEngine, scene: cubeScene, regions: regions, setDarkMode: setCubeDarkMode};
    }
 
    var edgesShown = true;
@@ -898,6 +904,24 @@ function design3dViewer(ctx) {
          });
       });
       return wireframe;
+   }
+
+   // Colors of the page (css variables), of the 3D view background, of the orbit pivot and of the view cube. The
+   // dark background is lighter than the panel, so that the dark parts and their black edges stand out from it.
+   var darkMode = false;
+   function setDarkMode(on) {
+      darkMode = on;
+      document.body.classList.toggle("d3d-dark", on);
+      scene.clearColor = on ? new BABYLON.Color4(0.2, 0.215, 0.24, 1) : new BABYLON.Color4(0.9, 0.9, 0.9, 0.9);
+      pivotMaterial.emissiveColor = BABYLON.Color3.FromHexString(on ? "#6ea0ff" : "#2f6fde");
+      pivotMarker.outlineColor = on ? BABYLON.Color3.Black() : BABYLON.Color3.White();
+      viewCube.setDarkMode(on);
+      darkButton.classList.toggle("d3d-active", on);
+   }
+
+   function toggleDarkMode() {
+      setDarkMode(!darkMode);
+      return darkMode;
    }
 
    function toggleAxes() {
@@ -1043,9 +1067,11 @@ function design3dViewer(ctx) {
    var edgesButton = toolButton("Edges", "Show / hide the edges (E)", toggleEdges, true);
    var wireframeButton = toolButton("Wireframe", "Wireframe display (W)", toggleWireframe, false);
    toolButton("Axes", "Show / hide the axes", toggleAxes, true);
+   var darkButton = toolButton("Dark", "Dark / light mode (N)", toggleDarkMode, false);
    var inspectorButton = toolButton("Inspector", "Babylonjs inspector, for debugging", toggleInspector, false);
    document.body.appendChild(corner);
    var viewCube = createViewCube(corner);
+   setDarkMode(!!data.dark_mode);
    var help = el("div", {id: "d3d-help"});
    document.body.appendChild(help);
    var HELP = {
@@ -1115,6 +1141,7 @@ function design3dViewer(ctx) {
       else if (key === "o") orbitButton.click();
       else if (key === "c") nextCameraMode();
       else if (key === "k") collisionsButton.click();
+      else if (key === "n") darkButton.click();
       else return;
       e.preventDefault();
    });
@@ -1130,6 +1157,7 @@ function design3dViewer(ctx) {
    return {root: root, nodes: nodes, select: select, selection: function () { return selection.slice(); },
            setVisible: setVisible, toggleVisible: toggleVisible, setAlpha: setAlpha,
            setColor: setColor, isolate: isolate, focus: focus, setView: setView,
-           setOrthographic: setOrthographic, setCameraMode: setCameraMode, toggleCollisions: toggleCollisions,
+           setOrthographic: setOrthographic, setDarkMode: setDarkMode, setCameraMode: setCameraMode,
+           toggleCollisions: toggleCollisions,
            cameraMode: function () { return cameraMode; }, viewCube: viewCube};
 }

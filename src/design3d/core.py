@@ -1539,7 +1539,7 @@ class VolumeModel(DataEqualityObject):
         :param merge_meshes: Flag to chose to merge all the faces of each shell into a single mesh. Defaults to True.
             If False, shell are decomposed according to their faces in the Babylon.js scene nodes tree.
         :type merge_meshes: bool
-        :param dark_mode: Enable dark mode for the HTML visualization. Defaults to False.
+        :param dark_mode: Open the page in dark mode, which its toolbar switches on and off. Defaults to False.
         :type dark_mode: bool
 
         :return: The file path of the generated HTML file.
