@@ -95,6 +95,7 @@ scripts = [
     "showcases/vessel.py",
     "showcases/high_speed_train/high_speed_train.py",
     "showcases/substation/substation.py",
+    "showcases/housing/housing.py",
     "showcases/gear.py",
     "showcases/random_casing.py",
     # Parts
