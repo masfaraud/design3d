@@ -18,7 +18,9 @@ rectangle with rooms, seen from each side with windows and mirrored:
 
 The passage stops at the last door it serves, the kitchen is open on the living room or takes a corner of it, and the
 widths of the rooms aim at the usual areas of their type: the area beyond them counts less in the quality of the
-interior, which the split of the floors and the prices use. The privacy of the bedrooms (seen from the entrance door,
+interior, and the area beyond their largest sizes (a WC of 3 m2, a bedroom of 16 m2, a living room of 26 to 44 m2) or
+their largest length counts against it. The split of the floors and the prices use this quality, so that an area given
+too generously turns into a bedroom more, goes to the dwelling beside or splits the floor otherwise. The privacy of the bedrooms (seen from the entrance door,
 near it, mixed with the day rooms, along their noise) weighs on the choice of the interior and on the split of the
 floors, not on the prices. An interior works with a window for each main room, the entrance door in the hall and a way
 from it to every room: the best one that works is kept.
@@ -27,7 +29,7 @@ The minimums of a dwelling: a living room with its kitchen of 18 m2 (studio) to 
 main bedroom of 10.5 m2, at least 2.60 m wide, lit within 6 m of their window; a bathroom of 2.20 m x 2.20 m and a
 hall of 1.50 m wide where a wheelchair turns (circle of 1.50 m), a separate WC from the T3, doors of 0.83 m of
 passage. The windows aim at 1/6 of the area. A dwelling that cannot hold the rooms of its type is not viable: the
-layout of the dwellings tries the type under it, or gives up its bays.
+layout of the dwellings tries the type under it, too large for it, or gives up its bays.
 """
 
 import itertools
@@ -36,7 +38,7 @@ from dataclasses import dataclass, field, replace
 from functools import cache
 
 BEDROOMS = {"T1": 0, "T2": 1, "T3": 2, "T4": 3, "T5": 4}
-# Living room and kitchen: at least, and beyond which the area is worth less
+# Living room and kitchen: at least, and at most
 LIVING_AREA = {"T1": (18.0, 26.0), "T2": (20.0, 30.0), "T3": (23.0, 34.0), "T4": (26.0, 38.0), "T5": (30.0, 44.0)}
 MIN_LIVING_ROOM_AREA = 14.0
 LIVING_ROOM_WIDTH = 3.3
@@ -70,7 +72,12 @@ KITCHEN_PASSAGE = 1.5
 AWAY_KITCHEN = 1.5
 # Areas of the rooms beyond which the area is worth a part of it, and this part
 USEFUL_AREA = {"bedroom": 14.0, "hall": 5.0, "bathroom": 6.0, "WC": 2.4, "passage": 4.0, "storage": 4.0}
-EXCESS_VALUE = {"living": 0.4, "bedroom": 0.4, "hall": 0.1, "bathroom": 0.2, "WC": 0.1, "passage": 0.0, "storage": 0.1}
+EXCESS_VALUE = {"bedroom": 0.4, "hall": 0.1, "bathroom": 0.2, "WC": 0.1, "passage": 0.0, "storage": 0.1}
+# Largest rooms, and their longest side over their width: the area beyond is not sold, it goes to another room, to
+# another bedroom or to the dwelling beside, and costs a little more than bays given up would if no layout avoids it
+MAX_AREA = {"bedroom": 16.0, "hall": 7.0, "bathroom": 7.5, "WC": 3.0, "passage": 8.0, "storage": 5.0}
+MAX_RATIO = {"bedroom": 2.0, "bathroom": 2.4, "WC": 2.5, "storage": 4.0}
+OVERSIZE_VALUE = -0.3
 # Windows (French windows): (width, height) of the window of a living room and of a bedroom, and their widest,
 # when the glazing aimed at needs them
 WINDOWS = {"living room": (2.4, 2.15), "bedroom": (1.4, 2.15)}
@@ -205,6 +212,11 @@ def _shared_side(box: tuple, other: tuple, least: float = DOOR_ROOM) -> tuple | 
                 if high - low >= least - EPSILON:
                     return axis, position, low, high
     return None
+
+
+def _length(box: tuple) -> float:
+    """Longest side of a box."""
+    return max(box[2] - box[0], box[3] - box[1])
 
 
 def _area(box: tuple) -> float:
@@ -483,24 +495,52 @@ def _through(kind: str, length: float, deep: float):
 # Checks of a tiling
 
 
-def useful_share(kind: str, areas: list[tuple[str, float]]) -> float:
-    """Share of the area of rooms (name, area) that is useful; 0 if the living room is too small."""
+def oversize(kind: str, name: str, area: float, length: float) -> float:
+    """
+    Area of a room of a dwelling beyond its largest area, or beyond the length that its width allows: what the split
+    of the floor gave too much. The kitchen counts with the living room.
+    """
+    if name == "living room":
+        return max(area - LIVING_AREA[kind][1], 0.0)
+    if name == "kitchen":
+        return 0.0
+    largest, ratio = MAX_AREA[name], MAX_RATIO.get(name)
+    if ratio is not None and length * length > ratio * area:
+        largest = min(largest, ratio * (area / length) ** 2)
+    return max(area - largest, 0.0)
+
+
+def room_oversizes(kind: str, rooms: list[tuple[str, float, float]]) -> list[tuple[str, float]]:
+    """Rooms (name, area, length) of a dwelling beyond their largest size: (name, area in excess)."""
+    living = sum(area for name, area, _ in rooms if name in ("living room", "kitchen"))
+    sizes = [(name, living if name == "living room" else area, length) for name, area, length in rooms]
+    excesses = [(name, oversize(kind, name, area, length)) for name, area, length in sizes]
+    return [(name, excess) for name, excess in excesses if excess > EPSILON]
+
+
+def useful_share(kind: str, rooms: list[tuple[str, float, float]]) -> float:
+    """
+    Share of the area of rooms (name, area, length) that is useful, what is beyond their largest size counted
+    against them; 0 if the living room is too small.
+    """
     total = useful = living = 0.0
-    for name, area in areas:
+    for name, area, length in rooms:
         total += area
         if name in ("living room", "kitchen"):
             living += area
             if name == "living room" and area < MIN_LIVING_ROOM_AREA - EPSILON:
                 return 0.0
             continue
+        beyond = oversize(kind, name, area, length)
+        area -= beyond
         useful += min(area, USEFUL_AREA[name]) + EXCESS_VALUE[name] * max(area - USEFUL_AREA[name], 0.0)
+        useful += OVERSIZE_VALUE * beyond
         if name == "passage":
             useful -= 0.5 * area
-    least, usual = LIVING_AREA[kind]
-    if living < least - EPSILON:
+    if living < LIVING_AREA[kind][0] - EPSILON:
         return 0.0
-    useful += min(living, usual) + EXCESS_VALUE["living"] * max(living - usual, 0.0)
-    return useful / total
+    beyond = oversize(kind, "living room", living, 0.0)
+    return max((useful + living - beyond + OVERSIZE_VALUE * beyond) / total, 0.05)
 
 
 def _side_of(box: tuple, side: str, width: float, depth: float) -> tuple[float, float] | None:
@@ -853,10 +893,7 @@ def _plans(kind: str, width: float, depth: float, windows: tuple, entrance: tupl
         length, deep = (width, depth) if side in "SN" else (depth, width)
         for template in (_studio, _shallow_studio, _behind, _night_lobby, _beside, _gallery, _through):
             for name, tiling in template(kind, length, deep):
-                useful = useful_share(kind, [(room, _area(box)) for room, box in tiling])
-                for room, (a0, b0, a1, b1) in tiling:
-                    if room == "bedroom" and max(a1 - a0, b1 - b0) > 2.0 * min(a1 - a0, b1 - b0):
-                        useful *= 0.97
+                useful = useful_share(kind, [(room, _area(box), _length(box)) for room, box in tiling])
                 if useful > 0.0:
                     candidates.append((useful, name, side, tiling))
     candidates.sort(key=lambda candidate: -candidate[0])

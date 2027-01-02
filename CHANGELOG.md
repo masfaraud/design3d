@@ -129,7 +129,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   are rated for their privacy (seen from the entrance door, near it, mixed with the day rooms, along their noise),
   which weighs on the choice of the interiors and of the split of the floors, with templates of night passages. The
   bathrooms, WCs and kitchens stand around waste water stacks that go through the floors, with the ground floor and
-  the top floors laid out on the stacks of the usual floor, their offsets and their collector priced. The plans of
+  the top floors laid out on the stacks of the usual floor, their offsets and their collector priced. The
+  dwellings and their rooms have largest areas: a dwelling given too much area takes a bedroom more, gives bays to
+  its neighbour or is split otherwise, and the ends of the corridors become storages. The share
+  of large dwellings and the parking spaces that the PLU requires are checked on the dwellings laid out. The plans of
   the floors show the rooms, partitions, doors, windows and ducts, and the 3D shows the partitions and separating walls through the half transparent
   ground and neighbour buildings, grouped by level and by dwelling, each with its rooms, partitions, doors and
   windows.

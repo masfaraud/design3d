@@ -108,6 +108,8 @@ NEIGHBOUR_COLOR = (0.82, 0.80, 0.76)
 CONTEXT_OPACITY = 0.8
 # Depth of a building whose dwellings are lit on both sides of a corridor
 LIT_DEPTH = 15.0
+# What a m2 of a dwelling beyond the largest one of its type costs in the choice of the design shown, in euros
+OVER_TYPE_COST = 3_000.0
 
 
 @dataclass
@@ -298,6 +300,8 @@ def design_mass(site: Site, zone, envelope: BuildableEnvelope, site_key: str) ->
             (structure_designer.grid.axis, structure_designer.grid.phase),
             obstacles,
             final_program.bike_room_area(zone, floor_area),
+            zone,
+            (car_park.capacity if car_park is not None else 0, floor_area),
         )
         for layout in dwelling_designer.options([core_option]):
             price_dwellings(market, layout.dwellings, final_program.social_ratio)
@@ -320,9 +324,14 @@ def design_mass(site: Site, zone, envelope: BuildableEnvelope, site_key: str) ->
             f"({developer.land_charge / site.area:.0f} € per m2 of plot)"
         )
     feasible = [design for design in designs if design[1].feasible] or designs
-    developer, layout, structure_designer, structure = max(feasible, key=lambda design: design[0].land_charge)
+    # The dwellings larger than their type are avoided where another option holds them, for a little land charge
+    developer, layout, structure_designer, structure = max(
+        feasible, key=lambda design: design[0].land_charge - OVER_TYPE_COST * design[1].area_over_types
+    )
     cores = layout.cores
-    print(f"  shown, the most land charge: {layout.name}, prices of the dwellings:")
+    print(
+        f"  shown, the most land charge with few dwellings larger than their type: {layout.name}, prices of the dwellings:"
+    )
     for line in price_list(layout):
         print(f"    {line}")
     for line in developer.report():
@@ -371,9 +380,9 @@ for site_file in specification.site_files:
         mass = design_mass(site, mass_zone, mass_envelope, site_key)
         mass.name = mass_name
         masses.append(mass)
-    mass = max(masses, key=lambda mass: mass.developer.land_charge)
+    mass = max(masses, key=lambda mass: (mass.layout.allowed, mass.developer.land_charge))
     if len(masses) > 1:
-        print(f"  mass shown, the most land charge: {mass.name}")
+        print(f"  mass shown, the most land charge among those the PLU allows: {mass.name}")
     envelope, car_park, building, frame = mass.envelope, mass.car_park, mass.building, mass.frame
     cores, structure, layout = mass.cores, mass.structure, mass.layout
     envelopes.append(envelope)
