@@ -299,7 +299,7 @@ class DrainageDesigner:
             blocked = segment_distances(self.points, openings) < OPENING_DISTANCE
             for core in self.layout.cores.cores:
                 if core.bottom_level <= level <= core.top_level:
-                    blocked |= distance_to_rectangle(self.points, core.rectangle) < 0.5 * DUCT_SIZE - 0.01
+                    blocked |= distance_to_rectangle(self.points, core.footprint) < 0.5 * DUCT_SIZE - 0.01
             values[blocked & ~np.isnan(values)] = math.inf
             outside = np.isnan(values)
             falling[level] = np.where(outside, math.inf, values)

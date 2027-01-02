@@ -28,8 +28,16 @@ CAR_LIFT_MAINTENANCE = 5_000.0
 GATE_MAINTENANCE = 600.0
 # Yearly operation of a basement level, per m2: lighting, ventilation, cleaning
 BASEMENT_OPERATION = 4.0
-# Core, per level it serves: stair flights and landings, doors, smoke vent, lighting (its walls are in the structure)
-CORE_LEVEL_COST = 22_000.0
+# Core (its walls are in the structure), per level: the stair, its flights, landings, steps and handrails; the lighting
+# and the signs; the front with its hatch of a duct of the landing; then a fire door, and a m2 of lobby and of landing
+# finished (floor, ceiling, paint)
+STAIR_LEVEL_COST = 9_000.0
+CORE_LIGHTING_LEVEL_COST = 1_500.0
+LANDING_DUCT_LEVEL_COST = 1_500.0
+FIRE_DOOR_COST = 1_800.0
+LOBBY_COST = 450.0
+# Smoke vent at the top of a stair, with its control at the ground floor
+STAIR_VENT_COST = 6_000.0
 # Lift with a cabin for a wheelchair, for two stops, and per extra stop
 LIFT_COST = 45_000.0
 LIFT_STOP_COST = 4_000.0

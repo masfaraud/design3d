@@ -317,6 +317,14 @@ class CarParkLayout:
             shapes.append(self.access.lift.shaft)
         return shapes
 
+    def core_surroundings(self) -> tuple[Rectangle, Rectangle, list]:
+        """Basement, aisle, and shapes that the door of the core must leave free: ramps, spaces and cellars."""
+        shapes = [space for spaces in self.level_spaces for space, _ in spaces]
+        shapes += [cellar for cellars in self.level_cellars for cellar in cellars]
+        for level in range(1, self.levels + 1):
+            shapes += self.access.blocked(level_altitude(level))
+        return self.basement, self.aisle, shapes
+
     def costs(self) -> tuple[float, float]:
         """Costs of construction and of operation per year of the car park."""
         access = self.access
@@ -418,11 +426,13 @@ class CarParkLayout:
         lines.extend(f"  {issue}" for issue in self.issues)
         return lines
 
-    def volumes(self) -> list:
+    def volumes(self, with_core: bool = True) -> list:
         """
         Model of the car park: the slabs of its access, its core, and the plans of its floors as plane faces half
         transparent, the ground floor taken by the access and, on each level, the floor around the flights, the aisle,
         the spaces and the cellars.
+
+        :param with_core: whether to show its core, as a block; the cores of the building show it with its stair.
         """
         access_solids = self.access.solids(self.frame, self.levels)
         solids = [Assembly(access_solids, [design3d.OXYZ] * len(access_solids), name=self.kind.capitalize())]
@@ -445,7 +455,7 @@ class CarParkLayout:
                 self._plan(altitude, [self.basement], PLAN_COLORS["floor"], "Floor", taken),
                 self._plan(altitude, [self.aisle], PLAN_COLORS["aisle"], "Aisle", blocked + core),
             ]
-            if core:
+            if core and with_core:
                 faces.append(
                     p3d.ExtrudedProfile(
                         self.frame.frame3d(altitude),

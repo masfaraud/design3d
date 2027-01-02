@@ -2,9 +2,11 @@
 Cores of the building: the stairs and the lifts that serve the dwellings, designed on the floors of the building and
 on the car park.
 
-A core is a stair enclosed in walls and a lift whose cabin takes a wheelchair (1.10 m x 1.40 m), with their landing,
-in 5.00 m x 5.00 m: the place of two slots of the car park. The core of the car park goes up through the building,
-down to its lowest level; the other cores stop at the ground floor, where the residents walk to the first one.
+A core is a stair enclosed in walls and a lift whose cabin takes a wheelchair (1.10 m x 1.40 m), with their lobby and
+their ducts, in 5.00 m x 5.00 m: the place of two slots of the car park. Its arrangement, through with a landing of 1.40
+m beside it or at an end without one, is chosen with the dwellings (see housing_components/core_plan.py). The core of
+the car park goes up through the building, down to its lowest level; the other cores stop at the ground floor, where the
+residents walk to the first one.
 
 A core serves the dwellings of its part of each floor, along corridors from its landing. The fire safety of the
 dwellings (arrêté du 31 janvier 1986, reading taken) bounds the corridors:
@@ -26,9 +28,11 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-import design3d.primitives3d as p3d
+import design3d
+from design3d.core import Assembly
 from housing_components import costs
 from housing_components.building import Building
+from housing_components.core_plan import CorePlan, core_plans
 from housing_components.issues import DesignIssue
 from housing_components.options import DesignOption
 from housing_components.shapes import Rectangle, StreetFrame, merged, signed_area
@@ -117,16 +121,38 @@ class Core:
     :param rectangle: footprint of the core, in the street frame.
     :param top_level: highest level it serves.
     :param bottom_level: lowest level it serves (negative in the car park).
+    :param plan: arrangement of its stair, its lift and its ducts, once the dwellings have chosen it.
     """
 
     rectangle: Rectangle
     top_level: int
     bottom_level: int = 0
+    plan: CorePlan | None = None
+
+    @property
+    def footprint(self) -> Rectangle:
+        """Floor taken by the core with its landing."""
+        return self.plan.footprint(self.rectangle) if self.plan is not None else self.rectangle
 
     @property
     def stops(self) -> int:
         """Stops of the lift."""
         return self.top_level - self.bottom_level + 1
+
+    def plot(self, ax, level: int, height: float, smoke_control: bool):
+        """Plan of the core at a level, in the street frame, with its landing on the floors."""
+
+        def draw(outline: np.ndarray, **style):
+            ax.fill(outline[:, 0], outline[:, 1], **style)
+
+        def line(start: tuple, end: tuple, **style):
+            ax.plot([start[0], end[0]], [start[1], end[1]], **style)
+
+        landing = self.plan.landing(self.rectangle)
+        if landing is not None and level >= 0:
+            draw(np.array([(p.x, p.y) for p in landing.outline()]), facecolor="0.8", edgecolor="none")
+        self.plan.plot(self.rectangle, height, smoke_control, draw, line, level < 0)
+        ax.set_aspect("equal")
 
 
 def core_inside(core: Core, polygon: np.ndarray) -> bool:
@@ -164,14 +190,28 @@ class CoreLayout:
         return not any(issue.blocking for issue in self.issues)
 
     @property
+    def arrangement(self) -> str:
+        """Arrangement of the cores, once the dwellings have chosen it."""
+        names = [("through" if core.plan.through else "at an end") for core in self.cores if core.plan is not None]
+        return " and ".join(
+            f"{names.count(name)} {name}" if len(set(names)) > 1 else name for name in sorted(set(names))
+        )
+
+    @property
     def core_area(self) -> float:
-        """Floor area taken by the cores above the ground."""
-        return sum(core.rectangle.area * (core.top_level + 1) for core in self.cores)
+        """Floor area taken by the cores above the ground, with their landings."""
+        return sum(core.footprint.area * (core.top_level + 1) for core in self.cores)
 
     def costs(self) -> tuple[float, float]:
         """Costs of construction and of maintenance per year of the cores (their walls are in the structure)."""
         construction = sum(
-            costs.CORE_LEVEL_COST * core.stops + costs.LIFT_COST + costs.LIFT_STOP_COST * max(0, core.stops - 2)
+            sum(
+                (core.plan or CorePlan(0, 1, False, True)).level_cost(core.rectangle, level < 0)
+                for level in range(core.bottom_level, core.top_level + 1)
+            )
+            + costs.STAIR_VENT_COST
+            + costs.LIFT_COST
+            + costs.LIFT_STOP_COST * max(0, core.stops - 2)
             for core in self.cores
         )
         return construction, costs.LIFT_MAINTENANCE * len(self.cores)
@@ -181,7 +221,7 @@ class CoreLayout:
         construction, yearly = self.costs()
         return DesignOption(
             "cores",
-            f"{len(self.cores)} core(s)",
+            f"{len(self.cores)} core(s) {self.arrangement}".strip(),
             construction,
             yearly,
             {
@@ -204,24 +244,35 @@ class CoreLayout:
             f"{construction / 1000:.0f} k€ and {yearly / 1000:.1f} k€ per year"
         )
 
-    def volumes(self, frame: StreetFrame, altitude) -> list:
-        """Solids of the cores, from the ground floor to their highest level (the car park shows its own core)."""
-        solids = []
+    def volumes(self, frame: StreetFrame, altitude, smoke_control: bool = False) -> list:
+        """
+        Solids of the cores: for each of them, an assembly of its levels, from the lowest of the car park to the
+        highest one, and of what is at their ends (pit, overrun and cabin of the lift, smoke vent).
+        """
+
+        def assembly(solids: list, name: str) -> Assembly:
+            return Assembly(solids, [design3d.OXYZ] * len(solids), name=name)
+
+        assemblies = []
         for index, core in enumerate(self.cores, start=1):
-            bottom = altitude(max(core.bottom_level, 0))
-            top = altitude(core.top_level) + self.floor_height
-            solids.append(
-                p3d.ExtrudedProfile(
-                    frame.frame3d(bottom),
-                    core.rectangle.polygon(),
-                    [],
-                    top - bottom,
-                    color=(0.75, 0.30, 0.25),
-                    alpha=0.6,
-                    name=f"Core {index}",
+            levels, roof = [], altitude(core.top_level) + self.floor_height
+            for level in range(core.bottom_level, core.top_level + 1):
+                top = roof if level == core.top_level else altitude(level + 1)
+                solids = core.plan.level_solids(
+                    frame,
+                    core.rectangle,
+                    altitude(level),
+                    top - altitude(level),
+                    level == core.top_level,
+                    smoke_control,
                 )
+                levels.append(assembly(solids, f"Core {index}, level {level:+d}"))
+            ends = core.plan.end_solids(
+                frame, core.rectangle, altitude(core.bottom_level), 0.0, (altitude(core.top_level), roof)
             )
-        return solids
+            levels.append(assembly(ends, f"Core {index}, ends of the lift and of the stair"))
+            assemblies.append(assembly(levels, f"Core {index}, {core.plan.name}"))
+        return assemblies
 
 
 class CoreDesigner:
@@ -234,6 +285,7 @@ class CoreDesigner:
     :param car_park_core: footprint of the core of the car park, if any.
     :param car_park_levels: levels of the car park.
     :param ground_obstacles: places where no core may stand at the ground floor (the access of the car park).
+    :param basement: rectangle of the car park, its aisle, and its shapes that the door of its core must leave free.
     """
 
     def __init__(
@@ -244,7 +296,9 @@ class CoreDesigner:
         car_park_core: Rectangle | None = None,
         car_park_levels: int = 0,
         ground_obstacles: list = (),
+        basement: tuple[Rectangle, Rectangle, list] | None = None,
     ):
+        self.basement = basement
         self.building = building
         self.frame = frame
         self.dwellings = dwellings
@@ -304,6 +358,30 @@ class CoreDesigner:
                 if top >= 1:
                     candidates.append(Core(rectangle, top))
         return candidates
+
+    def plans(self, core: Core) -> list[CorePlan]:
+        """
+        Arrangements that a core can take: its landing inside the floors that it serves and out of the access of the
+        car park, and the door of its airlock on the aisle or on a free place of the car park, if any does.
+        """
+        height = self.building.zone.storey_height
+        above, below = [], []
+        for plan in (*core_plans(0), *core_plans(1)):
+            footprint = plan.footprint(core.rectangle)
+            if plan.issues(core.rectangle, height) or self._top_level(footprint) < core.top_level:
+                continue
+            if any(obstacle.overlaps(plan.approach(core.rectangle)) for obstacle in self.ground_obstacles):
+                continue
+            above.append(plan)
+            if core.bottom_level < 0 and self.basement is not None:
+                area, aisle, obstacles = self.basement
+                approach = plan.approach(core.rectangle)
+                if not area.contains(approach) or not aisle.overlaps(approach.grown(0.05)):
+                    continue
+                if any(obstacle.overlaps(approach) for obstacle in obstacles):
+                    continue
+            below.append(plan)
+        return below or above
 
     def _service(self, cores: list[Core], reach: float) -> tuple[float, float, float]:
         """

@@ -3,8 +3,8 @@ Dwellings of the building: each floor cut into dwellings served by the cores, al
 
 Each part of a floor is cut across its length into bays of 1.25 m, half the width of a slot of the car park: on the
 lines of the grid of the structure when they cross the floor, so that the walls between the dwellings can stand on its
-bearing walls. The bays of a core go to its landing; the other bays go to the nearest core, in runs from it to the
-ends of the floor. A run is laid out:
+bearing walls. The bays of a core stand behind it and before its landing; the other bays go to the nearest core, in runs
+from it to the ends of the floor. A run is laid out:
 
 - with dwellings through the floor (traversants), from façade to façade, when the floor is not too deep: the first
   one opens on the landing, the last one at the end of a corridor;
@@ -16,9 +16,12 @@ The length of the corridor of each run is the one whose dwellings sell best, und
 stair that the fire safety allows (see housing_components/cores.py). Along the corridor, the bays of each row are
 grouped into dwellings by dynamic programming, each dwelling of a type (T1 to T5) by its living area, valued at its
 price (see housing_components/economics.py) weighted to follow the mix of the program. The corridors take floor area
-that does not sell: they start anywhere along the side of the core, and stop after their last door. They are the cost
-of serving the dwellings with fewer cores: the layouts of the dwellings on each option of
-the cores give the global optimizer the area that sells against the cost of the stairs and lifts.
+that does not sell: they start from the landing of a core through or from the lobby of a core at an end, where they may
+turn in their first bay, and stop after their last door. The dwellings open on them only, not through the stair or the
+lift, and the distance of their doors is walked to the door of the stair. For each option of the cores, the arrangement
+of the cores that leaves the most useful area is kept, and the best one of the other kind if it is nearly as good. They
+are the cost of serving the dwellings with fewer cores: the layouts of the dwellings on each option of the cores give
+the global optimizer the area that sells against the cost of the stairs and lifts.
 
 The mix also follows what the PLU requires: its share of large dwellings, and no more dwellings than the spaces of
 the car park allow.
@@ -53,6 +56,8 @@ from design3d.shells import OpenShell3D
 from design3d.surfaces import Plane3D, Surface2D
 from housing_components import costs
 from housing_components.building import Building
+from housing_components.core_plan import Access
+from housing_components.core_plan import core_plans as plans_along
 from housing_components.cores import (
     DOOR_TO_STAIR,
     CoreLayout,
@@ -94,6 +99,8 @@ MONO_MIN_DEPTH = 5.0
 THROUGH_MAX_DEPTH = 15.0
 # Widest dwelling, in bays
 MAX_BAYS = 12
+# Strip between a corridor and a façade under which the corridor takes it
+FACADE_STRIP = 1.0
 # Bays of the dwelling at the end of a corridor
 END_BAYS = (3, 4, 5, 6, 7, 8)
 # Living area of a dwelling over its gross area: its walls, its partitions and its ducts
@@ -106,8 +113,6 @@ MAX_LIVING_AREA = 125.0
 OVER_TYPE = 1.5
 # Area of the rooms of a dwelling beyond their largest sizes that is an issue, in m2
 OVERSIZE_ISSUE = 3.0
-# Distance of the door of a dwelling from the end of its side on the corridor
-DOOR_OFFSET = 1.0
 # Distance of the rectangle of a dwelling from its entrance door, at most: the hall takes the area between them
 DOOR_RECESS = 4.0
 # Rectangles of a dwelling tried for its rooms, and their share of its area, at least
@@ -131,8 +136,6 @@ ANNEX_LENGTH = 1.5
 MIX_VALUE = 0.25
 # Value of the useful area, in euros per m2, to compare the floors laid out on the stacks with the cost of these
 AREA_VALUE = 5_000.0
-# Floors less long than this ratio of their width are tried with corridors in both directions
-SQUARE_RATIO = 1.8
 # Rounds of the weights of the dwelling types towards the mix of the program
 MIX_ROUNDS = 6
 # Largest change of a weight in a round: beyond it, the mix jumps from the small dwellings to the large ones
@@ -142,6 +145,8 @@ MIX_STEP = 1.5
 PLU_ROUNDS = 6
 PLU_STEP = 1.6
 PLU_VALUE = (0.2, 1.0)
+# Useful area of an arrangement of the cores, per m2 of floor, under the best one, to lay out its dwellings too
+ARRANGEMENT_MARGIN = 0.08
 # Bays of the ground floor blocked by the access of the car park beyond this share of their area
 BLOCKED_SHARE = 0.25
 # Distance from a waste water stack to the wet rooms that it serves, at most
@@ -790,7 +795,7 @@ class DwellingLayout:
     @property
     def name(self) -> str:
         """Name of the layout."""
-        return f"{len(self.cores.cores)} core(s), {self.family or 'no fire safety family'}"
+        return f"{len(self.cores.cores)} core(s) {self.cores.arrangement}, {self.family or 'no fire safety family'}"
 
     def option(self) -> DesignOption:
         """Option of the dwellings and their cores proposed to the global optimizer."""
@@ -1038,7 +1043,7 @@ class DwellingLayout:
                     line(upper, lower, color=STACK_COLOR, lw=1.2, ls=(0, (2, 1)), dash_capstyle="butt", zorder=6.7)
         for core in self.cores.cores:
             if core.bottom_level <= level <= core.top_level:
-                fill(np.array([(p.x, p.y) for p in core.rectangle.outline()]), facecolor="tab:red", zorder=6)
+                core.plan.plot(core.rectangle, self.floor_height, self.family == "3rd family B", fill, line)
         if title:
             ax.set_title(title, fontsize=8)
         ax.set_aspect("equal")
@@ -1088,6 +1093,7 @@ class DwellingDesigner:
     :param common_area: area of the common rooms of the ground floor besides the halls (bike room and bins).
     :param zone: zone of the PLU, for its share of large dwellings and its parking spaces.
     :param parking: (spaces of the car park, floor area of the building), to check the spaces of the dwellings.
+    :param core_plans: function giving the arrangements that a core can take; all of them by default.
     """
 
     def __init__(
@@ -1100,8 +1106,10 @@ class DwellingDesigner:
         common_area: float = 0.0,
         zone: Zone | None = None,
         parking: tuple[int, float] | None = None,
+        core_plans=None,
     ):
         self.zone = zone
+        self.core_plans = core_plans or (lambda core: [*plans_along(0), *plans_along(1)])
         self.parking = parking
         self.building = building
         self.frame = frame
@@ -1267,14 +1275,14 @@ class DwellingDesigner:
             end = start
         return best[count], groups[::-1]
 
-    def _run(self, bays: list[_Bay], core_bays: int, core_y: tuple, allowed: float, weights: dict) -> dict | None:
+    def _run(self, bays: list[_Bay], core_bays: int, access: Access, allowed: float, weights: dict) -> dict | None:
         """
         Layout of a run of bays from a core, the bays of the core first, then the others outwards, with the doors
         within the allowed distance from the stair: the far bays out of reach are given up to the common parts.
         """
         fallback = None
         for kept in range(len(bays), core_bays - 1, -1):
-            layout = self._run_length(bays[:kept], core_bays, core_y, allowed, weights)
+            layout = self._run_length(bays[:kept], core_bays, access, allowed, weights)
             if layout is None:
                 continue
             layout["given up"] = [piece for bay in bays[kept:] for piece in bay.pieces()]
@@ -1283,7 +1291,7 @@ class DwellingDesigner:
             fallback = fallback or layout
         return fallback
 
-    def _run_length(self, bays: list[_Bay], core_bays: int, core_y: tuple, allowed: float, weights: dict):
+    def _run_length(self, bays: list[_Bay], core_bays: int, access: Access, allowed: float, weights: dict):
         """
         Layout of a run of bays: the corridor length whose dwellings are worth the most with their doors within the
         allowed distance (else the shortest doors).
@@ -1294,26 +1302,36 @@ class DwellingDesigner:
         low = float(np.median([bay.y_min for bay in others]))
         high = float(np.median([bay.y_max for bay in others]))
         depth = high - low
-        middle = 0.5 * (core_y[0] + core_y[1])
-        half = 0.5 * CORRIDOR_WIDTH
+        # The corridor goes on from the landing or from the lobby of the core, straight or turning in its first bay
+        # towards places that leave dwellings on both sides, or along a façade
+        middle, half = 0.5 * (access.low + access.high), 0.5 * CORRIDOR_WIDTH
+        centers = {round(middle, 2)}
         if depth >= 2 * MONO_MIN_DEPTH + CORRIDOR_WIDTH:
-            # The corridor starts anywhere along the side of the core
-            centers = {
-                round(min(max(center, low + MONO_MIN_DEPTH + half), high - MONO_MIN_DEPTH - half), 2)
-                for center in (core_y[0] + half, middle, core_y[1] - half)
-            }
-            bands = [(center - half, center + half) for center in sorted(centers)]
-        elif middle - low < high - middle:
-            bands = [(low - 1.0, low + CORRIDOR_WIDTH)]
+            lowest, highest = low + MONO_MIN_DEPTH + half, high - MONO_MIN_DEPTH - half
+            centers |= {round(min(max(center, lowest), highest), 2) for center in (middle - 1.5, middle, middle + 1.5)}
         else:
-            bands = [(high - CORRIDOR_WIDTH, high + 1.0)]
+            centers |= {round(low + half, 2), round(high - half, 2)}
+        bands = [
+            (
+                center - half if center - half > low + FACADE_STRIP else low - 1.0,
+                center + half if center + half < high - FACADE_STRIP else high + 1.0,
+            )
+            for center in sorted(centers, key=lambda center: abs(center - middle))
+        ]
         count = len(bays) - core_bays
         lengths = {count}
         if depth <= THROUGH_MAX_DEPTH:
             lengths |= {0} if count <= max(END_BAYS) else {count - end for end in END_BAYS}
+        trials = [
+            (length, bool(access.outer), band)
+            for length in sorted(lengths)
+            for band in (bands if length else bands[:1])
+        ]
+        if access.outer and 0 in lengths:
+            trials.append((0, False, bands[0]))
         best = None
-        for band, length in itertools.product(bands, sorted(lengths)):
-            layout = self._corridor(bays, core_bays, length, band, core_y, weights)
+        for length, landing, band in trials:
+            layout = self._corridor(bays, core_bays, length, landing, band, access, weights)
             if layout is None:
                 continue
             within = layout["door"] <= allowed + 1e-6
@@ -1322,26 +1340,60 @@ class DwellingDesigner:
                 best = (key, layout)
         return best[1] if best is not None else None
 
-    def _corridor(self, bays: list[_Bay], core_bays: int, length: int, band: tuple, core_y: tuple, weights: dict):
+    def _corridor(
+        self, bays: list[_Bay], core_bays: int, length: int, landing: bool, band: tuple, access: Access, weights: dict
+    ):
         """
         Layout of a run with a corridor along its first bays past the core, and a dwelling through the floor at its
         end; without corridor, the dwelling through the floor wraps the core. None if this dwelling is not viable.
+
+        :param landing: whether dwellings open on the landing in front of the core.
+        :param band: ordinates of the corridor; away from the access of the core, its first bay leads to it.
         """
         dwellings, corridors, doors, along = [], [], [], []
         value, door = 0.0, 0.0
-        served = core_bays + length if length else 0
+        landing = landing and core_bays > 0
+        served = core_bays + length if length or landing else 0
         outwards = bays[0].x_min < bays[-1].x_min or (len(bays) == 1 and bays[0].core is None)
         corridor_bays = bays[core_bays:served]
         if corridor_bays:
             low = min(bay.piece[:, 0].min() for bay in corridor_bays)
             high = max(bay.piece[:, 0].max() for bay in corridor_bays)
-            stair = low if outwards else high
-        for side, (y_min, y_max) in (("back", (-math.inf, band[0])), ("front", (band[1], math.inf))):
-            pieces = [bay.pieces(y_min, y_max) for bay in bays[:served]]
+            start_line = low if outwards else high
+        middle, half = 0.5 * (access.low + access.high), 0.5 * CORRIDOR_WIDTH
+        turn = min(band[0], middle - half), max(band[1], middle + half)
+        # Walk across the turn; the band along a façade is wider than the corridor
+        aside = min(abs(band[0] + half - middle), abs(band[1] - half - middle))
+        limits = [
+            (middle - half, middle + half) if index < core_bays else turn if index == core_bays else band
+            for index in range(served)
+        ]
+        own = [bay for bay in bays[:core_bays] if bay.core is not None]
+        behind = []
+        for side in ("back", "front"):
+            # Behind a core at an end there is no corridor: its place goes to the side at the back
+            pieces = [
+                bay.pieces(y_max=edges[1 if index < core_bays and bay.core is None else 0])
+                if side == "back"
+                else bay.pieces(y_min=edges[1])
+                for index, (bay, edges) in enumerate(zip(bays, limits))
+            ]
             if sum(area(piece) for bay in pieces for piece in bay) < 1.0:
                 continue
             y = band[0] if side == "back" else band[1]
-            opening = ("N" if side == "back" else "S", y, low, high, -1 if outwards else 1) if corridor_bays else None
+            reached = [(low, high)] if corridor_bays else []
+            if landing and own and side == ("front" if access.outer > 0 else "back"):
+                reached.append((min(bay.x_min for bay in own), max(bay.x_max for bay in own)))
+            if not reached:
+                behind.extend(piece for bay in pieces for piece in bay)
+                continue
+            opening = (
+                "N" if side == "back" else "S",
+                y,
+                min(bounds[0] for bounds in reached),
+                max(bounds[1] for bounds in reached),
+                -1 if outwards else 1,
+            )
             side_value, groups = self._side(pieces, opening, weights)
             value += side_value
             for start, end, dwelling in groups:
@@ -1351,21 +1403,26 @@ class DwellingDesigner:
                     continue
                 _, kind, interior, quality, box = dwelling
                 (xa, _), (xb, _) = interior.doors[0]
-                distance = abs(box[0] + 0.5 * (xa + xb) - stair)
+                place = box[0] + 0.5 * (xa + xb)
+                beyond = corridor_bays and (place - start_line) * (1 if outwards else -1) > 0.0
+                distance = abs(place - access.stair) + access.lateral + (aside if beyond else 0.0)
                 door = max(door, distance)
-                doors.append(distance + 0.5 * abs(xb - xa))
+                if corridor_bays:
+                    doors.append((place - start_line) * (1 if outwards else -1) + 0.5 * abs(xb - xa))
                 dwellings.append((kind, group, distance, interior, quality, box))
                 along.append((len(dwellings) - 1, BAY * max(start - core_bays, 0)))
         # Without a dwelling at its end, the corridor stops after its last door: the dwelling along the rest takes it
         reach, taker = math.inf, None
         if corridor_bays and served == len(bays) and doors:
-            reach = max(doors) + CORRIDOR_END
-        cut = stair + (reach if outwards else -reach) if corridor_bays else 0.0
+            reach = max(max(doors), BAY) + CORRIDOR_END
+        cut = start_line + (reach if outwards else -reach) if corridor_bays else 0.0
         rest = []
-        for bay in corridor_bays:
-            corridor = clip_box(bay.piece, -math.inf, math.inf, band[0], band[1])
-            kept = clip_box(corridor, -math.inf, cut, *band) if outwards else clip_box(corridor, cut, math.inf, *band)
-            beyond = clip_box(corridor, cut, math.inf, *band) if outwards else clip_box(corridor, -math.inf, cut, *band)
+        for bay, edges in zip(corridor_bays, limits[core_bays:]):
+            corridor = clip_box(bay.piece, -math.inf, math.inf, *edges)
+            kept = clip_box(corridor, -math.inf, cut, *edges) if outwards else clip_box(corridor, cut, math.inf, *edges)
+            beyond = (
+                clip_box(corridor, cut, math.inf, *edges) if outwards else clip_box(corridor, -math.inf, cut, *edges)
+            )
             corridors.extend(piece for piece in (kept,) if len(piece) and area(piece) > 0.01)
             rest.extend(piece for piece in (beyond,) if len(piece) and area(piece) > 0.01)
         if rest:
@@ -1392,21 +1449,25 @@ class DwellingDesigner:
             else:
                 corridors.extend(rest)
         if served < len(bays):
-            pieces = [piece for bay in bays[served:] for piece in bay.pieces()]
+            pieces = behind + [piece for bay in bays[served:] for piece in bay.pieces()]
+            behind = []
             # The door at the end of the corridor, or on the side of the core
             first = bays[max(served, core_bays)] if len(bays) > max(served, core_bays) else None
             if first is None:
                 return None
             line = first.x_min if outwards else first.x_max
-            opening = ("W" if outwards else "E", line, *(band if length else core_y), 0)
+            opening = ("W" if outwards else "E", line, *band, 0)
             dwelling = self._interior(pieces, opening, weights)
             if dwelling is None:
                 return None
             end_value, kind, interior, quality, box = dwelling
             value += end_value
-            distance = length * BAY + (DOOR_OFFSET if length == 0 else 0.0)
+            distance = abs(line - access.stair) + access.lateral + (aside if length else 0.0)
             door = max(door, distance)
             dwellings.append((kind, pieces, distance, interior, quality, box))
+        if behind:
+            dwellings.append(("lost", behind))
+            value += LOST_VALUE * sum(area(piece) for piece in behind)
         return {"value": value, "door": door, "dwellings": dwellings, "corridors": corridors}
 
     # Layout of a floor
@@ -1476,31 +1537,23 @@ class DwellingDesigner:
     ):
         """
         Dwellings, corridors, common pieces, walls and area given up of a part of a floor, its cores (index, core)
-        serving it: with its corridors along its longest direction, or the best of both if it is nearly square.
+        serving it: with its corridors along the direction that they serve.
         """
         key = (
             level == 0,
             polygon.tobytes(),
             tuple(index for index, _ in serving),
-            tuple(core.rectangle.key() for _, core in serving),
+            tuple((core.rectangle.key(), core.plan) for _, core in serving),
             allowed,
             tuple(weights.items()),
             tuple(stacks),
         )
         if key not in self._floors:
-            self._floors[key] = self._best_part(level, polygon, serving, allowed, weights, top, stacks)
+            extent = polygon.max(axis=0) - polygon.min(axis=0)
+            axis = serving[0][1].plan.corridor_axis if serving else int(extent[1] > extent[0])
+            self._floors[key] = self._part_along(axis, level, polygon, serving, allowed, weights, top, stacks)[1:]
         dwellings, *others = self._floors[key]
         return [replace(dwelling, level=level, top=top) for dwelling in dwellings], *others
-
-    def _best_part(
-        self, level: int, polygon: np.ndarray, serving: list, allowed: float, weights: dict, top: bool, stacks: list
-    ):
-        """Layout of a part of a floor (see _part), along the best of its directions."""
-        extent = polygon.max(axis=0) - polygon.min(axis=0)
-        axis = 0 if extent[0] >= extent[1] else 1
-        axes = (axis, 1 - axis) if serving and max(extent) < SQUARE_RATIO * min(extent) else (axis,)
-        parts = [self._part_along(axis, level, polygon, serving, allowed, weights, top, stacks) for axis in axes]
-        return max(parts, key=lambda part: part[0])[1:]
 
     def _part_along(
         self, axis: int, level: int, polygon, serving: list, allowed: float, weights: dict, top: bool, stacks: list
@@ -1512,7 +1565,7 @@ class DwellingDesigner:
             return piece if axis == 0 else piece[:, ::-1]
 
         def core_box(core) -> tuple:
-            rectangle = core.rectangle
+            rectangle = core.footprint
             if axis == 0:
                 return rectangle.u_min, rectangle.u_max, rectangle.v_min, rectangle.v_max
             return rectangle.v_min, rectangle.v_max, rectangle.u_min, rectangle.u_max
@@ -1541,7 +1594,14 @@ class DwellingDesigner:
         boxes = [core_box(core) for _, core in serving]
         phase = self.grid[1] if self.grid is not None and self.grid[0] == axis else boxes[0][0]
         bays = self._bays(xy, axis, phase, level == 0)
+        accesses = [core.plan.access(core.rectangle) for _, core in serving]
         runs, core_bays = self._runs(bays, boxes)
+        for i, access in enumerate(accesses):
+            if access.direction:
+                # A core at an end serves one direction: the bays behind it go with its own bays
+                mine = sorted(core_bays[i][1], key=lambda j: access.direction * bays[j].middle)
+                core_bays[i] = (access.direction, runs[(i, -access.direction)][::-1] + mine)
+                runs[(i, -access.direction)] = []
         used = {j for run in runs.values() for j in run} | {j for _, mine in core_bays.values() for j in mine}
         unused = [j for j in range(len(bays)) if j not in used]
         commons.extend(to_uv(bays[j].piece) for j in unused)
@@ -1560,7 +1620,7 @@ class DwellingDesigner:
             first = core_bays[i][1] if core_bays[i][0] == direction else []
             if not run and not first:
                 continue
-            layout = self._run([bays[j] for j in first + run], len(first), boxes[i][2:], allowed, weights)
+            layout = self._run([bays[j] for j in first + run], len(first), accesses[i], allowed, weights)
             if layout is None:
                 pieces = [piece for j in first + run for piece in bays[j].pieces()]
                 commons.extend(to_uv(piece) for piece in pieces)
@@ -1578,6 +1638,11 @@ class DwellingDesigner:
                 else:
                     kind, pieces, *others = entry
                     entries.append([kind, list(pieces), *others, serving[i][0]])
+        # The landings of the cores through, which the corridors leave
+        for box, access in zip(boxes, accesses):
+            if access.outer:
+                strips = [clip_box(bay.piece, *box[:2], access.low, access.high) for bay in bays]
+                passages.extend(strip for strip in strips if len(strip) and area(strip) > 0.01)
         scraps = share_scraps(entries, scraps)
         commons.extend(to_uv(piece) for piece in scraps)
         corridors.extend(to_uv(piece) for piece in passages)
@@ -1665,12 +1730,61 @@ class DwellingDesigner:
             families = ["2nd family"] if cores.family == "2nd family" else ["3rd family A", "3rd family B"]
             seen = set()
             for family in families:
-                layout = self.design(cores, family)
-                key = (layout.family, round(layout.living_area))
-                if key not in seen:
-                    seen.add(key)
-                    layouts.append(layout)
+                for planned in self._arranged(cores, family):
+                    layout = self.design(planned, family)
+                    key = (layout.family, round(layout.living_area), planned.arrangement)
+                    if key not in seen:
+                        seen.add(key)
+                        layouts.append(layout)
         return layouts
+
+    def _useful_value(self, layout: DwellingLayout) -> float:
+        """Useful area of a layout at the prices of the types, per m2 of floor."""
+        value = sum(TYPE_PRICES[d.kind] * d.quality * d.comfort * d.living_area for d in layout.dwellings)
+        return value / self.building.gross_area
+
+    def _arranged(self, cores: CoreLayout, family: str) -> list[CoreLayout]:
+        """
+        Cores with their arrangements (see housing_components/core_plan.py): the one that leaves the most floor to the
+        dwellings, and the best with its first core of the other kind, through or at an end, if it is nearly as good.
+        """
+        allowed = DOOR_TO_STAIR[family]
+        weights = {kind: 1.0 if self.program.mix.get(kind, 0.0) > 0.0 else 0.6 for kind in DWELLING_TYPES}
+        plans = [self.core_plans(core) for core in cores.cores]
+
+        def arranged(chosen: list) -> CoreLayout:
+            return replace(cores, cores=[replace(core, plan=plan) for core, plan in zip(cores.cores, chosen)])
+
+        def value(chosen: list) -> float:
+            layout = self._layout(arranged(chosen), weights, allowed)
+            return self._useful_value(layout) - (1.0 if layout.max_door_distance > allowed + 1e-6 else 0.0)
+
+        found = {}
+        for axis, through in itertools.product((0, 1), (True, False)):
+            usable = [[plan for plan in mine if plan.corridor_axis == axis] for mine in plans]
+            first = [plan for plan in usable[0] if plan.through == through] if usable else []
+            if not first or not all(usable):
+                continue
+            choices = [first, *usable[1:]]
+            chosen = [mine[0] for mine in choices]
+            # The best arrangement of each core in turn, the others as they are: its direction, then its mirror
+            best = None
+            for index, mine in enumerate(choices):
+                turned = [plan for plan in mine if not plan.mirrored] or mine
+                for step in range(len(turned) + 1):
+                    plan = turned[step] if step < len(turned) else replace(chosen[index], mirrored=True)
+                    if plan not in mine:
+                        continue
+                    trial = [*chosen[:index], plan, *chosen[index + 1 :]]
+                    score = value(trial)
+                    if best is None or score > best[0]:
+                        best = (score, trial)
+                    if step >= len(turned) - 1:
+                        chosen = best[1]
+            if through not in found or best[0] > found[through][0]:
+                found[through] = best
+        ranked = sorted(found.values(), key=lambda pair: -pair[0])
+        return [arranged(chosen) for score, chosen in ranked if score > ranked[0][0] - ARRANGEMENT_MARGIN]
 
     def _furnish(self, dwelling: Dwelling):
         """Rooms, partitions, doors and windows of a dwelling, those of a same dwelling on another floor if any."""
@@ -1795,8 +1909,7 @@ class DwellingDesigner:
             error = sum(abs(counts[kind] / total - target[kind]) for kind in DWELLING_TYPES)
             # The useful area at the prices of the types, and the mix: a layout on the mix that wastes its floors
             # is not worth a fuller one a little away from it
-            value = sum(TYPE_PRICES[d.kind] * d.quality * d.comfort * d.living_area for d in layout.dwellings)
-            score = value / self.building.gross_area - MIX_VALUE * error - self._plu_loss(counts)
+            score = self._useful_value(layout) - MIX_VALUE * error - self._plu_loss(counts)
             if best is None or score > best[0]:
                 best = (score, error, layout, used)
             for kind in DWELLING_TYPES if turn < MIX_ROUNDS else ():

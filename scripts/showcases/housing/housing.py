@@ -47,7 +47,9 @@ The first steps build the inputs of the design, the buildable envelope of each p
   housing_components/building.py). Its cores, a stair and a lift each, go up from the core of the car park, and more
   cores serve the floors beyond the reach of the doors from a stair that the fire safety sets (see
   housing_components/cores.py): from the fewest cores that the longest corridors allow, to one more than the doors
-  at 7 m from a stair need.
+  at 7 m from a stair need. Each core is drawn to its sizes (see housing_components/core_plan.py): the flights of its
+  stair, its lift, its lobby, the airlock of the car park, and the ducts of its landing, in several arrangements
+  among which the dwellings choose.
 - The structure stands on the grid of the car park, with bearing walls or with columns and flat slabs, in bays of
   5.00 m or 7.50 m (see housing_components/structure.py). The car park adds columns between its slots under the walls
   of the building; the walls over its aisle and its ramps, and the cores out of it, need transfer beams, the issue of
@@ -281,6 +283,7 @@ def design_mass(site: Site, zone, envelope: BuildableEnvelope, site_key: str) ->
         car_park.core if car_park is not None else None,
         car_park.levels if car_park is not None else 0,
         car_park.ground_obstacles() if car_park is not None else [],
+        car_park.core_surroundings() if car_park is not None else None,
     )
     for line in core_designer.report():
         print(f"  {line}")
@@ -302,9 +305,11 @@ def design_mass(site: Site, zone, envelope: BuildableEnvelope, site_key: str) ->
             final_program.bike_room_area(zone, floor_area),
             zone,
             (car_park.capacity if car_park is not None else 0, floor_area),
+            core_designer.plans,
         )
         for layout in dwelling_designer.options([core_option]):
             price_dwellings(market, layout.dwellings, final_program.social_ratio)
+            structure_designer = StructureDesigner(building, frame, layout.cores, car_park)
             # The structure whose bearing walls save the most separating walls of the dwellings, for their cost
             developer, structure = max(
                 (
@@ -397,11 +402,13 @@ for site_file in specification.site_files:
         Assembly(volumes, [d3d.OXYZ] * len(volumes), name="Buildable envelope")
     ]
     if car_park is not None:
-        car_park_volumes = car_park.volumes()
+        car_park_volumes = car_park.volumes(cores is None or cores.cores[0].rectangle != car_park.core)
         solids.append(Assembly(car_park_volumes, [d3d.OXYZ] * len(car_park_volumes), name="Car park"))
     if cores is not None:
         core_volumes = cores.volumes(
-            frame, lambda level: building.altitude(level) if level >= 0 else level_altitude(-level)
+            frame,
+            lambda level: building.altitude(level) if level >= 0 else level_altitude(-level),
+            layout.family == "3rd family B",
         )
         solids.append(Assembly(core_volumes, [d3d.OXYZ] * len(core_volumes), name="Cores"))
     structure_volumes = structure.volumes(frame, building, car_park.levels if car_park is not None else 0)
@@ -475,5 +482,14 @@ for site_name, frame, layout in shown_layouts:
         ax.set_xlim(limits[:, 0].min(), limits[:, 1].max())
         ax.set_ylim(limits[:, 2].min(), limits[:, 3].max())
         ax.figure.tight_layout()
+
+# First core of the design shown on each site, at the first floor and in the car park: its walls in red, its flights,
+# its lift crossed, its landing in grey, and its ducts (electricity in yellow, water in blue, smoke control in greys)
+_, axes = plt.subplots(2, len(shown_layouts), figsize=(5 * len(shown_layouts), 9), squeeze=False)
+for column, (site_name, _, layout) in zip(axes.T, shown_layouts):
+    for ax, core_level in zip(column, (1, -1)):
+        layout.cores.cores[0].plot(ax, core_level, layout.floor_height, layout.family == "3rd family B")
+        ax.set_title(f"{site_name}, {layout.cores.cores[0].plan.name}, level {core_level:+d}", fontsize=8)
+plt.tight_layout()
 
 plt.show(block=True)

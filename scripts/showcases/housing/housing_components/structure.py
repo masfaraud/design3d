@@ -36,6 +36,7 @@ from design3d.surfaces import Plane3D, Surface2D
 from housing_components import costs
 from housing_components.access import level_altitude
 from housing_components.building import Building
+from housing_components.core_plan import CorePlan
 from housing_components.cores import CoreLayout, inside_polygon, local_polygon
 from housing_components.issues import DesignIssue
 from housing_components.options import DesignOption
@@ -400,7 +401,7 @@ class StructureDesigner:
         span_lines = grid.span_lines(span, low, high)
         cross_lines = self._cross_lines()
         walls, columns, elements = {}, {}, []
-        core_rectangles = [core.rectangle for core in self.cores.cores] if self.cores is not None else []
+        core_rectangles = [core.footprint for core in self.cores.cores] if self.cores is not None else []
         for floor in building.floors:
             polygons = self.floor_polygons[floor.level]
             level_walls = [
@@ -459,10 +460,8 @@ class StructureDesigner:
         # Walls of the cores, all their height
         for core in self.cores.cores if self.cores is not None else []:
             height = (core.top_level - core.bottom_level + 1) * building.zone.storey_height
-            perimeter = 2.0 * (
-                core.rectangle.u_max - core.rectangle.u_min + core.rectangle.v_max - core.rectangle.v_min
-            )
-            elements.append(Element("wall", perimeter * height * CORE_WALL_THICKNESS, 2.0 * perimeter * height))
+            length = (core.plan or CorePlan(0, 1, False, True)).wall_length(core.rectangle)
+            elements.append(Element("wall", length * height * CORE_WALL_THICKNESS, 2.0 * length * height))
         car_park_columns = self._car_park_columns(span)
         transfers, extra = self._transfers(walls.get(0, []), columns.get(0, []), car_park_columns, span)
         for column in extra:

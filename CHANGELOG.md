@@ -116,6 +116,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   slot, before or after the spaces of the market target: both shares are options. When no layout holds the spaces
   of the PLU, the program turns to larger dwellings. In 3D, the plans of the floors (slabs cut around the flights,
   aisles, spaces, cellars) are plane faces half transparent.
+- Housing showcase: the cores drawn to their sizes instead of a block. Each one holds its stair (two flights of 1.20 m,
+  risers of 17 cm at most), its lift of 630 kg, its lobby, which is the airlock of the car park, and the ducts of its
+  landing (electricity, water, smoke control of the 3rd family B). It comes through, with a landing serving both
+  directions, or at an end, turned or mirrored: the layouts of the dwellings choose the arrangement. The dwellings open
+  on the landings and the corridors only, which may turn beside the core, and the distance of their doors is walked to
+  the door of the stair
 - Housing showcase, fifth step: the interiors of the dwellings and the right to open windows. Each edge of a floor
   allows windows if the PLU allows them at its distance from the separative limit it faces (at least 1.90 m, Code
   civil art. 678), or is blind. The dwellings are laid out by parametric templates, on one façade or through the
